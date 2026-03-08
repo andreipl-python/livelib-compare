@@ -1,0 +1,2001 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark" style="scroll-behavior:smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>LiveLib — Сравнение изданий</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236c5ce7' stroke-width='2'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20'/%3E%3Cpath d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'/%3E%3C/svg%3E">
+    <style>
+        :root {
+            --bg: #0f1117;
+            --surface: #1a1d27;
+            --surface2: #232736;
+            --border: #2d3148;
+            --text: #e4e6f0;
+            --text-dim: #8b8fa3;
+            --accent: #6c5ce7;
+            --accent-glow: rgba(108,92,231,0.3);
+            --green: #00b894;
+            --green-bg: rgba(0,184,148,0.08);
+            --green-border: rgba(0,184,148,0.4);
+            --yellow: #fdcb6e;
+            --yellow-bg: rgba(253,203,110,0.08);
+            --yellow-border: rgba(253,203,110,0.4);
+            --red: #e17055;
+            --red-bg: rgba(225,112,85,0.08);
+            --red-border: rgba(225,112,85,0.4);
+            --terminal-bg: #0a0c10;
+            --terminal-green: #00ff88;
+        }
+        [data-theme="light"]{
+            --bg:#f0f2f5;--surface:#ffffff;--surface2:#f5f6f8;--border:#dfe1e6;
+            --text:#1a1d27;--text-dim:#6b7280;
+            --accent:#6c5ce7;--accent-glow:rgba(108,92,231,0.15);
+            --green:#00a17a;--green-bg:rgba(0,161,122,0.06);--green-border:rgba(0,161,122,0.3);
+            --yellow:#b8860b;--yellow-bg:rgba(184,134,11,0.06);--yellow-border:rgba(184,134,11,0.3);
+            --red:#c0392b;--red-bg:rgba(192,57,43,0.06);--red-border:rgba(192,57,43,0.3);
+            --terminal-bg:#1e2028;--terminal-green:#00ff88;
+        }
+        [data-theme="light"] ::-webkit-scrollbar-thumb{background:rgba(0,0,0,.12)}
+        [data-theme="light"] ::-webkit-scrollbar-thumb:hover{background:rgba(108,92,231,.4)}
+        [data-theme="light"] .c-missing{color:rgba(0,0,0,.12)}
+        [data-theme="light"] .book-card .card-checkbox{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.15)}
+        [data-theme="light"] .book-card .card-checkbox:hover{background:rgba(255,255,255,.9);border-color:rgba(0,0,0,.3)}
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+        html.no-body-scroll,html.no-body-scroll body{overflow:hidden;height:100vh}
+
+        /* SCROLLBAR global */
+        ::-webkit-scrollbar{width:8px;height:8px}
+        ::-webkit-scrollbar-track{background:transparent}
+        ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:4px}
+        ::-webkit-scrollbar-thumb:hover{background:rgba(108,92,231,.5)}
+        ::-webkit-scrollbar-corner{background:transparent}
+
+        /* SCROLLBAR — экран результатов (выделенный, красивый) */
+        #screen-results::-webkit-scrollbar{width:10px}
+        #screen-results::-webkit-scrollbar-track{background:var(--surface);border-left:1px solid var(--border)}
+        #screen-results::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--accent),#a29bfe);border-radius:5px;border:2px solid var(--surface)}
+        #screen-results::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#a29bfe,var(--accent))}
+
+        /* HEADER */
+        .header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:10px;flex-shrink:0;cursor:pointer;user-select:none}
+        .header svg{width:24px;height:24px;color:var(--accent)}
+        .header h1{font-size:16px;font-weight:600}
+        .header span{color:var(--text-dim);font-size:13px;margin-left:6px}
+        .theme-toggle{margin-left:auto;width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0}
+        .theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+        .theme-toggle svg{width:16px;height:16px}
+        .header-progress{display:none;align-items:center;gap:6px;margin-left:8px;padding:5px 12px;background:var(--accent-glow);border:1px solid rgba(108,92,231,.3);border-radius:8px;cursor:pointer;font-size:12px;color:var(--accent);white-space:nowrap;flex-shrink:0}
+        .header-progress.active{display:flex}
+        .hp-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:hpPulse 1.5s infinite}
+        @keyframes hpPulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+        .screen{display:none}.screen.active{display:flex}
+
+        /* INPUT */
+        #screen-input{flex-direction:column;align-items:center;justify-content:center;min-height:calc(100vh - 49px);padding:24px}
+        .input-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:40px;max-width:640px;width:100%;text-align:center}
+        .input-card h2{font-size:22px;margin-bottom:6px}
+        .input-card>p{color:var(--text-dim);margin-bottom:24px;font-size:14px}
+
+        /* Mode tabs */
+        .mode-tabs{display:flex;gap:4px;margin-bottom:24px;background:var(--surface2);border-radius:10px;padding:3px}
+        .mode-tab{flex:1;padding:10px 12px;border:none;background:none;color:var(--text-dim);font-size:13px;font-weight:500;cursor:pointer;border-radius:8px;transition:all .2s}
+        .mode-tab.active{background:var(--accent);color:#fff}
+        .mode-tab:hover:not(.active){color:var(--text)}
+        .mode-panel{display:none}.mode-panel.active{display:block}
+
+        .input-group{display:flex;gap:8px}
+        .input-group input{flex:1;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;transition:border-color .2s}
+        .input-group input:focus{border-color:var(--accent)}
+        .input-group input::placeholder{color:var(--text-dim)}
+        .btn{padding:12px 24px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;transition:all .2s;white-space:nowrap}
+        .btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
+        .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+        .btn-sm{padding:8px 16px;font-size:12px;border-radius:8px}
+        .error-msg{color:var(--red);margin-top:12px;font-size:13px;min-height:18px}
+
+        /* Multi-URL input */
+        .urls-list{text-align:left;margin-bottom:12px}
+        .url-row{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+        .url-row input{flex:1;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;outline:none;transition:border-color .2s}
+        .url-row input:focus{border-color:var(--accent)}
+        .url-row input::placeholder{color:var(--text-dim)}
+        .url-row-num{color:var(--text-dim);font-size:12px;width:20px;text-align:right;flex-shrink:0}
+        .btn-icon{width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:none;color:var(--text-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;transition:all .15s;flex-shrink:0}
+        .btn-icon:hover{border-color:var(--red);color:var(--red)}
+        .btn-add-url{border:1px dashed var(--border);background:none;color:var(--text-dim);padding:8px;border-radius:8px;cursor:pointer;font-size:12px;width:100%;transition:all .15s;margin-bottom:12px}
+        .btn-add-url:hover{border-color:var(--accent);color:var(--accent)}
+        .urls-hint{font-size:11px;color:var(--text-dim);margin-bottom:12px;text-align:left}
+
+        /* TERMINAL */
+        #screen-terminal{flex-direction:column;height:calc(100vh - 49px);padding:20px;overflow:hidden}
+        .terminal-wrapper{max-width:900px;width:100%;margin:0 auto;display:flex;flex-direction:column;height:100%;min-height:0}
+        .terminal-header{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-shrink:0}
+        .terminal-header .dots{display:flex;gap:6px}
+        .terminal-header .dot{width:10px;height:10px;border-radius:50%}
+        .dot-red{background:#ff5f57}.dot-yellow{background:#febc2e}.dot-green{background:#28c840}
+        .terminal-header span{color:var(--text-dim);font-size:12px;margin-left:8px}
+        .terminal{background:var(--terminal-bg);border:1px solid var(--border);border-radius:12px;padding:16px;flex:1;min-height:0;overflow-y:auto;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:12px;line-height:1.6;color:var(--terminal-green)}
+        .terminal .line{opacity:0;animation:fadeIn .15s forwards}
+        .terminal .cursor-line::after{content:'\25CA';animation:blink .8s infinite;color:var(--terminal-green)}
+        @keyframes fadeIn{to{opacity:1}}
+        @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+        .terminal .log-info{color:var(--terminal-green)}.terminal .log-error{color:var(--red)}.terminal .log-dim{color:#5a6072}
+        .terminal-footer{flex-shrink:0}
+        .fun-fact{margin-top:12px;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;display:flex;align-items:flex-start;gap:12px;min-height:52px;transition:opacity .5s}
+        .fun-fact-icon{font-size:22px;flex-shrink:0;line-height:1.2}
+        .fun-fact-text{font-size:13px;color:var(--text-dim);line-height:1.6}
+        .fun-fact.fade-out{opacity:0}
+        .progress-bar-container{margin-top:10px;background:var(--surface2);border-radius:8px;height:5px;overflow:hidden}
+        .progress-bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--green));border-radius:8px;width:0%;transition:width .5s ease}
+        .progress-text{text-align:center;color:var(--text-dim);font-size:12px;margin-top:6px}
+        .btn-stop{display:block;margin:12px auto 0;padding:8px 24px;background:transparent;color:var(--red);border:1px solid var(--red-border);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
+        .btn-stop:hover{background:var(--red-bg);border-color:var(--red)}
+
+        /* RESULTS */
+        #screen-results{flex-direction:column;height:calc(100vh - 49px);padding:24px;overflow-y:auto}
+        .results-container{max-width:1200px;width:100%;margin:0 auto}
+        .results-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px}
+        .results-header h2{font-size:20px}
+        .btn-back{padding:7px 14px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;font-size:12px;cursor:pointer;transition:all .2s}
+        .btn-back:hover{border-color:var(--accent)}
+
+        /* GROUP SECTIONS */
+        .group-section{margin-bottom:12px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+        .group-header{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer;user-select:none;transition:background .2s}
+        .group-header:hover{filter:brightness(1.1)}
+        .group-icon{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+        .group-info{flex:1}
+        .group-title{font-size:13px;font-weight:600}
+        .group-subtitle{font-size:11px;color:var(--text-dim);margin-top:1px}
+        .group-chevron{font-size:15px;color:var(--text-dim);transition:transform .2s}
+        .group-section.open .group-chevron{transform:rotate(90deg)}
+        .group-same .group-header{background:var(--green-bg);border-bottom:1px solid var(--green-border)}
+        .group-same .group-icon{background:rgba(0,184,148,0.2);color:var(--green)}
+        .group-diff .group-header{background:var(--yellow-bg);border-bottom:1px solid var(--yellow-border)}
+        .group-diff .group-icon{background:rgba(253,203,110,0.2);color:var(--yellow)}
+        .group-empty .group-header{background:var(--red-bg);border-bottom:1px solid var(--red-border)}
+        .group-empty .group-icon{background:rgba(225,112,85,0.2);color:var(--red)}
+        .group-body{display:none;padding:12px 16px;background:var(--surface)}
+        .group-section.open .group-body{display:block}
+
+        /* BOOK CARDS */
+        .books-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-bottom:8px}
+        .book-card{background:var(--surface2);border:1.5px solid var(--border);border-radius:8px;overflow:hidden;transition:all .2s ease;position:relative;cursor:pointer}
+        .book-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,.3)}
+        .book-card.selected-for-compare{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-glow)}
+        .book-card .card-checkbox{position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:6px;background:rgba(15,17,23,.65);backdrop-filter:blur(6px);border:2px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;z-index:2;transition:all .2s;cursor:pointer}
+        .book-card .card-checkbox:hover{border-color:rgba(255,255,255,.5);background:rgba(15,17,23,.8)}
+        .book-card .card-checkbox svg{width:14px;height:14px;opacity:0;transition:opacity .15s;stroke:#fff;stroke-width:2.5;fill:none}
+        .book-card.selected-for-compare .card-checkbox{background:var(--accent);border-color:var(--accent);box-shadow:0 2px 8px var(--accent-glow)}
+        .book-card.selected-for-compare .card-checkbox svg{opacity:1}
+        .book-cover{width:100%;aspect-ratio:2/3;background:var(--surface);display:flex;align-items:center;justify-content:center;overflow:hidden}
+        .book-cover img{width:100%;height:100%;object-fit:cover}
+        .book-cover .no-cover{color:var(--text-dim);font-size:28px}
+        .book-info{padding:6px 8px}
+        .book-title{font-size:11px;font-weight:600;margin-bottom:2px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+        .book-meta{font-size:10px;color:var(--text-dim);margin-bottom:3px}
+        .book-badge{font-size:10px;padding:2px 6px;border-radius:4px;display:inline-block}
+        .badge-green{background:rgba(0,184,148,.12);color:var(--green)}
+        .badge-yellow{background:rgba(253,203,110,.12);color:var(--yellow)}
+        .badge-red{background:rgba(225,112,85,.12);color:var(--red)}
+
+        /* DETAIL MODAL */
+        .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px)}
+        .modal-overlay.active{display:flex}
+        .modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;max-width:600px;width:100%;max-height:80vh;overflow-y:auto;padding:28px}
+        .modal h3{font-size:17px;margin-bottom:4px}
+        .modal .modal-meta{color:var(--text-dim);font-size:12px;margin-bottom:14px}
+        .modal .contents-list{list-style:none}
+        .modal .contents-list li{padding:6px 10px;border-radius:6px;font-size:13px;margin-bottom:3px;background:var(--surface2)}
+        .modal .no-contents{color:var(--text-dim);font-style:italic}
+        .modal-close{margin-top:14px;padding:7px 18px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;font-size:13px}
+        .modal-close:hover{border-color:var(--accent)}
+
+        /* COMPARE MODAL */
+        .compare-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:200;backdrop-filter:blur(6px);overflow-y:auto;padding:24px}
+        .compare-overlay.active{display:block}
+        .compare-modal{max-width:1100px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+        .compare-header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:rgba(108,92,231,.08);border-bottom:1px solid var(--accent)}
+        .compare-header h3{font-size:16px;font-weight:600}
+        .compare-close{background:none;border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;font-size:13px;padding:5px 12px;transition:all .2s}
+        .compare-close:hover{border-color:var(--accent);color:var(--accent)}
+        .compare-toolbar{display:flex;align-items:center;gap:12px;padding:8px 20px;border-bottom:1px solid var(--border);background:var(--surface2)}
+        .compare-toolbar label{font-size:12px;color:var(--text-dim);cursor:pointer;display:flex;align-items:center;gap:6px}
+        .compare-toolbar input[type=checkbox]{display:none}
+        .toggle-box{width:18px;height:18px;border-radius:5px;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0}
+        .toggle-box svg{width:12px;height:12px;stroke:#fff;stroke-width:2.5;fill:none;opacity:0;transition:opacity .15s}
+        .compare-toolbar input[type=checkbox]:checked+.toggle-box{background:var(--accent);border-color:var(--accent)}
+        .compare-toolbar input[type=checkbox]:checked+.toggle-box svg{opacity:1}
+        .compare-toolbar label:hover .toggle-box{border-color:var(--accent)}
+
+        .compare-body{display:grid;overflow-x:auto}
+        .compare-col{border-right:1px solid var(--border);min-width:150px}
+        .compare-col:last-child{border-right:none}
+        .compare-col-head{padding:10px;text-align:center;background:var(--surface2);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2}
+        .compare-col-head img{width:46px;height:69px;object-fit:cover;border-radius:5px;margin-bottom:6px;display:block;margin-left:auto;margin-right:auto}
+        .compare-col-head .col-title{font-size:11px;font-weight:600;line-height:1.3}
+        .compare-col-head .col-year{font-size:10px;color:var(--text-dim)}
+        .compare-col-body{padding:5px 7px}
+        .c-item{padding:3px 7px;border-radius:4px;font-size:11px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:filter .15s}
+        .c-all{background:var(--surface2);color:var(--text)}
+        .c-most{background:rgba(99,179,237,.15);color:#63b3ed;font-weight:500}
+        .c-some{background:rgba(162,135,242,.15);color:#a287f2;font-weight:500}
+        .c-one{background:rgba(253,203,110,.15);color:var(--yellow);font-weight:500}
+        .c-missing{color:rgba(255,255,255,.12);font-style:italic}
+
+        .compare-legend{display:flex;align-items:center;gap:14px;margin-left:auto;flex-wrap:wrap}
+        .legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-dim)}
+        .legend-dot{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+        .legend-dot-all{background:var(--surface2)}
+        .legend-dot-most{background:rgba(99,179,237,.4)}
+        .legend-dot-some{background:rgba(162,135,242,.4)}
+        .legend-dot-one{background:rgba(253,203,110,.4)}
+        .legend-dot-miss{background:rgba(255,255,255,.08)}
+
+        .compare-footer{padding:10px 20px;border-top:1px solid var(--border);display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--text-dim)}
+        .compare-footer b{font-weight:600}
+
+        /* FAB */
+        .fab-group{display:none;position:fixed;bottom:24px;right:24px;z-index:50;flex-direction:column;align-items:flex-end;gap:8px}
+        .fab-group.visible{display:flex}
+        .compare-fab{padding:12px 20px;background:var(--accent);color:#fff;border:none;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 20px var(--accent-glow);transition:all .2s;display:flex;align-items:center;gap:8px}
+        .compare-fab:hover{transform:translateY(-2px);box-shadow:0 6px 30px var(--accent-glow)}
+        .fab-reset{padding:6px 14px;background:var(--surface);color:var(--text-dim);border:1px solid var(--border);border-radius:10px;font-size:11px;cursor:pointer;transition:all .2s}
+        .fab-reset:hover{border-color:var(--red);color:var(--red)}
+        .scroll-top{display:none;position:fixed;bottom:90px;right:24px;width:40px;height:40px;border-radius:50%;background:var(--surface);border:1px solid var(--border);color:var(--text-dim);font-size:18px;cursor:pointer;z-index:50;transition:all .2s;align-items:center;justify-content:center}
+        .scroll-top.visible{display:flex}
+        .scroll-top:hover{border-color:var(--accent);color:var(--accent)}
+
+        /* SAVED RESULTS (inside mode-panel) */
+        .saved-list{display:flex;flex-direction:column;gap:8px;text-align:left;max-height:340px;overflow-y:auto;padding-right:4px}
+        .saved-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;transition:all .2s;cursor:pointer}
+        .saved-card:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 4px 16px rgba(0,0,0,.2)}
+        .saved-card-icon{width:36px;height:36px;border-radius:10px;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+        .saved-card-body{flex:1;min-width:0}
+        .saved-card-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .saved-card-meta{font-size:11px;color:var(--text-dim);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
+        .saved-card-actions{display:flex;gap:4px;flex-shrink:0}
+        .saved-card-actions button{width:30px;height:30px;border-radius:8px;border:1px solid var(--border);background:none;color:var(--text-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;transition:all .15s}
+        .saved-card-actions button:hover{border-color:var(--accent);color:var(--accent)}
+        .saved-card-actions button.btn-del:hover{border-color:var(--red);color:var(--red)}
+        .saved-empty{text-align:center;color:var(--text-dim);font-size:13px;padding:24px 0;line-height:1.6}
+        .saved-empty-icon{font-size:32px;margin-bottom:8px}
+        /* Rename inline input */
+        .rename-input{padding:4px 8px;background:var(--surface2);border:1px solid var(--accent);border-radius:6px;color:var(--text);font-size:13px;font-weight:600;outline:none;width:100%}
+
+        /* Results header buttons */
+        .results-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        .btn-save{padding:7px 14px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;transition:all .2s;display:flex;align-items:center;gap:5px}
+        .btn-save:hover{filter:brightness(1.1);transform:translateY(-1px)}
+        .btn-save:disabled{opacity:.5;cursor:not-allowed;transform:none}
+        .btn-save.saved{background:var(--green);pointer-events:none}
+        .btn-refresh{padding:7px 14px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;font-size:12px;cursor:pointer;transition:all .2s;display:flex;align-items:center;gap:5px}
+        .btn-refresh:hover{border-color:var(--accent);color:var(--accent)}
+
+        /* Save dialog */
+        .save-dialog{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px)}
+        .save-dialog.active{display:flex}
+        .save-dialog-box{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:28px;max-width:420px;width:100%}
+        .save-dialog-box h3{font-size:17px;margin-bottom:14px}
+        .save-dialog-box input{width:100%;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;margin-bottom:14px}
+        .save-dialog-box input:focus{border-color:var(--accent)}
+        .save-dialog-btns{display:flex;gap:8px;justify-content:flex-end}
+
+        /* TOAST */
+        .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;display:none;align-items:center;gap:12px;z-index:400;box-shadow:0 8px 32px rgba(0,0,0,.3);animation:toastUp .3s}
+        .toast.active{display:flex}
+        @keyframes toastUp{from{transform:translateX(-50%) translateY(20px);opacity:0}to{transform:translateX(-50%);opacity:1}}
+        .toast-text{font-size:13px}.toast-btn{padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;white-space:nowrap}
+        .toast-btn:hover{filter:brightness(1.1)}.toast-close{background:none;border:none;color:var(--text-dim);font-size:18px;cursor:pointer;padding:0 4px}
+
+        /* RESULTS TOOLBAR */
+        .results-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+        .results-toolbar select,.results-toolbar input{padding:7px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;outline:none}
+        .results-toolbar select:focus,.results-toolbar input:focus{border-color:var(--accent)}
+        .results-toolbar select{cursor:pointer}
+        .results-toolbar input{min-width:150px;max-width:250px}
+        .results-toolbar input::placeholder{color:var(--text-dim)}
+        .flat-card{display:flex;align-items:center;gap:12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;padding-left:36px;margin-bottom:6px;cursor:pointer;transition:all .2s;position:relative}
+        .flat-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+        .flat-card-cover{width:40px;height:60px;border-radius:4px;overflow:hidden;flex-shrink:0;background:var(--surface);display:flex;align-items:center;justify-content:center}
+        .flat-card-cover img{width:100%;height:100%;object-fit:cover}
+        .flat-card-info{flex:1;min-width:0}
+        .flat-card-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .flat-card-meta{font-size:11px;color:var(--text-dim);margin-top:2px}
+        .flat-card .book-badge{font-size:10px;padding:2px 6px;border-radius:4px;flex-shrink:0}
+        .flat-card .card-checkbox{position:absolute;top:50%;left:8px;transform:translateY(-50%);width:20px;height:20px;border-radius:5px;background:rgba(15,17,23,.65);backdrop-filter:blur(6px);border:2px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;z-index:2;transition:all .2s;cursor:pointer}
+        .flat-card .card-checkbox:hover{border-color:rgba(255,255,255,.5);background:rgba(15,17,23,.8)}
+        .flat-card .card-checkbox svg{width:12px;height:12px;opacity:0;transition:opacity .15s;stroke:#fff;stroke-width:2.5;fill:none}
+        .flat-card.selected-for-compare{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-glow)}
+        .flat-card.selected-for-compare .card-checkbox{background:var(--accent);border-color:var(--accent);box-shadow:0 2px 8px var(--accent-glow)}
+        .flat-card.selected-for-compare .card-checkbox svg{opacity:1}
+        [data-theme="light"] .flat-card .card-checkbox{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.15)}
+        [data-theme="light"] .flat-card .card-checkbox:hover{background:rgba(255,255,255,.9);border-color:rgba(0,0,0,.3)}
+
+        /* HISTORY */
+        .history-section{margin-top:16px;text-align:left}
+        .history-label{font-size:12px;color:var(--text-dim);margin-bottom:6px;font-weight:500}
+        .history-list{max-height:220px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:transparent transparent;transition:scrollbar-color .3s;padding-right:4px}
+        .history-list:hover{scrollbar-color:var(--text-dim) transparent}
+        .history-list::-webkit-scrollbar{width:6px}
+        .history-list::-webkit-scrollbar-track{background:transparent}
+        .history-list::-webkit-scrollbar-thumb{background:transparent;border-radius:3px;transition:background .3s}
+        .history-list:hover::-webkit-scrollbar-thumb{background:var(--text-dim)}
+        .history-list::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+        .history-list.open{display:block}
+        .history-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;font-size:12px;cursor:pointer;transition:background .15s;color:var(--text);border:1px solid transparent;margin-bottom:4px}
+        .history-item:hover{background:var(--surface2);border-color:var(--border)}
+        .history-item-mode{font-size:10px;padding:2px 6px;border-radius:4px;background:var(--surface2);color:var(--text-dim);flex-shrink:0;border:1px solid var(--border)}
+        .history-item-url{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .history-item-meta{font-size:11px;flex-shrink:0;color:var(--text-dim)}
+
+        /* DRAG & DROP compare columns */
+        .compare-col.dragging{opacity:.25;transition:opacity .15s}
+        .compare-col.drag-over{box-shadow:inset 0 0 0 2px var(--accent);background:rgba(108,92,231,.06)}
+        .compare-col-head{cursor:grab}
+        body.col-dragging,body.col-dragging *{cursor:grabbing!important;user-select:none}
+
+        /* Terminal minimize btn */
+        .terminal-btns{display:flex;gap:8px;justify-content:center;margin-top:12px}
+        .btn-minimize{padding:8px 24px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px;font-size:13px;cursor:pointer;transition:all .2s}
+        .btn-minimize:hover{border-color:var(--accent);color:var(--accent)}
+
+        /* ===== VISUALIZATION ===== */
+        #screen-viz{flex-direction:column;min-height:calc(100vh - 49px);overflow-y:auto}
+        .viz-container{max-width:1400px;width:100%;margin:0 auto;padding:24px}
+        .viz-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+        .viz-header h2{margin:0;font-size:20px}
+        .viz-actions{display:flex;gap:8px;flex-wrap:wrap}
+        .viz-toolbar{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+        .viz-toolbar-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+        .viz-toolbar select,.viz-toolbar input[type="text"]{padding:7px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;outline:none}
+        .viz-toolbar input[type="text"]{min-width:160px;flex:1;max-width:260px}
+        .viz-cb-group{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;padding:6px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px}
+        .viz-cb-label{font-size:12px;display:inline-flex;align-items:center;gap:4px;color:var(--text-dim);cursor:pointer;white-space:nowrap;transition:color .15s}
+        .viz-cb-label:hover{color:var(--text)}
+        .viz-cb-label input{margin:0}
+        .viz-view-btns{display:flex;gap:2px;margin-left:auto;background:var(--surface2);border-radius:8px;padding:2px}
+        .viz-view-btn{padding:6px 10px;border:none;background:none;color:var(--text-dim);cursor:pointer;border-radius:6px;font-size:13px;transition:all .15s}
+        .viz-view-btn.active{background:var(--accent);color:#fff}
+        .viz-view-btn:hover:not(.active){color:var(--text)}
+        .viz-stats{font-size:12px;color:var(--text-dim);margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap}
+        .viz-stats b{color:var(--text)}
+
+        /* Grid view */
+        .viz-grid{display:grid;gap:10px}
+        .viz-grid.view-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+        .viz-grid.view-large{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+        .viz-grid.view-list{grid-template-columns:1fr}
+
+        /* Viz card */
+        .viz-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;transition:all .2s;position:relative;display:flex;flex-direction:column;cursor:grab;min-height:0}
+        .viz-grid.view-list .viz-card{flex-direction:row;align-items:center}
+        .viz-card:hover{border-color:var(--accent);box-shadow:0 2px 12px rgba(0,0,0,.12)}
+        .viz-card.dragging-viz{opacity:.2;border:2px dashed var(--accent);cursor:grabbing}
+        .viz-card-cover{width:100%;aspect-ratio:2/3;background:var(--surface2);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+        .viz-grid.view-list .viz-card-cover{width:44px;height:66px;aspect-ratio:auto;border-radius:6px;margin:8px}
+        .viz-card-cover img{width:100%;height:100%;object-fit:cover}
+        .viz-card-cover .no-cover-viz{font-size:24px;color:var(--text-dim)}
+        .viz-grid.view-list .viz-card-cover .no-cover-viz{font-size:16px}
+        .viz-card-body{padding:6px 8px;flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+        .viz-card-title{font-size:11px;font-weight:600;color:var(--text);line-height:1.3;word-break:break-word}
+        .viz-card-meta{font-size:10px;color:var(--text-dim)}
+        .viz-card-authors{font-size:10px;color:var(--accent);line-height:1.3;word-break:break-word}
+        .viz-card-link{font-size:10px;color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:2px;margin-top:auto;padding-top:2px}
+        .viz-card-link:hover{text-decoration:underline}
+        .viz-card-actions{position:absolute;top:4px;right:4px;display:flex;gap:3px;opacity:0;transition:opacity .15s}
+        .viz-card:hover .viz-card-actions{opacity:1}
+        .viz-card-del{width:20px;height:20px;border-radius:5px;border:none;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;transition:background .15s}
+        .viz-card-del:hover{background:var(--red)}
+        .viz-clone{border-color:var(--accent);transform:rotate(1.5deg) scale(1.03);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+
+        /* Volume badge */
+        .vol-badge{display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(253,203,110,.12);color:var(--yellow);border:1px solid var(--yellow-border);margin-top:2px;width:fit-content}
+
+        /* Undo bar */
+        .undo-bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:10px 20px;display:flex;align-items:center;gap:12px;z-index:200;box-shadow:0 8px 32px rgba(0,0,0,.3);font-size:13px;color:var(--text);transition:opacity .2s}
+        .undo-bar.hidden{opacity:0;pointer-events:none}
+        .undo-btn{padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px}
+        .undo-btn:hover{filter:brightness(1.1)}
+
+        /* Content preview drag&drop */
+        .cnt-drag-handle{cursor:grab;color:var(--text-dim);font-size:14px;user-select:none;text-align:center;width:20px;padding:4px 2px!important;border-bottom:1px solid var(--border)}
+        .cnt-drag-handle:hover{color:var(--accent)}
+        tr.cnt-row-dragging{opacity:.15}
+        tr.cnt-drop-above>td{box-shadow:inset 0 2px 0 0 var(--accent)}
+        tr.cnt-drop-below>td{box-shadow:inset 0 -2px 0 0 var(--accent)}
+        body.cnt-dragging,body.cnt-dragging *{cursor:grabbing!important;user-select:none}
+        .cnt-clone{position:fixed;z-index:999;pointer-events:none;background:var(--surface);border:1px solid var(--accent);border-radius:6px;padding:6px 12px;font-size:12px;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
+
+        /* Viz D&D cursor */
+        body.viz-dragging,body.viz-dragging *{cursor:grabbing!important;user-select:none}
+
+        .saved-section-label{font-size:12px;color:var(--text-dim);margin:16px 0 8px;font-weight:500;display:flex;align-items:center;gap:6px}
+        .saved-section-label::before{content:'';flex:0 0 3px;height:12px;border-radius:2px;background:var(--accent)}
+    </style>
+</head>
+<body>
+    <div class="header" onclick="goBack()" title="На главную">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+        <h1>LiveLib Compare</h1>
+        <span>Сравнение содержаний изданий</span>
+        <div class="header-progress" id="header-progress" onclick="event.stopPropagation();showScreen('screen-terminal')" title="Вернуться к терминалу">
+            <div class="hp-dot"></div><span id="hp-text">Парсинг...</span>
+        </div>
+        <button class="theme-toggle" id="btn-theme" onclick="event.stopPropagation();toggleTheme()" title="Сменить тему">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        </button>
+    </div>
+
+    <!-- INPUT -->
+    <div id="screen-input" class="screen active">
+        <div class="input-card">
+            <h2>Сравнить содержания</h2>
+            <p>Выберите режим сравнения</p>
+
+            <div class="mode-tabs">
+                <button class="mode-tab active" onclick="switchMode('editions')">Издания</button>
+                <button class="mode-tab" onclick="switchMode('books')">Книги</button>
+                <button class="mode-tab" onclick="switchMode('viz')">Автор</button>
+                <button class="mode-tab" onclick="switchMode('content')">Содержание</button>
+                <button class="mode-tab" onclick="switchMode('saved')">Сохранённые</button>
+            </div>
+
+            <!-- Mode 1: editions URL -->
+            <div id="mode-editions" class="mode-panel active">
+                <div class="input-group">
+                    <input type="text" id="url-input" placeholder="https://www.livelib.ru/book/.../editions/..." value="">
+                    <button class="btn" id="btn-start" onclick="startParsing()">Сравнить</button>
+                </div>
+                <div style="margin-top:8px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте ссылку на страницу изданий (вкладка «Издания» на странице книги)</div>
+                <div class="history-section" id="history-editions"></div>
+            </div>
+
+            <!-- Mode 2: multiple book URLs -->
+            <div id="mode-books" class="mode-panel">
+                <div class="urls-list" id="urls-list">
+                    <div class="url-row"><span class="url-row-num">1</span><input type="text" class="book-url-input" placeholder="https://www.livelib.ru/book/..."><button class="btn-icon" onclick="removeUrlRow(this)" title="Удалить">&times;</button></div>
+                    <div class="url-row"><span class="url-row-num">2</span><input type="text" class="book-url-input" placeholder="https://www.livelib.ru/book/..."><button class="btn-icon" onclick="removeUrlRow(this)" title="Удалить">&times;</button></div>
+                </div>
+                <button class="btn-add-url" id="btn-add-url" onclick="addUrlRow()">+ Добавить ссылку</button>
+                <div class="urls-hint">Минимум 2, максимум 20 ссылок на конкретные книги (не страницу изданий)</div>
+                <button class="btn" id="btn-start-books" onclick="startBooksParsing()" style="width:100%">Сравнить книги</button>
+                <div class="history-section" id="history-books"></div>
+            </div>
+
+            <!-- Mode 3: visualization -->
+            <div id="mode-viz" class="mode-panel">
+                <div class="input-group">
+                    <input type="text" id="viz-url-input" placeholder="https://www.livelib.ru/author/12345/latest/paper-..." value="">
+                    <button class="btn" id="btn-start-viz" onclick="startAuthorParsing()">Собрать</button>
+                </div>
+                <div style="margin-top:8px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте ссылку на страницу автора с книгами.<br><b>/latest/</b> — все книги по дате (рекомендуется), <b>/top/</b> — только популярные</div>
+                <div class="history-section" id="history-viz"></div>
+            </div>
+
+            <!-- Mode 4: content filling -->
+            <div id="mode-content" class="mode-panel">
+                <!-- Step 1: Input -->
+                <div id="content-step-input">
+                    <div class="input-group">
+                        <input type="text" id="content-url-input" placeholder="https://www.livelib.ru/book/1234567890-название" value="">
+                    </div>
+                    <div style="margin-top:8px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте ссылку на конкретную книгу, для которой нужно заполнить содержание</div>
+                    <textarea id="content-works-input" placeholder="Николай Некрасов. Крестьянские дети (поэма)&#10;Николай Некрасов. Дедушка Мазай и зайцы (стихотворение)&#10;Учитель (из «Медвежьей охоты»)&#10;Последние песни&#10;..." style="margin-top:12px;width:100%;min-height:160px;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:inherit;outline:none;resize:vertical;line-height:1.6;transition:border-color .2s" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"></textarea>
+                    <div style="margin-top:4px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте список произведений. Поддерживается формат «Автор. Название (жанр)» — жанр и пояснения будут автоматически удалены</div>
+                    <button class="btn" id="btn-normalize-content" onclick="normalizeContent()" style="width:100%;margin-top:12px">Подготовить список</button>
+                </div>
+                <!-- Step 2: Preview -->
+                <div id="content-step-preview" style="display:none">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+                        <button class="btn" onclick="contentBackToInput()" style="padding:6px 14px;background:var(--surface3);color:var(--text);font-size:12px">← Назад</button>
+                        <span style="font-size:13px;font-weight:600;color:var(--text)">Предпросмотр (<span id="content-preview-count">0</span> пунктов)</span>
+                    </div>
+                    <div id="content-preview-table" style="max-height:400px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface2)"></div>
+                    <button class="btn" onclick="insertContentItem(contentNormalizedItems.length-1)" style="width:100%;margin-top:8px;background:var(--surface3);color:var(--text);font-size:12px;padding:6px 0">+ Добавить строку</button>
+                    <button class="btn" id="btn-start-content" onclick="confirmContentFill()" style="width:100%;margin-top:8px">Подтвердить и заполнить</button>
+                    <div style="margin-top:8px;padding:10px 14px;background:var(--yellow-bg);border:1px solid var(--yellow-border);border-radius:8px;font-size:11px;color:var(--yellow);text-align:left;line-height:1.5">
+                        ⚠️ Откроется окно браузера. Автоматически выполнится вход на LiveLib и заполнение содержания.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mode 5: saved results -->
+            <div id="mode-saved" class="mode-panel">
+                <div class="saved-list" id="saved-list"></div>
+            </div>
+
+            <div class="error-msg" id="error-msg"></div>
+            <div style="margin-top:24px;color:var(--text-dim);font-size:12px;">
+                Создано <a href="https://t.me/chk8_8" target="_blank" style="color:var(--accent);text-decoration:none;font-weight:600;">Чеширский Кот</a> &middot;
+                <a href="https://t.me/chk8_8" target="_blank" style="color:var(--accent);text-decoration:none;">@chk8_8</a>
+            </div>
+            <div style="margin-top:12px;color:var(--border);font-size:11px;">v{{ version }}</div>
+        </div>
+    </div>
+
+    <!-- TERMINAL -->
+    <div id="screen-terminal" class="screen">
+        <div class="terminal-wrapper">
+            <div class="terminal-header">
+                <div class="dots"><div class="dot dot-red"></div><div class="dot dot-yellow"></div><div class="dot dot-green"></div></div>
+                <span>livelib-parser — анализ</span>
+            </div>
+            <div class="terminal" id="terminal"></div>
+            <div class="terminal-footer">
+                <div class="fun-fact" id="fun-fact" style="display:none">
+                    <span class="fun-fact-icon"></span>
+                    <span class="fun-fact-text"></span>
+                </div>
+                <div class="progress-bar-container"><div class="progress-bar" id="progress-bar"></div></div>
+                <div class="progress-text" id="progress-text"></div>
+                <div class="terminal-btns">
+                    <button class="btn-stop" id="btn-stop" onclick="stopParsing()">Остановить</button>
+                    <button class="btn-minimize" id="btn-minimize" onclick="minimizeTerminal()">Свернуть</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RESULTS -->
+    <div id="screen-results" class="screen">
+        <div class="results-container">
+            <div class="results-header">
+                <h2>Результаты сравнения <span id="results-date" style="font-size:12px;font-weight:400;color:var(--text-dim)"></span></h2>
+                <div class="results-actions">
+                    <button class="btn-save" id="btn-save" onclick="openSaveDialog()">Сохранить</button>
+                    <button class="btn-refresh" id="btn-refresh" onclick="refreshResults()">&#8635; Обновить</button>
+                    <button class="btn-refresh" onclick="goToSaved()">Сохранённые</button>
+                    <button class="btn-back" onclick="goBack()">&#8592; Новый запрос</button>
+                </div>
+            </div>
+            <div class="results-toolbar" id="results-toolbar">
+                <select id="sort-select" onchange="applyFilters()">
+                    <option value="default">По группам</option>
+                    <option value="year-asc">По году ↑</option>
+                    <option value="year-desc">По году ↓</option>
+                    <option value="contents-desc">По содержанию ↓</option>
+                    <option value="contents-asc">По содержанию ↑</option>
+                    <option value="publisher">По издательству</option>
+                </select>
+                <select id="filter-publisher" onchange="applyFilters()">
+                    <option value="">Все издательства</option>
+                </select>
+                <input type="text" id="filter-work" placeholder="Поиск произведения..." oninput="applyFilters()">
+            </div>
+            <div id="results-body"></div>
+        </div>
+    </div>
+
+    <!-- VIZ RESULTS -->
+    <div id="screen-viz" class="screen">
+        <div class="viz-container">
+            <div class="viz-header">
+                <h2 id="viz-title">Автор</h2>
+                <div class="viz-actions">
+                    <button class="btn-save" id="btn-viz-save" onclick="openVizSaveDialog()">Сохранить</button>
+                    <button class="btn-back" onclick="goBack()">&#8592; Новый запрос</button>
+                </div>
+            </div>
+            <div class="viz-toolbar">
+                <div class="viz-toolbar-row">
+                    <select id="viz-sort" onchange="applyVizFilters()">
+                        <option value="default">Без сортировки</option>
+                        <option value="year-asc">По году ↑</option>
+                        <option value="year-desc">По году ↓</option>
+                        <option value="title">По названию</option>
+                        <option value="publisher">По издательству</option>
+                    </select>
+                    <select id="viz-filter-publisher" onchange="applyVizFilters()">
+                        <option value="">Все издательства</option>
+                    </select>
+                    <input type="text" id="viz-filter-title" placeholder="Поиск по названию и году..." oninput="applyVizFilters()">
+                    <div class="viz-view-btns">
+                        <button class="viz-view-btn active" onclick="setVizView('grid')" data-view="grid" title="Сетка">&#9638;</button>
+                        <button class="viz-view-btn" onclick="setVizView('large')" data-view="large" title="Крупные">&#9632;</button>
+                        <button class="viz-view-btn" onclick="setVizView('list')" data-view="list" title="Список">&#9776;</button>
+                    </div>
+                </div>
+                <div class="viz-toolbar-row">
+                    <div class="viz-cb-group">
+                        <span style="font-size:11px;color:var(--text-dim);font-weight:600">Группировка:</span>
+                        <label class="viz-cb-label"><input type="checkbox" id="viz-filter-vol" onchange="applyVizFilters()"> Многотомники сверху</label>
+                        <label class="viz-cb-label"><input type="checkbox" id="viz-filter-anth-hide" onchange="applyVizFilters()" checked> Скрыть антологии</label>
+                        <label class="viz-cb-label"><input type="checkbox" id="viz-filter-anth" onchange="applyVizFilters()"> Антологии сверху</label>
+                        <label class="viz-cb-label"><input type="checkbox" id="viz-filter-coll" onchange="applyVizFilters()"> Сборники сверху</label>
+                    </div>
+                </div>
+            </div>
+            <div class="viz-stats" id="viz-stats"></div>
+            <div class="viz-grid view-grid" id="viz-body"></div>
+        </div>
+    </div>
+
+    <!-- UNDO BAR -->
+    <div class="undo-bar hidden" id="undo-bar">
+        <span id="undo-text">Книга удалена</span>
+        <button class="undo-btn" onclick="vizUndo()">Отменить</button>
+    </div>
+
+    <!-- FAB -->
+    <div class="fab-group" id="fab-group">
+        <button class="compare-fab" onclick="openCompare()">Сравнить (<span id="fab-count">0</span>)</button>
+        <button class="fab-reset" onclick="resetSelection()">Сбросить выделение</button>
+    </div>
+    <button class="scroll-top" id="scroll-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Наверх">&#8593;</button>
+
+    <!-- DETAIL MODAL -->
+    <div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)this.classList.remove('active')">
+        <div class="modal" id="modal-content"></div>
+    </div>
+
+    <!-- SAVE DIALOG -->
+    <div class="save-dialog" id="save-dialog" onclick="if(event.target===this)this.classList.remove('active')">
+        <div class="save-dialog-box">
+            <h3>Сохранить результаты</h3>
+            <input type="text" id="save-name-input" placeholder="Название (например: Пушкин — издания)">
+            <div class="save-dialog-btns">
+                <button class="btn-back" onclick="document.getElementById('save-dialog').classList.remove('active')">Отмена</button>
+                <button class="btn" onclick="confirmSave()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST -->
+    <div class="toast" id="toast"><span class="toast-text" id="toast-text"></span><button class="toast-btn" id="toast-btn">Посмотреть</button><button class="toast-close" onclick="document.getElementById('toast').classList.remove('active')">&times;</button></div>
+
+    <!-- COMPARE MODAL -->
+    <div class="compare-overlay" id="compare-overlay" onclick="if(event.target===this)this.classList.remove('active')">
+        <div class="compare-modal" id="compare-modal">
+            <div class="compare-header">
+                <h3 id="compare-title">Сравнение</h3>
+                <button class="compare-close" onclick="document.getElementById('compare-overlay').classList.remove('active')">Закрыть</button>
+            </div>
+            <div class="compare-toolbar">
+                <label><input type="checkbox" id="diff-only" onchange="renderCompare(this.checked)"><span class="toggle-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span> Только различия</label>
+                <div class="compare-legend" id="compare-legend"></div>
+            </div>
+            <div class="compare-body" id="compare-body"></div>
+            <div class="compare-footer" id="compare-footer"></div>
+        </div>
+    </div>
+
+<script>
+let currentTaskId=null,currentEvtSource=null,totalEditions=0,parsedEditions=0;
+let allEditions=[];
+let selectedSet=new Set();
+let currentMode='editions';
+let currentParseUrl='';
+let currentSaveId=null;
+let parsingActive=false;
+let pendingTaskId=null;
+let parseSaveId=null; // saveId captured at parse start to avoid race conditions
+
+/* ===== THEME ===== */
+(function(){const t=localStorage.getItem('llc-theme');if(t)document.documentElement.dataset.theme=t})();
+function toggleTheme(){
+    const h=document.documentElement;
+    const next=(h.dataset.theme||'dark')==='dark'?'light':'dark';
+    h.dataset.theme=next;localStorage.setItem('llc-theme',next);updateThemeIcon();
+}
+function updateThemeIcon(){
+    const dark=(document.documentElement.dataset.theme||'dark')==='dark';
+    document.getElementById('btn-theme').innerHTML=dark
+        ?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
+        :'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+}
+
+/* ===== TOAST ===== */
+function showToast(text,btnText,btnFn){
+    document.getElementById('toast-text').textContent=text;
+    const btn=document.getElementById('toast-btn');
+    if(btnText){btn.textContent=btnText;btn.style.display='';btn.onclick=()=>{document.getElementById('toast').classList.remove('active');btnFn&&btnFn()}}
+    else btn.style.display='none';
+    document.getElementById('toast').classList.add('active');
+    setTimeout(()=>document.getElementById('toast').classList.remove('active'),8000);
+}
+
+function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');document.documentElement.classList.toggle('no-body-scroll',id==='screen-results')}
+
+/* ===== MODE SWITCH ===== */
+function switchMode(mode){
+    document.querySelectorAll('.mode-tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.mode-panel').forEach(p=>p.classList.remove('active'));
+    const tabs=document.querySelectorAll('.mode-tab');
+    if(mode==='editions'){tabs[0].classList.add('active');document.getElementById('mode-editions').classList.add('active')}
+    else if(mode==='books'){tabs[1].classList.add('active');document.getElementById('mode-books').classList.add('active')}
+    else if(mode==='viz'){tabs[2].classList.add('active');document.getElementById('mode-viz').classList.add('active')}
+    else if(mode==='content'){tabs[3].classList.add('active');document.getElementById('mode-content').classList.add('active')}
+    else if(mode==='saved'){tabs[4].classList.add('active');document.getElementById('mode-saved').classList.add('active');loadSavedList()}
+    document.getElementById('error-msg').textContent='';
+}
+
+/* ===== MULTI-URL INPUT ===== */
+function addUrlRow(){
+    const list=document.getElementById('urls-list');
+    const count=list.children.length;
+    if(count>=20)return;
+    const row=document.createElement('div');
+    row.className='url-row';
+    row.innerHTML=`<span class="url-row-num">${count+1}</span><input type="text" class="book-url-input" placeholder="https://www.livelib.ru/book/..."><button class="btn-icon" onclick="removeUrlRow(this)" title="Удалить">&times;</button>`;
+    list.appendChild(row);
+    renumberUrls();
+}
+function removeUrlRow(btn){
+    const list=document.getElementById('urls-list');
+    if(list.children.length<=2)return;
+    btn.closest('.url-row').remove();
+    renumberUrls();
+}
+function renumberUrls(){
+    document.querySelectorAll('#urls-list .url-row').forEach((r,i)=>{r.querySelector('.url-row-num').textContent=i+1});
+}
+
+/* ===== PARSING (editions) ===== */
+function startParsing(){
+    const url=document.getElementById('url-input').value.trim();
+    const err=document.getElementById('error-msg');err.textContent='';
+    if(!url||!url.includes('livelib.ru')){err.textContent='Введите корректную ссылку на LiveLib';return}
+    if(!url.includes('/editions/')){err.textContent='Нужна ссылка на страницу изданий (содержит /editions/ в URL)';return}
+    currentParseUrl=url;currentMode='editions';
+    parseSaveId=null;currentSaveId=null;
+    disableInputs(true);
+    resetTerminal();
+    fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){err.textContent=data.error;disableInputs(false);return}
+        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
+    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+}
+
+/* ===== PARSING (books) ===== */
+const RE_BOOK_URL=/^https?:\/\/(www\.)?livelib\.ru\/book\/\d+[\w-]*$/;
+function startBooksParsing(){
+    const err=document.getElementById('error-msg');err.textContent='';
+    const inputs=document.querySelectorAll('.book-url-input');
+    const urls=[];const bad=[];
+    inputs.forEach((inp,i)=>{
+        const v=inp.value.trim().split('?')[0].split('#')[0];
+        if(!v)return;
+        if(RE_BOOK_URL.test(v)){urls.push(v);inp.style.borderColor=''}
+        else{bad.push(i+1);inp.style.borderColor='var(--red)'}
+    });
+    if(bad.length){err.textContent=`Некорректные ссылки (строки ${bad.join(', ')}). Формат: https://www.livelib.ru/book/1234567890-название`;return}
+    if(urls.length<2){err.textContent='Введите минимум 2 ссылки на книги';return}
+    currentParseUrl=JSON.stringify(urls);currentMode='books';
+    parseSaveId=null;currentSaveId=null;
+    disableInputs(true);
+    resetTerminal();
+    fetch('/parse_books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){err.textContent=data.error;disableInputs(false);return}
+        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
+    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+}
+
+function disableInputs(v){
+    document.getElementById('btn-start').disabled=v;
+    document.getElementById('btn-start-books').disabled=v;
+    document.getElementById('btn-start-viz').disabled=v;
+    document.getElementById('btn-start-content').disabled=v;
+    document.getElementById('btn-normalize-content').disabled=v;
+}
+/* ===== FUN FACTS (from API with fallback) ===== */
+const fallbackFacts=[
+    ['\u{1F4DA}','Самая длинная книга — «В поисках утраченного времени» Пруста: ~1,2 млн слов.'],
+    ['\u{1F4D6}','Слово «бестселлер» впервые появилось в 1889 году в газете The Kansas Times & Star.'],
+    ['\u{1F4A1}','Агата Кристи — самый переводимый автор художественной литературы: 103 языка.'],
+    ['\u{1F4AD}','Гоголь сжёг второй том «Мёртвых душ» за 10 дней до смерти.'],
+    ['\u2615','Пушкин писал «Евгения Онегина» 7 лет. Роман содержит 5541 строку.'],
+    ['\u{1F3A8}','Достоевский написал «Игрока» за 26 дней, диктуя стенографистке.'],
+];
+let funFactTimer=null;
+let factCache=[];
+function fetchFunFact(){
+    return fetch('/api/fun-fact').then(r=>r.json()).then(d=>[d.icon,d.text]).catch(()=>{
+        const f=fallbackFacts[Math.floor(Math.random()*fallbackFacts.length)];return f;
+    });
+}
+function startFunFacts(){
+    const el=document.getElementById('fun-fact');
+    el.style.display='flex';
+    fetchFunFact().then(([icon,text])=>{
+        el.querySelector('.fun-fact-icon').textContent=icon;
+        el.querySelector('.fun-fact-text').textContent=text;
+    });
+    funFactTimer=setInterval(()=>{
+        el.classList.add('fade-out');
+        setTimeout(()=>{
+            fetchFunFact().then(([icon,text])=>{
+                el.querySelector('.fun-fact-icon').textContent=icon;
+                el.querySelector('.fun-fact-text').textContent=text;
+                el.classList.remove('fade-out');
+            });
+        },500);
+    },12000);
+}
+function stopFunFacts(){
+    if(funFactTimer){clearInterval(funFactTimer);funFactTimer=null}
+    document.getElementById('fun-fact').style.display='none';
+}
+
+function resetTerminal(){
+    document.getElementById('terminal').innerHTML='';
+    document.getElementById('progress-bar').style.width='0%';
+    document.getElementById('progress-text').textContent='';
+    document.getElementById('btn-stop').style.display='block';
+    document.getElementById('btn-minimize').style.display='block';
+    totalEditions=0;parsedEditions=0;selectedSet.clear();updateFab();
+    parsingActive=true;
+    document.getElementById('header-progress').classList.add('active');
+    document.getElementById('hp-text').textContent='Парсинг...';
+    startFunFacts();
+}
+
+function stopParsing(){
+    if(currentTaskId)fetch(`/cancel/${currentTaskId}`,{method:'POST'});
+    if(currentEvtSource){currentEvtSource.close();currentEvtSource=null}
+    stopFunFacts();disableInputs(false);
+    parsingActive=false;
+    document.getElementById('header-progress').classList.remove('active');
+    showScreen('screen-input');
+}
+function minimizeTerminal(){
+    showScreen('screen-input');
+}
+function startStream(taskId){
+    pendingTaskId=taskId;
+    const terminal=document.getElementById('terminal');
+    const evtSource=new EventSource(`/stream/${taskId}`);currentEvtSource=evtSource;
+    evtSource.onmessage=function(e){
+        const msg=e.data;
+        if(msg==='__DONE__'){
+            evtSource.close();currentEvtSource=null;
+            parsingActive=false;
+            document.getElementById('header-progress').classList.remove('active');
+            const last=terminal.lastElementChild;
+            if(last&&last.textContent.includes('Отменено')){disableInputs(false);showScreen('screen-input');return}
+            document.getElementById('progress-bar').style.width='100%';
+            document.getElementById('progress-text').textContent='Загрузка результатов...';
+            document.getElementById('btn-stop').style.display='none';
+            document.getElementById('btn-minimize').style.display='none';
+            stopFunFacts();
+            if(currentMode==='content'){
+                document.getElementById('progress-text').textContent='Заполнение завершено';
+                // Show completion summary with action buttons
+                const summary=document.createElement('div');
+                summary.className='content-done-summary';
+                summary.innerHTML=`
+                    <div style="margin-top:16px;padding:16px 20px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;text-align:center">
+                        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:12px">Заполнение содержания завершено</div>
+                        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+                            <button class="btn" onclick="contentBackToInput();showScreen('screen-input');switchMode('content');disableInputs(false)" style="min-width:140px">Новый запрос</button>
+                            <button class="btn" onclick="showScreen('screen-input');switchMode('editions');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Издания</button>
+                            <button class="btn" onclick="showScreen('screen-input');switchMode('viz');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Автор</button>
+                        </div>
+                    </div>`;
+                terminal.appendChild(summary);
+                terminal.scrollTop=terminal.scrollHeight;
+                disableInputs(false);
+                return;
+            }
+            const onTerminal=document.getElementById('screen-terminal').classList.contains('active');
+            if(onTerminal){
+                setTimeout(()=>{if(currentMode==='viz')loadVizResults(taskId);else loadResults(taskId)},500);
+            }else{
+                showToast('Парсинг завершён','Посмотреть',()=>{if(currentMode==='viz')loadVizResults(taskId);else loadResults(taskId)});
+            }
+            return;
+        }
+        const pm=msg.match(/^\[(\d+)\/(\d+)\]/);
+        if(pm){
+            parsedEditions=+pm[1];totalEditions=+pm[2];
+            const pct=((parsedEditions)/totalEditions*100).toFixed(0);
+            document.getElementById('progress-bar').style.width=pct+'%';
+            const label=currentMode==='content'?`Добавляю ${parsedEditions} из ${totalEditions}...`:currentMode==='viz'?`Страница ${parsedEditions} из ${totalEditions}`:`Обрабатываю ${parsedEditions} из ${totalEditions}...`;
+            document.getElementById('progress-text').textContent=label;
+            document.getElementById('hp-text').textContent=`${parsedEditions}/${totalEditions}`;
+        }
+        const line=document.createElement('div');line.className='line';
+        if(msg.includes('[!]'))line.className+=' log-error';else if(msg.includes('[+]')||msg.includes('Готово'))line.className+=' log-info';else if(msg.startsWith('  '))line.className+=' log-dim';
+        line.textContent=msg;terminal.appendChild(line);
+        terminal.querySelectorAll('.cursor-line').forEach(el=>el.classList.remove('cursor-line'));line.classList.add('cursor-line');
+        terminal.scrollTop=terminal.scrollHeight;
+    };
+}
+function loadResults(taskId){
+    // Close any open overlays before loading new results
+    document.getElementById('compare-overlay').classList.remove('active');
+    document.getElementById('modal-overlay').classList.remove('active');
+    document.getElementById('save-dialog').classList.remove('active');
+    fetch(`/results/${taskId}`).then(r=>r.json()).then(data=>{
+        allEditions=data.editions||[];
+        selectedSet.clear();updateFab();
+        populateFilters();renderResults();showScreen('screen-results');
+        document.getElementById('results-date').textContent='';
+        disableInputs(false);
+        const label=data.page_title||buildHistoryLabel(allEditions,currentMode);
+        addToHistory(currentParseUrl,currentMode,allEditions.length,label);
+        // Use parseSaveId (captured at parse start) to avoid race condition
+        const sid=parseSaveId;parseSaveId=null;
+        if(sid){
+            currentSaveId=sid;
+            fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:sid,name:'',url:currentParseUrl,mode:currentMode,editions:allEditions})})
+            .then(r=>r.json()).then(d=>{if(!d.error)updateSaveButton(true)});
+        }else{currentSaveId=null;updateSaveButton(false)}
+    });
+}
+function buildHistoryLabel(editions,mode){
+    if(!editions.length)return '';
+    if(mode==='books'){
+        return editions.slice(0,3).map(e=>(e.title||'').split(/[:.,(]/)[0].trim()).filter(Boolean).join(', ');
+    }else{
+        const t=(editions[0]?.title||'').split(/[:.,(]/)[0].trim();
+        return t?(t+' — издания'):'';
+    }
+}
+function updateSaveButton(isSaved){
+    const btn=document.getElementById('btn-save');
+    if(isSaved){btn.classList.add('saved');btn.innerHTML='&#10003; Сохранено'}
+    else{btn.classList.remove('saved');btn.innerHTML='Сохранить'}
+}
+
+/* ===== FILTERS & SORTING ===== */
+function populateFilters(){
+    document.getElementById('sort-select').value='default';
+    document.getElementById('filter-work').value='';
+    const ps=new Set();
+    allEditions.forEach(ed=>{if(ed.publisher)ps.add(ed.publisher)});
+    const sel=document.getElementById('filter-publisher');
+    sel.innerHTML='<option value="">Все издательства</option>';
+    [...ps].sort().forEach(p=>{sel.innerHTML+=`<option value="${escHtml(p)}">${escHtml(p)}</option>`});
+}
+function applyFilters(){
+    const sort=document.getElementById('sort-select').value;
+    const pub=document.getElementById('filter-publisher').value;
+    const work=document.getElementById('filter-work').value.trim().toLowerCase();
+    if(sort==='default'&&!pub&&!work){renderResults();return}
+    let eds=allEditions.map((ed,i)=>({...ed,_idx:i}));
+    if(pub)eds=eds.filter(e=>e.publisher===pub);
+    if(work)eds=eds.filter(e=>(e.contents||[]).some(c=>c.toLowerCase().includes(work)));
+    if(sort==='year-asc')eds.sort((a,b)=>(+(a.year)||9999)-(+(b.year)||9999));
+    else if(sort==='year-desc')eds.sort((a,b)=>(+(b.year)||0)-(+(a.year)||0));
+    else if(sort==='contents-desc')eds.sort((a,b)=>(b.contents?.length||0)-(a.contents?.length||0));
+    else if(sort==='contents-asc')eds.sort((a,b)=>(a.contents?.length||0)-(b.contents?.length||0));
+    else if(sort==='publisher')eds.sort((a,b)=>(a.publisher||'').localeCompare(b.publisher||''));
+    renderFlat(eds,work);
+}
+function renderFlat(eds,highlight){
+    const body=document.getElementById('results-body');body.innerHTML='';
+    if(!eds.length){body.innerHTML='<p style="color:var(--text-dim)">Ничего не найдено</p>';return}
+    eds.forEach(ed=>{
+        const cover=ed.cover?`<img src="${ed.cover}" alt="">`:`<span style="color:var(--text-dim);font-size:16px">\u{1F4DA}</span>`;
+        const cnt=ed.contents?.length||0;
+        const badge=cnt?`<span class="book-badge badge-green">${cnt} произв.</span>`:`<span class="book-badge badge-red">Нет данных</span>`;
+        let hl='';
+        if(highlight&&cnt){
+            const found=(ed.contents||[]).filter(c=>c.toLowerCase().includes(highlight));
+            if(found.length)hl=`<div style="font-size:11px;color:var(--accent);margin-top:2px">Найдено: ${found.slice(0,3).join(', ')}${found.length>3?' ...':''}</div>`;
+        }
+        const sel=selectedSet.has(ed._idx)?'selected-for-compare':'';
+        body.insertAdjacentHTML('beforeend',`<div class="flat-card ${sel}" data-idx="${ed._idx}" onclick="flatCardClick(event,${ed._idx})">
+            <div class="card-checkbox" onclick="event.stopPropagation();toggleSelect(${ed._idx},this.parentElement)"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="flat-card-cover">${cover}</div>
+            <div class="flat-card-info"><div class="flat-card-title">${escHtml(ed.title)}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}</div>
+            ${badge}
+        </div>`);
+    });
+}
+
+/* ===== RESULTS RENDERING ===== */
+function renderResults(){
+    const body=document.getElementById('results-body');body.innerHTML='';
+    if(!allEditions.length){body.innerHTML='<p style="color:var(--text-dim)">Нет данных</p>';return}
+
+    const groups={};const empty=[];
+    allEditions.forEach((ed,i)=>{
+        ed._idx=i;
+        if(!ed.contents||!ed.contents.length){empty.push(ed)}
+        else{const k=[...ed.contents].map(c=>c.toLowerCase()).sort().join('|||');if(!groups[k])groups[k]=[];groups[k].push(ed)}
+    });
+
+    const sorted=Object.entries(groups).sort((a,b)=>{
+        if(b[1].length!==a[1].length)return b[1].length-a[1].length;
+        return (b[1][0].contents?.length||0)-(a[1][0].contents?.length||0);
+    });
+    const largestKey=sorted.length?sorted[0][0]:null;
+    let gn=0;
+
+    sorted.forEach(([key,eds])=>{
+        gn++;
+        const isMajor=(key===largestKey&&eds.length>1);
+        const type=isMajor?'same':'diff';
+        const icon=isMajor?'&#10003;':'!';
+        const title=isMajor?'Одинаковое содержание':(eds.length>1?'Группа — одинаковое':'Уникальное содержание');
+        const sub=`${eds.length} ${ew(eds.length)} · ${eds[0].contents.length} произведений`;
+        body.insertAdjacentHTML('beforeend',groupHTML(gn,type,icon,title,sub,eds));
+    });
+    if(empty.length){gn++;body.insertAdjacentHTML('beforeend',groupHTML(gn,'empty','&#10007;','Содержание не указано',`${empty.length} ${ew(empty.length)}`,empty))}
+
+    document.querySelectorAll('.group-header').forEach(h=>h.addEventListener('click',()=>h.closest('.group-section').classList.toggle('open')));
+    document.querySelectorAll('.group-section').forEach(s=>s.classList.add('open'));
+}
+
+function groupHTML(num,type,icon,title,subtitle,editions){
+    const cardsHTML=editions.map(ed=>{
+        const cover=ed.cover?`<img src="${ed.cover}" alt="${ed.title}" loading="lazy">`:`<div class="no-cover">\u{1F4DA}</div>`;
+        const cnt=ed.contents&&ed.contents.length;
+        const badgeCls=type==='same'?'badge-green':type==='diff'?'badge-yellow':'badge-red';
+        const badgeTxt=cnt?cnt+' произв.':'Нет данных';
+        const selCls=selectedSet.has(ed._idx)?' selected-for-compare':'';
+        return `<div class="book-card${selCls}" data-idx="${ed._idx}" onclick="cardClick(event,${ed._idx})">
+            <div class="card-checkbox" onclick="event.stopPropagation();toggleSelect(${ed._idx},this.parentElement)"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="book-cover">${cover}</div>
+            <div class="book-info">
+                <div class="book-title">${ed.title}</div>
+                <div class="book-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}</div>
+                <span class="book-badge ${badgeCls}">${badgeTxt}</span>
+            </div>
+        </div>`;
+    }).join('');
+
+    return `<div class="group-section group-${type}">
+        <div class="group-header">
+            <div class="group-icon">${icon}</div>
+            <div class="group-info"><div class="group-title">${title}</div><div class="group-subtitle">${subtitle}</div></div>
+            <div class="group-chevron">&#9654;</div>
+        </div>
+        <div class="group-body">
+            <div style="margin-bottom:8px;font-size:11px;color:var(--text-dim)">Нажмите на карточку — подробности. Чекбокс — выбрать для сравнения.</div>
+            <div class="books-grid">${cardsHTML}</div>
+        </div>
+    </div>`;
+}
+
+function ew(n){if(n%10===1&&n%100!==11)return'издание';if([2,3,4].includes(n%10)&&![12,13,14].includes(n%100))return'издания';return'изданий'}
+
+/* ===== SELECT / COMPARE ===== */
+function toggleSelect(idx,cardEl){
+    if(selectedSet.has(idx)){selectedSet.delete(idx);cardEl.classList.remove('selected-for-compare')}
+    else{selectedSet.add(idx);cardEl.classList.add('selected-for-compare')}
+    updateFab();
+}
+function cardClick(e,idx){if(e.target.closest('.card-checkbox'))return;showDetail(allEditions[idx])}
+function flatCardClick(e,idx){if(e.target.closest('.card-checkbox'))return;showDetail(allEditions[idx])}
+function updateFab(){
+    const fg=document.getElementById('fab-group');const n=selectedSet.size;
+    document.getElementById('fab-count').textContent=n;
+    fg.classList.toggle('visible',n>=2);
+}
+function resetSelection(){
+    selectedSet.clear();
+    document.querySelectorAll('.selected-for-compare').forEach(el=>el.classList.remove('selected-for-compare'));
+    updateFab();
+}
+
+/* ===== DETAIL MODAL ===== */
+function showDetail(ed){
+    const m=document.getElementById('modal-content');
+    const cl=ed.contents&&ed.contents.length?`<ul class="contents-list">${ed.contents.map(c=>`<li>${c}</li>`).join('')}</ul>`:'<p class="no-contents">Содержание не указано на LiveLib</p>';
+    m.innerHTML=`
+        <h3>${ed.title}</h3>
+        <div class="modal-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}${ed.isbn?' · ISBN: '+ed.isbn:''}</div>
+        <h4 style="font-size:13px;margin-bottom:8px">Содержание:</h4>
+        ${cl}
+        <div style="display:flex;gap:8px;margin-top:14px">
+            <a href="${ed.url}" target="_blank" style="text-decoration:none;font-size:13px;padding:7px 16px;background:var(--accent);border-radius:8px;color:#fff;display:inline-flex;align-items:center">LiveLib &#8599;</a>
+            <button class="modal-close" onclick="document.getElementById('modal-overlay').classList.remove('active')">Закрыть</button>
+        </div>`;
+    document.getElementById('modal-overlay').classList.add('active');
+}
+
+/* ===== COMPARE MODAL ===== */
+let compareData=null;
+function freqClass(count,total){
+    if(count>=total)return 'c-all';
+    if(count===1)return 'c-one';
+    if(count/total>0.5)return 'c-most';
+    return 'c-some';
+}
+function openCompare(){
+    if(selectedSet.size<2)return;
+    const sel=[...selectedSet].map(i=>allEditions[i]);
+    const total=sel.length;
+    const union=new Set();
+    sel.forEach(ed=>(ed.contents||[]).forEach(w=>union.add(w.toLowerCase())));
+    const allWorks=[...union].sort();
+    const sets=sel.map(ed=>new Set((ed.contents||[]).map(c=>c.toLowerCase())));
+    // Подсчёт частоты каждого произведения
+    const freq={};
+    allWorks.forEach(w=>{freq[w]=sets.filter(s=>s.has(w)).length});
+    const common=allWorks.filter(w=>freq[w]===total);
+    compareData={sel,allWorks,sets,freq,total,common};
+    document.getElementById('diff-only').checked=false;
+    renderCompare(false);
+    document.getElementById('compare-title').textContent=`Сравнение ${sel.length} изданий`;
+    document.getElementById('compare-overlay').classList.add('active');
+}
+function renderCompare(diffOnly){
+    const{sel,allWorks,sets,freq,total,common}=compareData;
+    const works=diffOnly?allWorks.filter(w=>freq[w]<total):allWorks;
+    const bd=document.getElementById('compare-body');
+    bd.style.gridTemplateColumns=`repeat(${sel.length},1fr)`;
+    let html='';
+    sel.forEach((ed,i)=>{
+        const s=sets[i];
+        const coverImg=ed.cover?`<img src="${ed.cover}" alt="">`:''
+        let items='';
+        works.forEach((w,wi)=>{
+            if(s.has(w)){
+                const cls=freqClass(freq[w],total);
+                const orig=(ed.contents||[]).find(c=>c.toLowerCase()===w)||w;
+                const tag=total>2?` [${freq[w]}/${total}]`:'';
+                items+=`<div class="c-item ${cls}" data-row="${wi}" title="${orig}${tag}">${orig}</div>`;
+            }else{
+                items+=`<div class="c-item c-missing" data-row="${wi}">&mdash;</div>`;
+            }
+        });
+        html+=`<div class="compare-col">
+            <div class="compare-col-head">${coverImg}<div class="col-title">${ed.title}</div><div class="col-year">${ed.year||''}</div><a href="${ed.url}" target="_blank" style="display:inline-block;margin-top:3px;font-size:10px;color:var(--accent);text-decoration:none">LiveLib &#8599;</a></div>
+            <div class="compare-col-body">${items}</div>
+        </div>`;
+    });
+    bd.innerHTML=html;
+
+    bd.querySelectorAll('.c-item').forEach(el=>{
+        el.addEventListener('mouseenter',()=>{const r=el.dataset.row;bd.querySelectorAll(`.c-item[data-row="${r}"]`).forEach(c=>c.style.filter='brightness(1.4)')});
+        el.addEventListener('mouseleave',()=>{const r=el.dataset.row;bd.querySelectorAll(`.c-item[data-row="${r}"]`).forEach(c=>c.style.filter='')});
+    });
+    initDragDrop();
+
+    // Статистика по частотам
+    const cAll=allWorks.filter(w=>freq[w]===total).length;
+    const cOne=allWorks.filter(w=>freq[w]===1).length;
+    const cPartial=allWorks.length-cAll-cOne;
+    let footerHtml=`<div>Всего: <b>${allWorks.length}</b></div>
+        <div>Во всех: <b>${cAll}</b></div>`;
+    if(total>2) footerHtml+=`<div>В нескольких: <b style="color:#a287f2">${cPartial}</b></div>`;
+    footerHtml+=`<div>Уникальных: <b style="color:var(--yellow)">${cOne}</b></div>`;
+    document.getElementById('compare-footer').innerHTML=footerHtml;
+
+    // Легенда (показываем при 3+ книгах)
+    const leg=document.getElementById('compare-legend');
+    if(total>2){
+        leg.innerHTML=`
+            <span class="legend-item"><span class="legend-dot legend-dot-all"></span>Во всех ${total}</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-most"></span>Больше половины</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-some"></span>Меньше половины</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-one"></span>Только в 1</span>
+            <span class="legend-item"><span class="legend-dot legend-dot-miss"></span>Отсутствует</span>`;
+        leg.style.display='flex';
+    }else{
+        leg.innerHTML='';leg.style.display='none';
+    }
+}
+
+function goBack(){showScreen('screen-input');selectedSet.clear();updateFab();renderHistory();window.scrollTo({top:0,behavior:'smooth'})}
+function goToSaved(){showScreen('screen-input');selectedSet.clear();updateFab();switchMode('saved');window.scrollTo({top:0,behavior:'smooth'})}
+window.addEventListener('scroll',()=>{document.getElementById('scroll-top').classList.toggle('visible',window.scrollY>300)});
+
+/* ===== GLOBAL KEYBOARD ===== */
+document.addEventListener('keydown',e=>{
+    // Esc — close modals
+    if(e.key==='Escape'){
+        document.getElementById('save-dialog').classList.remove('active');
+        document.getElementById('modal-overlay').classList.remove('active');
+        document.getElementById('compare-overlay').classList.remove('active');
+    }
+    // Enter — context actions
+    if(e.key==='Enter'){
+        const sd=document.getElementById('save-dialog');
+        if(sd.classList.contains('active')){confirmSave();return}
+        const activeScreen=document.querySelector('.screen.active');
+        if(activeScreen&&activeScreen.id==='screen-input'){
+            const activePanel=document.querySelector('.mode-panel.active');
+            if(activePanel&&activePanel.id==='mode-editions')startParsing();
+            else if(activePanel&&activePanel.id==='mode-books')startBooksParsing();
+            else if(activePanel&&activePanel.id==='mode-viz')startAuthorParsing();
+        }
+    }
+});
+
+/* ===== SAVED RESULTS ===== */
+let savedItemsCache={};
+function loadSavedList(){
+    Promise.all([
+        fetch('/saved').then(r=>r.json()).catch(()=>[]),
+        fetch('/viz/list').then(r=>r.json()).catch(()=>[])
+    ]).then(([items,vizItems])=>{
+        const list=document.getElementById('saved-list');
+        if(!items.length&&!vizItems.length){list.innerHTML='<div class="saved-empty">Пока нет сохранённых результатов.<br>Выполните парсинг и нажмите «Сохранить».</div>';return}
+        savedItemsCache={};
+        items.forEach(s=>savedItemsCache[s.id]=s);
+        let html='';
+        if(items.length){
+            html+='<div class="saved-section-label">Сравнения</div>';
+            html+=items.map(s=>{
+                const icon=s.mode==='books'?'\u{1F4DA}':'\u{1F4D6}';
+                const name=s.name||'Без названия';
+                const date=s.updated_at||s.created_at||'';
+                const modeLabel=s.mode==='books'?'Книги':'Издания';
+                return `<div class="saved-card" onclick="loadSaved('${s.id}')">
+                    <div class="saved-card-icon">${icon}</div>
+                    <div class="saved-card-body">
+                        <div class="saved-card-name" id="sname-${s.id}">${escHtml(name)}</div>
+                        <div class="saved-card-meta">
+                            <span>${modeLabel} &middot; ${s.edition_count} шт.</span>
+                            <span>${date}</span>
+                        </div>
+                    </div>
+                    <div class="saved-card-actions" onclick="event.stopPropagation()">
+                        <button title="Переименовать" onclick="renameSaved('${s.id}')">&#9998;</button>
+                        <button title="Обновить результаты" onclick="refreshSaved('${s.id}')">&#8635;</button>
+                        <button class="btn-del" title="Удалить" onclick="deleteSaved('${s.id}')">&#10005;</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        if(vizItems.length){
+            html+='<div class="saved-section-label">Авторы</div>';
+            html+=vizItems.map(s=>{
+                const name=s.name||s.author_name||'Без названия';
+                return `<div class="saved-card" onclick="loadVizSaved('${s.id}')">
+                    <div class="saved-card-icon">\u{1F5C2}\u{FE0F}</div>
+                    <div class="saved-card-body">
+                        <div class="saved-card-name">${escHtml(name)}</div>
+                        <div class="saved-card-meta"><span>Автор &middot; ${s.book_count} книг</span><span>${s.updated_at||''}</span></div>
+                    </div>
+                    <div class="saved-card-actions" onclick="event.stopPropagation()">
+                        <button class="btn-del" title="Удалить" onclick="deleteVizSaved('${s.id}')">&#10005;</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        list.innerHTML=html;
+    });
+}
+function escHtml(s){if(typeof s!=='string')s=String(s||'');return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+
+function loadSaved(id){
+    fetch(`/saved/${id}`).then(r=>r.json()).then(data=>{
+        if(data.error)return;
+        allEditions=data.editions||[];
+        currentParseUrl=data.url||'';
+        currentMode=data.mode||'editions';
+        currentSaveId=data.id;
+        populateFilters();renderResults();showScreen('screen-results');
+        updateSaveButton(true);
+        const dt=data.updated_at||data.created_at||'';
+        document.getElementById('results-date').textContent=dt?('— '+dt):'';
+    });
+}
+
+function deleteSaved(id){
+    if(!confirm('Удалить сохранённый результат?'))return;
+    fetch(`/saved/${id}`,{method:'DELETE'}).then(()=>loadSavedList());
+}
+
+function refreshSaved(id){
+    const s=savedItemsCache[id];
+    if(!s||!s.url){alert('URL не сохранён');return}
+    parseSaveId=id;currentSaveId=null;
+    if(s.mode==='books'){
+        let urls;try{urls=typeof s.url==='string'?JSON.parse(s.url):s.url}catch(e){urls=[]}
+        if(!urls.length){alert('URL не сохранены');return}
+        currentParseUrl=typeof s.url==='string'?s.url:JSON.stringify(urls);currentMode='books';
+        resetTerminal();showScreen('screen-terminal');
+        fetch('/parse_books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})})
+        .then(r=>r.json()).then(data=>{
+            if(data.error){alert(data.error);showScreen('screen-input');return}
+            currentTaskId=data.task_id;startStream(data.task_id);
+        });
+    }else{
+        const url=s.url;
+        currentParseUrl=url;currentMode='editions';
+        resetTerminal();showScreen('screen-terminal');
+        fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})})
+        .then(r=>r.json()).then(data=>{
+            if(data.error){alert(data.error);showScreen('screen-input');return}
+            currentTaskId=data.task_id;startStream(data.task_id);
+        });
+    }
+}
+
+function refreshResults(){
+    if(!currentParseUrl)return;
+    parseSaveId=currentSaveId;currentSaveId=null;
+    if(currentMode==='books'){
+        let urls;try{urls=JSON.parse(currentParseUrl)}catch(e){urls=[]}
+        if(!urls.length)return;
+        resetTerminal();showScreen('screen-terminal');
+        fetch('/parse_books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})})
+        .then(r=>r.json()).then(data=>{
+            if(data.error){alert(data.error);showScreen('screen-input');return}
+            currentTaskId=data.task_id;startStream(data.task_id);
+        });
+    }else{
+        resetTerminal();showScreen('screen-terminal');
+        fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:currentParseUrl})})
+        .then(r=>r.json()).then(data=>{
+            if(data.error){alert(data.error);showScreen('screen-input');return}
+            currentTaskId=data.task_id;startStream(data.task_id);
+        });
+    }
+}
+
+function autoGenerateName(){
+    try{
+        if(!allEditions.length)return '';
+        if(currentMode==='books'){
+            const titles=allEditions.slice(0,2).map(e=>(e.title||'').split(/[:.,(]/)[0].trim()).filter(Boolean);
+            return titles.length?titles.join(', '):'';
+        }else{
+            const t=(allEditions[0].title||'').split(/[:.,(]/)[0].trim();
+            return t?(t+' — издания'):'';
+        }
+    }catch(e){return ''}
+}
+
+function openSaveDialog(){
+    const inp=document.getElementById('save-name-input');
+    const auto=autoGenerateName();
+    inp.value=auto;
+    inp.placeholder='Например: Чехов — издания';
+    document.getElementById('save-dialog').classList.add('active');
+    setTimeout(()=>{inp.focus();if(auto)inp.select()},100);
+}
+
+function confirmSave(){
+    if(window._vizSaveMode){window._vizSaveMode=false;vizConfirmSave();return}
+    const name=document.getElementById('save-name-input').value.trim();
+    if(!name){document.getElementById('save-name-input').style.borderColor='var(--red)';return}
+    document.getElementById('save-name-input').style.borderColor='';
+    const body={
+        name,
+        url:currentParseUrl,
+        mode:currentMode,
+        editions:allEditions
+    };
+    if(currentSaveId)body.id=currentSaveId;
+    fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){alert(data.error);return}
+        currentSaveId=data.id;
+        document.getElementById('save-dialog').classList.remove('active');
+        updateSaveButton(true);
+    });
+}
+
+function renameSaved(id){
+    const el=document.getElementById('sname-'+id);
+    if(!el)return;
+    const oldName=el.textContent;
+    el.innerHTML=`<input class="rename-input" value="${escHtml(oldName)}" onblur="submitRename('${id}',this)" onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.dataset.cancel='1';this.blur()}">`;
+    const inp=el.querySelector('input');
+    inp.focus();inp.select();
+}
+function submitRename(id,inp){
+    if(inp.dataset.cancel==='1'){loadSavedList();return}
+    const newName=inp.value.trim();
+    if(!newName){loadSavedList();return}
+    fetch(`/saved/${id}/rename`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:newName})})
+    .then(()=>loadSavedList());
+}
+
+/* ===== HISTORY (unified list on all tabs) ===== */
+let _historyCache=[];
+function addToHistory(url,mode,count,label){
+    try{
+        let h=JSON.parse(localStorage.getItem('llc-history')||'[]');
+        if(!Array.isArray(h))h=[];
+        h=h.filter(x=>x&&x.url!==url);
+        h.unshift({
+            url:url,
+            mode:mode||'editions',
+            count:count||0,
+            label:label||'',
+            date:new Date().toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})
+        });
+        if(h.length>20)h=h.slice(0,20);
+        localStorage.setItem('llc-history',JSON.stringify(h));
+    }catch(e){console.warn('addToHistory:',e)}
+    renderHistory();
+}
+function getHistory(){
+    try{
+        let h=JSON.parse(localStorage.getItem('llc-history')||'[]');
+        if(!Array.isArray(h))return[];
+        return h.filter(x=>x&&typeof x.url==='string'&&x.url.length>0);
+    }catch(e){return[]}
+}
+function renderHistory(){
+    try{
+        _historyCache=getHistory();
+        const targets=['history-editions','history-books','history-viz'];
+        targets.forEach(id=>{
+            const el=document.getElementById(id);
+            if(!el)return;
+            if(!_historyCache.length){el.innerHTML='';return}
+            const rows=_historyCache.map((x,i)=>{
+                const name=x.label||'Без названия';
+                const short=name.length>60?name.slice(0,57)+'...':name;
+                const modeTag=x.mode==='books'?'Книги':x.mode==='viz'?'Автор':'Издания';
+                const cnt=x.count||0;
+                return `<div class="history-item" data-hidx="${i}">
+                    <span class="history-item-mode">${modeTag}</span>
+                    <span class="history-item-url" title="${escHtml(name)}">${escHtml(short)}</span>
+                    <span class="history-item-meta">${cnt} шт. · ${x.date||''}</span>
+                </div>`;
+            }).join('');
+            el.innerHTML=`<div class="history-label">Последние запросы</div><div class="history-list open">${rows}</div>`;
+            el.querySelectorAll('.history-item').forEach(div=>{
+                div.addEventListener('click',()=>{
+                    const idx=+div.dataset.hidx;
+                    const item=_historyCache[idx];
+                    if(item)useHistory(item.url,item.mode);
+                });
+            });
+        });
+    }catch(e){console.warn('renderHistory:',e)}
+}
+function useHistory(url,mode){
+    if(mode==='viz'){
+        switchMode('viz');
+        document.getElementById('viz-url-input').value=url||'';
+    }else if(mode==='books'){
+        switchMode('books');
+        try{
+            const urls=JSON.parse(url);
+            if(!Array.isArray(urls))return;
+            const list=document.getElementById('urls-list');
+            list.innerHTML='';
+            urls.forEach((u,i)=>{
+                const row=document.createElement('div');row.className='url-row';
+                row.innerHTML=`<span class="url-row-num">${i+1}</span><input type="text" class="book-url-input" value="${escHtml(u)}" placeholder="https://www.livelib.ru/book/..."><button class="btn-icon" onclick="removeUrlRow(this)" title="Удалить">&times;</button>`;
+                list.appendChild(row);
+            });
+        }catch(e){console.warn('useHistory:',e)}
+    }else{
+        switchMode('editions');
+        document.getElementById('url-input').value=url||'';
+    }
+}
+
+/* ===== DRAG & DROP (compare columns — pointer events) ===== */
+let _colDrag=null;
+function initDragDrop(){
+    const body=document.getElementById('compare-body');
+    body.querySelectorAll('.compare-col-head').forEach((head,idx)=>{
+        head.onmousedown=function(e){
+            if(e.button!==0)return;
+            e.preventDefault();
+            const col=head.closest('.compare-col');
+            col.classList.add('dragging');
+            document.body.classList.add('col-dragging');
+            _colDrag={srcIdx:idx,tgtIdx:idx};
+            document.addEventListener('mousemove',onColDragMove);
+            document.addEventListener('mouseup',onColDragEnd);
+        };
+    });
+}
+function onColDragMove(e){
+    if(!_colDrag)return;
+    const body=document.getElementById('compare-body');
+    const cols=[...body.querySelectorAll('.compare-col')];
+    cols.forEach(c=>c.classList.remove('drag-over'));
+    let tgt=_colDrag.srcIdx;
+    for(let i=0;i<cols.length;i++){
+        const r=cols[i].getBoundingClientRect();
+        if(e.clientX>=r.left&&e.clientX<r.right){tgt=i;break}
+    }
+    _colDrag.tgtIdx=tgt;
+    if(tgt!==_colDrag.srcIdx)cols[tgt].classList.add('drag-over');
+}
+function onColDragEnd(){
+    document.removeEventListener('mousemove',onColDragMove);
+    document.removeEventListener('mouseup',onColDragEnd);
+    document.body.classList.remove('col-dragging');
+    const body=document.getElementById('compare-body');
+    if(body)body.querySelectorAll('.compare-col').forEach(c=>{c.classList.remove('dragging');c.classList.remove('drag-over')});
+    if(!_colDrag)return;
+    const{srcIdx,tgtIdx}=_colDrag;
+    _colDrag=null;
+    if(srcIdx===tgtIdx)return;
+    const arr=compareData.sel;
+    const[moved]=arr.splice(srcIdx,1);
+    arr.splice(tgtIdx,0,moved);
+    const setsArr=compareData.sets;
+    const[movedSet]=setsArr.splice(srcIdx,1);
+    setsArr.splice(tgtIdx,0,movedSet);
+    renderCompare(document.getElementById('diff-only').checked);
+}
+
+/* ===== VISUALIZATION ===== */
+let vizBooks=[];          // master list (mutable — delete/reorder changes it)
+let vizFiltered=[];       // after filters
+let vizAuthorName='';
+let vizSourceUrl='';
+let vizSaveId=null;
+let vizViewMode='grid';
+let vizUndoStack=[];      // {book, index}
+let vizUndoTimer=null;
+let _vizDrag=null;
+
+function startAuthorParsing(){
+    const url=document.getElementById('viz-url-input').value.trim();
+    const err=document.getElementById('error-msg');err.textContent='';
+    if(!url||!url.includes('livelib.ru/author/')){err.textContent='Введите корректную ссылку на страницу автора LiveLib';return}
+    currentMode='viz';vizSaveId=null;
+    disableInputs(true);
+    resetTerminal();
+    fetch('/parse_author',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){err.textContent=data.error;disableInputs(false);return}
+        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
+    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+}
+
+/* ===== CONTENT FILL ===== */
+let contentNormalizedItems=[];
+function normalizeContent(){
+    const url=document.getElementById('content-url-input').value.trim();
+    const worksText=document.getElementById('content-works-input').value.trim();
+    const err=document.getElementById('error-msg');err.textContent='';
+    if(!url||!url.includes('livelib.ru/book/')){err.textContent='Введите корректную ссылку на книгу LiveLib';return}
+    if(!worksText){err.textContent='Введите список произведений';return}
+    document.getElementById('btn-normalize-content').disabled=true;
+    document.getElementById('btn-normalize-content').textContent='Обработка...';
+    fetch('/normalize_content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:worksText})})
+    .then(r=>r.json()).then(data=>{
+        document.getElementById('btn-normalize-content').disabled=false;
+        document.getElementById('btn-normalize-content').textContent='Подготовить список';
+        if(data.error){err.textContent=data.error;return}
+        contentNormalizedItems=data.items||[];
+        if(!contentNormalizedItems.length){err.textContent='Список пуст после обработки';return}
+        renderContentPreview();
+        document.getElementById('content-step-input').style.display='none';
+        document.getElementById('content-step-preview').style.display='';
+    }).catch(()=>{
+        document.getElementById('btn-normalize-content').disabled=false;
+        document.getElementById('btn-normalize-content').textContent='Подготовить список';
+        err.textContent='Ошибка подключения';
+    });
+}
+function renderContentPreview(){
+    const tbl=document.getElementById('content-preview-table');
+    let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
+    html+='<thead><tr style="background:var(--surface3);position:sticky;top:0"><th style="padding:8px 2px;border-bottom:1px solid var(--border);width:20px"></th><th style="padding:8px 10px;text-align:left;border-bottom:1px solid var(--border)">#</th><th style="padding:8px 10px;text-align:left;border-bottom:1px solid var(--border)">Поиск</th><th style="padding:8px 10px;text-align:left;border-bottom:1px solid var(--border)">Оригинал</th><th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border)" title="Разделитель — добавить как ----Название----">Разд.</th><th style="padding:8px 6px;text-align:center;border-bottom:1px solid var(--border);min-width:70px"></th></tr></thead><tbody>';
+    contentNormalizedItems.forEach((it,i)=>{
+        const isSep=!!it.is_separator;
+        const searchRaw=it.search_title||it.title;
+        const searchDisp=isSep?'<span style="color:var(--text-dim)">----'+escHtml(searchRaw)+'----</span>':'<span>'+escHtml(searchRaw)+'</span>';
+        const origDisp=escHtml(it.original);
+        const rowBg=i%2===0?'':'background:var(--surface3)';
+        const sepChecked=isSep?'checked':'';
+        html+=`<tr style="${rowBg}${isSep?';opacity:0.7':''}" data-ci="${i}"><td class="cnt-drag-handle" data-ci="${i}" title="Перетащить">&#10495;</td><td style="padding:6px 10px;border-bottom:1px solid var(--border);color:var(--text-dim)">${i+1}</td><td id="cnt-cell-${i}" style="padding:6px 10px;border-bottom:1px solid var(--border);font-weight:500">${searchDisp}</td><td style="padding:6px 10px;border-bottom:1px solid var(--border);color:var(--text-dim);font-size:11px;max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${origDisp}">${origDisp}</td><td style="padding:6px 4px;border-bottom:1px solid var(--border);text-align:center"><input type="checkbox" ${sepChecked} onchange="toggleSeparator(${i},this.checked)" title="Разделитель" style="cursor:pointer"></td><td style="padding:6px 4px;border-bottom:1px solid var(--border);text-align:center;white-space:nowrap"><button onclick="editContentItem(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 4px" title="Редактировать">&#9998;</button><button onclick="insertContentItem(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 4px;font-weight:700" title="Вставить строку ниже">+</button><button onclick="removeContentItem(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 4px" title="Удалить">&times;</button></td></tr>`;
+    });
+    html+='</tbody></table>';
+    tbl.innerHTML=html;
+    document.getElementById('content-preview-count').textContent=contentNormalizedItems.length;
+    initContentDragDrop();
+}
+function toggleSeparator(idx,val){
+    contentNormalizedItems[idx].is_separator=val;
+    renderContentPreview();
+}
+function editContentItem(idx){
+    const cell=document.getElementById('cnt-cell-'+idx);
+    if(!cell)return;
+    const cur=contentNormalizedItems[idx].search_title||contentNormalizedItems[idx].title;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')saveContentEdit(${idx},this.value)" onblur="saveContentEdit(${idx},this.value)" autofocus>`;
+    cell.querySelector('input').focus();
+}
+function saveContentEdit(idx,val){
+    val=val.trim();
+    if(val){
+        contentNormalizedItems[idx].search_title=val;
+        contentNormalizedItems[idx].title=val;
+    }
+    renderContentPreview();
+}
+function removeContentItem(idx){
+    contentNormalizedItems.splice(idx,1);
+    renderContentPreview();
+}
+function insertContentItem(afterIdx){
+    const newItem={original:'',author:'',title:'',search_title:'',score_title:'',is_separator:false};
+    const pos=Math.max(0,afterIdx+1);
+    contentNormalizedItems.splice(pos,0,newItem);
+    renderContentPreview();
+    editContentItem(pos);
+}
+function initContentDragDrop(){
+    const tbl=document.querySelector('#content-preview-table table');
+    if(!tbl)return;
+    const tbody=tbl.querySelector('tbody');
+    if(!tbody)return;
+    let dragIdx=-1,cloneEl=null,startY=0;
+    function getRows(){return [...tbody.querySelectorAll('tr')];}
+    tbody.addEventListener('mousedown',function(e){
+        const handle=e.target.closest('.cnt-drag-handle');
+        if(!handle||e.button!==0)return;
+        e.preventDefault();
+        dragIdx=+handle.dataset.ci;
+        startY=e.clientY;
+        document.addEventListener('mousemove',onMove);
+        document.addEventListener('mouseup',onUp);
+    });
+    function onMove(e){
+        if(dragIdx<0)return;
+        if(!cloneEl){
+            if(Math.abs(e.clientY-startY)<4)return;
+            const row=getRows()[dragIdx];
+            if(!row)return;
+            const text=contentNormalizedItems[dragIdx].search_title||contentNormalizedItems[dragIdx].title||'(пусто)';
+            cloneEl=document.createElement('div');
+            cloneEl.className='cnt-clone';
+            cloneEl.textContent=(dragIdx+1)+'. '+text;
+            cloneEl.style.left=(e.clientX+12)+'px';
+            cloneEl.style.top=(e.clientY-14)+'px';
+            document.body.appendChild(cloneEl);
+            row.classList.add('cnt-row-dragging');
+            document.body.classList.add('cnt-dragging');
+        }
+        cloneEl.style.left=(e.clientX+12)+'px';
+        cloneEl.style.top=(e.clientY-14)+'px';
+        const rows=getRows();
+        rows.forEach(r=>{r.classList.remove('cnt-drop-above','cnt-drop-below')});
+        for(let i=0;i<rows.length;i++){
+            if(i===dragIdx)continue;
+            const r=rows[i].getBoundingClientRect();
+            if(e.clientY>=r.top&&e.clientY<r.bottom){
+                const mid=r.top+r.height/2;
+                if(e.clientY<mid)rows[i].classList.add('cnt-drop-above');
+                else rows[i].classList.add('cnt-drop-below');
+                break;
+            }
+        }
+    }
+    function onUp(){
+        document.removeEventListener('mousemove',onMove);
+        document.removeEventListener('mouseup',onUp);
+        document.body.classList.remove('cnt-dragging');
+        if(cloneEl){cloneEl.remove();cloneEl=null}
+        const rows=getRows();
+        let targetIdx=-1;
+        for(let i=0;i<rows.length;i++){
+            if(rows[i].classList.contains('cnt-drop-above')){targetIdx=i;break}
+            if(rows[i].classList.contains('cnt-drop-below')){targetIdx=i+1;break}
+        }
+        rows.forEach(r=>{r.classList.remove('cnt-row-dragging','cnt-drop-above','cnt-drop-below')});
+        if(dragIdx>=0&&targetIdx>=0&&targetIdx!==dragIdx&&targetIdx!==dragIdx+1){
+            const [item]=contentNormalizedItems.splice(dragIdx,1);
+            const insertAt=targetIdx>dragIdx?targetIdx-1:targetIdx;
+            contentNormalizedItems.splice(insertAt,0,item);
+            renderContentPreview();
+        }
+        dragIdx=-1;
+    }
+}
+function contentBackToInput(){
+    document.getElementById('content-step-preview').style.display='none';
+    document.getElementById('content-step-input').style.display='';
+}
+function confirmContentFill(){
+    const url=document.getElementById('content-url-input').value.trim();
+    const err=document.getElementById('error-msg');err.textContent='';
+    if(!contentNormalizedItems.length){err.textContent='Список пуст';return}
+    currentMode='content';
+    disableInputs(true);
+    resetTerminal();
+    fetch('/fill_content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,items:contentNormalizedItems})})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){err.textContent=data.error;disableInputs(false);return}
+        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
+    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+}
+
+function loadVizResults(taskId){
+    fetch(`/results/${taskId}`).then(r=>r.json()).then(data=>{
+        vizBooks=data.books||[];
+        vizAuthorName=data.author_name||'';
+        vizSourceUrl=data.source_url||'';
+        vizSaveId=null;
+        disableInputs(false);
+        document.getElementById('viz-title').textContent=vizAuthorName?('Автор: '+vizAuthorName):'Автор';
+        updateVizSaveButton(false);
+        populateVizFilters();
+        applyVizFilters();
+        showScreen('screen-viz');
+        // Save to history
+        try{
+            const h=getHistory();
+            h.unshift({url:vizSourceUrl,mode:'viz',label:vizAuthorName||'Автор',count:vizBooks.length,date:new Date().toLocaleDateString('ru')});
+            while(h.length>10)h.pop();
+            localStorage.setItem('llc-history',JSON.stringify(h));
+        }catch(e){}
+    });
+}
+
+function populateVizFilters(){
+    const ps=new Set();
+    vizBooks.forEach(b=>{if(b.publisher)ps.add(b.publisher)});
+    const sel=document.getElementById('viz-filter-publisher');
+    sel.innerHTML='<option value="">Все издательства</option>';
+    [...ps].sort().forEach(p=>{sel.innerHTML+=`<option value="${escHtml(p)}">${escHtml(p)}</option>`});
+    document.getElementById('viz-sort').value='default';
+    document.getElementById('viz-filter-title').value='';
+    document.getElementById('viz-filter-vol').checked=false;
+    document.getElementById('viz-filter-anth-hide').checked=true;
+    document.getElementById('viz-filter-anth').checked=false;
+    document.getElementById('viz-filter-coll').checked=false;
+}
+
+function applyVizFilters(){
+    const sort=document.getElementById('viz-sort').value;
+    const pub=document.getElementById('viz-filter-publisher').value;
+    const q=document.getElementById('viz-filter-title').value.trim().toLowerCase();
+    const volTop=document.getElementById('viz-filter-vol').checked;
+    const anthHide=document.getElementById('viz-filter-anth-hide').checked;
+    const anthTop=document.getElementById('viz-filter-anth').checked;
+    const collTop=document.getElementById('viz-filter-coll').checked;
+    let eds=vizBooks.map((b,i)=>({...b,_vizIdx:i}));
+    if(anthHide)eds=eds.filter(b=>!b.is_anthology);
+    if(pub)eds=eds.filter(b=>b.publisher===pub);
+    if(q)eds=eds.filter(b=>(b.title||'').toLowerCase().includes(q)||(b.year&&String(b.year).includes(q)));
+    const sortFn=sort==='year-asc'?(a,b)=>(+(a.year)||9999)-(+(b.year)||9999)
+        :sort==='year-desc'?(a,b)=>(+(b.year)||0)-(+(a.year)||0)
+        :sort==='title'?(a,b)=>(a.title||'').localeCompare(b.title||'','ru',{numeric:true})
+        :sort==='publisher'?(a,b)=>(a.publisher||'').localeCompare(b.publisher||'','ru',{numeric:true})
+        :null;
+    if(sortFn)eds.sort(sortFn);
+    /* Group pinned categories on top (order: volumes, anthologies, collections, rest) */
+    if(volTop||anthTop||collTop){
+        const pinned=[];
+        const rest=[];
+        eds.forEach(b=>{
+            if((volTop&&b.is_volume)||(anthTop&&b.is_anthology)||(collTop&&b.is_collection))pinned.push(b);
+            else rest.push(b);
+        });
+        eds=[...pinned,...rest];
+    }
+    vizFiltered=eds;
+    renderVizCards();
+}
+
+function renderVizCards(){
+    const body=document.getElementById('viz-body');
+    body.innerHTML='';
+    const volCount=vizBooks.filter(b=>b.is_volume).length;
+    const anthCount=vizBooks.filter(b=>b.is_anthology).length;
+    const collCount=vizBooks.filter(b=>b.is_collection).length;
+    const pubCount=new Set(vizBooks.filter(b=>b.publisher).map(b=>b.publisher)).size;
+    let statsHtml=`Всего: <b>${vizBooks.length}</b> книг &middot; Издательств: <b>${pubCount}</b>`;
+    if(volCount)statsHtml+=` &middot; Многотомников: <b>${volCount}</b>`;
+    if(anthCount)statsHtml+=` &middot; Антологий: <b>${anthCount}</b>`;
+    if(collCount)statsHtml+=` &middot; Сборников: <b>${collCount}</b>`;
+    if(vizFiltered.length!==vizBooks.length)statsHtml+=` &middot; Показано: <b>${vizFiltered.length}</b>`;
+    document.getElementById('viz-stats').innerHTML=statsHtml;
+
+    if(!vizFiltered.length){body.innerHTML='<p style="color:var(--text-dim)">Ничего не найдено</p>';return}
+    vizFiltered.forEach((b,fi)=>{
+        const cover=b.cover?`<img src="${escHtml(b.cover)}" alt="${escHtml(b.title)}" loading="lazy">`:`<span class="no-cover-viz">\u{1F4DA}</span>`;
+        let badges='';
+        if(b.is_volume)badges+='<span class="vol-badge">\u{1F4DA} Многотомник?</span>';
+        if(b.is_anthology)badges+='<span class="vol-badge" style="background:#e8d5f5;color:#6b21a8">\u{1F465} Антология</span>';
+        if(b.is_collection)badges+='<span class="vol-badge" style="background:#d5eef5;color:#0e7490">\u{1F4D6} Сборник</span>';
+        body.insertAdjacentHTML('beforeend',`<div class="viz-card" data-fi="${fi}" data-vi="${b._vizIdx}">
+            <div class="viz-card-actions"><button class="viz-card-del" onclick="vizDeleteCard(${b._vizIdx})" title="Удалить">&times;</button></div>
+            <div class="viz-card-cover">${cover}</div>
+            <div class="viz-card-body">
+                <div class="viz-card-title">${escHtml(b.title)}</div>
+                ${(b.authors&&b.authors.length)?`<div class="viz-card-authors">${b.authors.map(a=>escHtml(a)).join(', ')}</div>`:''}
+                <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
+                ${badges}
+                <a class="viz-card-link" href="${escHtml(b.url)}" target="_blank" onclick="event.stopPropagation()">LiveLib &#8599;</a>
+            </div>
+        </div>`);
+    });
+    initVizDragDrop();
+}
+
+function setVizView(mode){
+    vizViewMode=mode;
+    const body=document.getElementById('viz-body');
+    body.classList.remove('view-grid','view-large','view-list');
+    body.classList.add('view-'+mode);
+    document.querySelectorAll('.viz-view-btn').forEach(b=>b.classList.toggle('active',b.dataset.view===mode));
+}
+
+/* Viz delete + undo */
+function vizDeleteCard(vizIdx){
+    const idx=vizBooks.findIndex((_,i)=>i===vizIdx);
+    if(idx<0)return;
+    const removed=vizBooks.splice(idx,1)[0];
+    vizUndoStack.push({book:removed,index:idx});
+    applyVizFilters();
+    showUndoBar(`«${(removed.title||'').slice(0,30)}» удалена`);
+}
+function vizUndo(){
+    if(!vizUndoStack.length)return;
+    const{book,index}=vizUndoStack.pop();
+    vizBooks.splice(index,0,book);
+    applyVizFilters();
+    hideUndoBar();
+}
+function showUndoBar(text){
+    document.getElementById('undo-text').textContent=text;
+    const bar=document.getElementById('undo-bar');bar.classList.remove('hidden');
+    if(vizUndoTimer)clearTimeout(vizUndoTimer);
+    vizUndoTimer=setTimeout(()=>{hideUndoBar()},6000);
+}
+function hideUndoBar(){
+    document.getElementById('undo-bar').classList.add('hidden');
+    if(vizUndoTimer){clearTimeout(vizUndoTimer);vizUndoTimer=null}
+}
+
+/* Viz drag & drop — pointer events with FLIP animation for card shifting */
+function initVizDragDrop(){
+    const grid=document.getElementById('viz-body');
+    let dragEl=null,cloneEl=null,offX=0,offY=0,didMove=false;
+
+    function getCards(){return [...grid.querySelectorAll('.viz-card:not(.viz-clone)')];}
+
+    grid.addEventListener('mousedown',function(e){
+        const card=e.target.closest('.viz-card');
+        if(!card||e.target.closest('a,.viz-card-del')||e.button!==0)return;
+        e.preventDefault();
+        dragEl=card;
+        const r=card.getBoundingClientRect();
+        offX=e.clientX-r.left;offY=e.clientY-r.top;
+        didMove=false;
+        document.addEventListener('mousemove',onMove);
+        document.addEventListener('mouseup',onUp);
+    });
+
+    function onMove(e){
+        if(!dragEl)return;
+        if(!cloneEl){
+            if(Math.abs(e.clientX-(offX+dragEl.getBoundingClientRect().left))<4&&Math.abs(e.clientY-(offY+dragEl.getBoundingClientRect().top))<4)return;
+            const r=dragEl.getBoundingClientRect();
+            cloneEl=dragEl.cloneNode(true);
+            cloneEl.classList.add('viz-clone');
+            Object.assign(cloneEl.style,{position:'fixed',zIndex:'999',pointerEvents:'none',
+                width:r.width+'px',height:r.height+'px',left:r.left+'px',top:r.top+'px',
+                opacity:'.9',transition:'none',margin:'0'});
+            document.body.appendChild(cloneEl);
+            dragEl.classList.add('dragging-viz');
+            document.body.classList.add('viz-dragging');
+        }
+        cloneEl.style.left=(e.clientX-offX)+'px';
+        cloneEl.style.top=(e.clientY-offY)+'px';
+
+        const allCards=getCards();
+        const dragIdx=allCards.indexOf(dragEl);
+        let targetIdx=-1;
+        for(let i=0;i<allCards.length;i++){
+            if(allCards[i]===dragEl)continue;
+            const r=allCards[i].getBoundingClientRect();
+            const cx=r.left+r.width/2,cy=r.top+r.height/2;
+            if(e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom){
+                targetIdx=e.clientX<cx||e.clientY<cy?i:i+1;
+                break;
+            }
+        }
+        if(targetIdx<0||targetIdx===dragIdx||(targetIdx===dragIdx+1))return;
+        didMove=true;
+        // FLIP: record old positions
+        const rects=new Map();
+        allCards.forEach(c=>{if(c!==dragEl)rects.set(c,c.getBoundingClientRect())});
+        // Move in DOM
+        const ref=targetIdx<allCards.length?allCards[targetIdx]:null;
+        if(ref&&ref!==dragEl)grid.insertBefore(dragEl,ref);
+        else if(!ref)grid.appendChild(dragEl);
+        // FLIP: animate shift
+        getCards().forEach(c=>{
+            if(c===dragEl||!rects.has(c))return;
+            const oldR=rects.get(c),newR=c.getBoundingClientRect();
+            const dx=oldR.left-newR.left,dy=oldR.top-newR.top;
+            if(Math.abs(dx)>0.5||Math.abs(dy)>0.5){
+                c.style.transform=`translate(${dx}px,${dy}px)`;
+                c.style.transition='none';
+                requestAnimationFrame(()=>{requestAnimationFrame(()=>{
+                    c.style.transition='transform .15s ease';
+                    c.style.transform='';
+                })});
+            }
+        });
+    }
+
+    function onUp(){
+        document.removeEventListener('mousemove',onMove);
+        document.removeEventListener('mouseup',onUp);
+        document.body.classList.remove('viz-dragging');
+        if(cloneEl){cloneEl.remove();cloneEl=null}
+        if(!dragEl)return;
+        dragEl.classList.remove('dragging-viz');
+        if(didMove){
+            // Read new order from DOM, commit to master array
+            const finalVis=[...grid.querySelectorAll('.viz-card:not(.viz-clone)')].map(c=>+c.dataset.vi);
+            const origVis=vizFiltered.map(b=>b._vizIdx);
+            if(JSON.stringify(finalVis)!==JSON.stringify(origVis)){
+                const filteredSlots=origVis.slice().sort((a,b)=>a-b);
+                const bookMap=new Map();vizBooks.forEach((b,i)=>bookMap.set(i,b));
+                const newBooks=[...vizBooks];
+                for(let i=0;i<finalVis.length;i++){newBooks[filteredSlots[i]]=bookMap.get(finalVis[i])}
+                vizBooks=newBooks;
+                updateVizSaveButton(false);
+                applyVizFilters();
+            }
+        }
+        dragEl=null;didMove=false;
+    }
+}
+
+/* Viz save/load */
+function updateVizSaveButton(saved){
+    const btn=document.getElementById('btn-viz-save');
+    if(saved){btn.classList.add('saved');btn.innerHTML='&#10003; Сохранено'}
+    else{btn.classList.remove('saved');btn.innerHTML='Сохранить'}
+}
+function openVizSaveDialog(){
+    const inp=document.getElementById('save-name-input');
+    inp.value=vizAuthorName?(vizAuthorName+' — автор'):'';
+    inp.placeholder='Например: Некрасов — бумажные книги';
+    document.getElementById('save-dialog').classList.add('active');
+    // Override confirmSave temporarily for viz
+    window._vizSaveMode=true;
+    setTimeout(()=>{inp.focus();if(inp.value)inp.select()},100);
+}
+function vizConfirmSave(){
+    const name=document.getElementById('save-name-input').value.trim();
+    if(!name){document.getElementById('save-name-input').style.borderColor='var(--red)';return}
+    document.getElementById('save-name-input').style.borderColor='';
+    const body={name,author_name:vizAuthorName,source_url:vizSourceUrl,books:vizBooks};
+    if(vizSaveId)body.id=vizSaveId;
+    fetch('/viz/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r=>r.json()).then(data=>{
+        if(data.error){alert(data.error);return}
+        vizSaveId=data.id;
+        document.getElementById('save-dialog').classList.remove('active');
+        updateVizSaveButton(true);
+    });
+}
+
+function loadVizSaved(id){
+    fetch(`/viz/${id}`).then(r=>r.json()).then(data=>{
+        if(data.error)return;
+        vizBooks=data.books||[];
+        vizAuthorName=data.author_name||'';
+        vizSourceUrl=data.source_url||'';
+        vizSaveId=data.id;
+        document.getElementById('viz-title').textContent=vizAuthorName?('Автор: '+vizAuthorName):'Автор';
+        updateVizSaveButton(true);
+        populateVizFilters();
+        applyVizFilters();
+        showScreen('screen-viz');
+    });
+}
+function deleteVizSaved(id){
+    if(!confirm('Удалить сохранённый результат?'))return;
+    fetch(`/viz/${id}`,{method:'DELETE'}).then(()=>loadSavedList());
+}
+
+// Init
+document.addEventListener('DOMContentLoaded',()=>{
+    loadSavedList();
+    updateThemeIcon();
+    renderHistory();
+});
+</script>
+</body>
+</html>
