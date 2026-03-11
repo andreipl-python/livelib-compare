@@ -12,6 +12,9 @@ from collections import defaultdict
 
 from bs4 import BeautifulSoup
 from flask import Flask, render_template, request, Response, jsonify
+import pymorphy3
+
+_morph = pymorphy3.MorphAnalyzer()
 
 
 def resource_path(relative_path):
@@ -23,7 +26,7 @@ def resource_path(relative_path):
 
 app = Flask(__name__, template_folder=resource_path("templates"))
 
-APP_VERSION = "1.7.6"
+APP_VERSION = "2.1.0"
 BASE_URL = "https://www.livelib.ru"
 TASK_EXPIRY_SECONDS = 600
 
@@ -80,11 +83,11 @@ _GENRE_TAGS = {
 RE_ROMAN_PREFIX = re.compile(r"^[IVXLCDM]+\.\s+")
 # Author: "Имя Фамилия." or "Имя Отчество Фамилия."
 RE_AUTHOR_FULLNAME = re.compile(
-    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\.\s+(.+)$"
+    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\.\s*(.+)$"
 )
 # Author with initials: "Н.А. Фамилия." or "Н. А. Фамилия." or "А. Фамилия."
 RE_AUTHOR_INITIALS = re.compile(
-    r"^((?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+)\.\s+(.+)$"
+    r"^((?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
 )
 # Pre-cleaning patterns
 RE_PAGE_REF = re.compile(r",?\s*стр\.\s*\d+(?:\s*[-–—]\s*\d+)?")
@@ -99,6 +102,12 @@ RE_SPACED_YEAR_LINE = re.compile(
 )
 # Spaced year prefix at start of line: "18 7 1 Княгиня..."
 RE_SPACED_YEAR_PREFIX = re.compile(r"^(\d{1,2}(?:\s+\d{1,2}){2,})\s+")
+# Translator: "перевод Л. Жданова", "пер. Н. Галь", "п. И. Иванова"
+RE_TRANSLATOR = re.compile(
+    r"(?:перевод(?:чик)?|пер\.|п\.)\s+"
+    r"((?:[А-ЯЁ]\.\s*){0,2}[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё]+)?)",
+    re.IGNORECASE,
+)
 # Incipit inside parens: («text...»)  or  («text»)
 RE_INCIPIT_PAREN = re.compile(r"\(«([^»]+)»\)")
 # Standalone «text...» at start of line
@@ -115,10 +124,115 @@ _NONFICTION_GENRES = {
 }
 
 
+def _surname_to_nominative(surname):
+    """Convert a Russian surname from genitive (or other oblique) case to nominative."""
+    parsed = _morph.parse(surname)
+    for p in parsed:
+        if "Surn" in p.tag or "Fixd" in p.tag:
+            nom = p.inflect({"nomn"})
+            if nom:
+                # Preserve original capitalisation pattern
+                word = nom.word
+                if surname[0].isupper():
+                    word = word[0].upper() + word[1:]
+                return word
+    # Fallback: try any noun-like parse
+    for p in parsed:
+        nom = p.inflect({"nomn"})
+        if nom:
+            word = nom.word
+            if surname[0].isupper():
+                word = word[0].upper() + word[1:]
+            return word
+    return surname
+
+
+def _fuzzy_surname_match(surname, text):
+    """Check if surname fuzzy-matches any word in text (handles case inflections)."""
+    if not surname or len(surname) < 3:
+        return False
+    words = re.split(r'[\s.,;:()«»"\']+', text)
+    for w in words:
+        if len(w) < 3:
+            continue
+        # Check if one is prefix of the other (handles Оганян/Оганяна, Жданов/Жданова)
+        shorter, longer = (surname, w) if len(surname) <= len(w) else (w, surname)
+        if longer.startswith(shorter) and len(shorter) >= 4:
+            return True
+        # Also check exact match for short names (3 chars)
+        if surname == w:
+            return True
+    return False
+
+
+def _score_content_option(txt, s_title, f_author, f_translator=""):
+    """Score a dropdown option against search criteria.
+
+    RULES (strict):
+    1. Author MUST match if known. No author match → reject (even if title is exact).
+    2. Title must have meaningful match. Author alone is not enough.
+    3. Translator MUST match if known. No translator match → reject.
+
+    Score interpretation:
+    - >= 1000: good match (author + title confirmed)
+    - < 1000 with author known: reject
+    - < 0: always reject
+    """
+    s = 0
+    t = txt.lower().replace("ё", "е")
+    st = s_title.lower().replace("ё", "е")
+
+    # Author matching — MANDATORY if known
+    if f_author:
+        author_lower = f_author.lower().replace("ё", "е")
+        if _fuzzy_surname_match(author_lower, t):
+            s += 1000
+        else:
+            s -= 2000
+
+    # Translator matching — MANDATORY if known
+    if f_translator:
+        tr_parts = f_translator.split()
+        tr_surname = tr_parts[-1].lower().replace("ё", "е") if tr_parts else ""
+        if tr_surname and _fuzzy_surname_match(tr_surname, t):
+            s += 800
+        elif tr_surname:
+            # Translator known but NOT found in option → heavy penalty
+            s -= 1500
+
+    # Title matching
+    title_matched = False
+    exact = f"\u00ab{st}\u00bb"
+    if exact in t:
+        pos = t.find(exact)
+        after = t[pos + len(exact) :].lstrip()
+        if not after or after[0] in ",.;":
+            s += 500
+        else:
+            s += 200
+        title_matched = True
+    elif st in t:
+        # For short titles (≤8 chars), substring match is unreliable
+        # ("новости" matches "деревенские новости") — require exact «title»
+        if len(st) <= 8:
+            s += 50
+        else:
+            s += 100
+            title_matched = True
+
+    # If title is meaningful (3+ chars) but doesn't appear in the option at all,
+    # this is likely a false positive (e.g. right author, wrong work) → heavy penalty
+    if len(st) >= 3 and not title_matched:
+        s -= 500
+
+    s -= len(txt)
+    return s
+
+
 def normalize_content_list(raw_text):
     """Parse raw user text into structured content items.
 
-    Returns list of dicts: {original, author, title, search_title, is_separator}
+    Returns list of dicts: {original, author, title, search_title, translator, is_separator}
     """
     items = []
     for line in raw_text.splitlines():
@@ -159,7 +273,17 @@ def normalize_content_list(raw_text):
         if not cleaned:
             continue
 
-        # ── Phase 2: extract author ──
+        # ── Phase 2: extract translator ──
+        translator = ""
+        tr_match = RE_TRANSLATOR.search(cleaned)
+        if tr_match:
+            raw_name = tr_match.group(1).strip()
+            # Extract surname only (last word) and convert genitive → nominative
+            name_parts = raw_name.split()
+            surname_raw = name_parts[-1]
+            translator = _surname_to_nominative(surname_raw)
+
+        # ── Phase 3: extract author ──
         author = ""
         title = cleaned
 
@@ -172,7 +296,7 @@ def normalize_content_list(raw_text):
             author = m.group(1)
             title = m.group(2).strip()
 
-        # ── Phase 3: build search_title from title ──
+        # ── Phase 4: build search_title from title ──
         search = title
 
         # Remove Roman numeral prefix (I., II., III., etc.)
@@ -202,10 +326,15 @@ def normalize_content_list(raw_text):
             if idx > 0:
                 search = search[: idx + 1]
         elif incipit_match:
-            # Has («incipit text...») — use quoted text for search
-            search = incipit_match.group(1)
-            # Remove trailing ellipsis
-            search = re.sub(r"[.…]+$", "", search).strip()
+            # Has («incipit text...») — use main title BEFORE parentheses for search
+            # e.g. 'Зине («Ты еще на жизнь имеешь право…»)' → 'Зине'
+            main_part = search[: incipit_match.start()].strip().rstrip(",;.")
+            if main_part and len(main_part) >= 2:
+                search = main_part
+            else:
+                # Fallback: use incipit text if main part is too short
+                search = incipit_match.group(1)
+                search = re.sub(r"[.…]+$", "", search).strip()
         else:
             # Take everything before first '('
             paren = search.find("(")
@@ -230,6 +359,7 @@ def normalize_content_list(raw_text):
                 "title": title,
                 "search_title": search,
                 "score_title": score_title,
+                "translator": translator,
                 "is_separator": False,
             }
         )
@@ -618,8 +748,64 @@ PW_PROFILE_DIR = os.path.join(
     "pw_profile",
 )
 
-LIVELIB_LOGIN = "zlobny_sow"
-LIVELIB_PASSWORD = "vfvf123"
+SETTINGS_FILE = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+    "LiveLibCompare",
+    "settings.json",
+)
+
+TELEGRAM_BOT_TOKEN = "8615485194:AAGBqf4qtaKLpkMJcLqpYIuG6eBr0s0Zyyw"
+
+
+def _load_settings():
+    """Load settings from JSON file."""
+    defaults = {
+        "livelib_login": "",
+        "livelib_password": "",
+        "telegram_chat_id": "",
+    }
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            defaults.update(data)
+    except Exception:
+        pass
+    return defaults
+
+
+def _save_settings(data):
+    """Save settings to JSON file."""
+    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _get_credentials():
+    """Get LiveLib login/password from settings."""
+    s = _load_settings()
+    return s.get("livelib_login", ""), s.get("livelib_password", "")
+
+
+def _send_telegram_notification(message):
+    """Send a Telegram notification to the configured chat."""
+    s = _load_settings()
+    chat_id = s.get("telegram_chat_id", "").strip()
+    if not chat_id or not TELEGRAM_BOT_TOKEN:
+        return
+    try:
+        import urllib.request
+        import urllib.parse
+
+        url = (
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage?"
+            + urllib.parse.urlencode(
+                {"chat_id": chat_id, "text": message, "parse_mode": "HTML"}
+            )
+        )
+        urllib.request.urlopen(url, timeout=10)
+    except Exception:
+        pass
 
 
 def _init_browser(log_queue, headless=True, persistent=False):
@@ -943,7 +1129,9 @@ def get_author_page_count(soup):
     return max(nums) if nums else 1
 
 
-def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
+def run_content_filler(
+    book_url, works, log_queue, result_holder, cancel_event, clear_existing=False
+):
     """Automate filling book contents on LiveLib via visible browser."""
     from playwright.sync_api import sync_playwright
 
@@ -1031,12 +1219,13 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
                 pwd_input.wait_for(state="visible", timeout=5000)
                 # Login input is the text/email input BEFORE the password input
                 all_inputs = page.locator("input[type='text'], input[type='email']")
+                ll_login, ll_password = _get_credentials()
                 for i in range(all_inputs.count()):
                     inp = all_inputs.nth(i)
                     if inp.is_visible():
-                        inp.fill(LIVELIB_LOGIN)
+                        inp.fill(ll_login)
                         break
-                pwd_input.fill(LIVELIB_PASSWORD)
+                pwd_input.fill(ll_password)
             except Exception as e:
                 log_queue.put(f"[!] Ошибка заполнения формы: {e}")
 
@@ -1133,98 +1322,26 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
             except Exception:
                 return False
 
-        edit_opened = False
+        edit_opened = _check_edit_page()
 
-        # Strategy 1: Find the pencil (edit) icon/link inside or near the
-        # "Содержание" section on the book page.
-        # After login, the page shows editor controls. The "Содержание"
-        # section is: <li class="bc-info__item bc-info__item_with_sections">
-        #   <details><summary>Содержание</summary></details>
-        # The pencil icon is an <a> that appears inside or near this <li>.
-        try:
-            # Approach A: find all <a> inside the <li> that contains "Содержание"
-            content_section = page.locator("li.bc-info__item_with_sections").first
-            if content_section.is_visible(timeout=3000):
-                links_in_section = content_section.locator("a[href]")
-                count = links_in_section.count()
-                for i in range(count):
-                    link = links_in_section.nth(i)
-                    href = link.get_attribute("href") or ""
-                    text = link.text_content() or ""
-                    if href and "edit" in href.lower():
-                        link.click()
-                        page.wait_for_timeout(3000)
-                        edit_opened = _check_edit_page()
-                        if edit_opened:
-                            log_queue.put(
-                                "[+] Открыто через карандаш в секции Содержание"
-                            )
-                        break
-
-            # Approach B: find the summary with "Содержание" text and look
-            # for a sibling/nearby <a> element (pencil icon)
-            if not edit_opened:
-                summary_el = page.locator("summary:has-text('Содержание')").first
-                if summary_el.is_visible(timeout=2000):
-                    parent_details = summary_el.locator("..")
-                    edit_link = parent_details.locator("a[href]")
-                    for i in range(edit_link.count()):
-                        href = edit_link.nth(i).get_attribute("href") or ""
-                        if href:
-                            edit_link.nth(i).click()
-                            page.wait_for_timeout(3000)
-                            edit_opened = _check_edit_page()
-                            if edit_opened:
-                                log_queue.put(
-                                    "[+] Открыто через ссылку рядом с Содержание"
-                                )
-                            break
-        except Exception:
-            pass
-
-        # Strategy 2: Click "Оглавление" in editor sidebar (right panel)
+        # Click the pencil icon in the Содержание section on the book page
         if not edit_opened:
             try:
-                ogl = page.locator("a:has-text('Оглавление')").first
-                if ogl.is_visible(timeout=2000):
-                    ogl.click()
+                pencil = page.locator(
+                    "li.bc-info__item_with_sections a[href*='contents']"
+                ).first
+                if pencil.is_visible(timeout=3000):
+                    pencil.click()
                     page.wait_for_timeout(3000)
                     edit_opened = _check_edit_page()
                     if edit_opened:
-                        log_queue.put("[+] Открыто через меню 'Оглавление'")
+                        log_queue.put("[+] Открыто через карандаш в секции Содержание")
             except Exception:
                 pass
 
-        # Strategy 3: Click any <a> on the page whose href contains "edit"
-        # and is related to contents/sections
+        # Fallback: ask user to click manually
         if not edit_opened:
-            try:
-                all_links = page.locator("a[href]")
-                for i in range(all_links.count()):
-                    href = all_links.nth(i).get_attribute("href") or ""
-                    if not href:
-                        continue
-                    low = href.lower()
-                    # Look for edit links related to contents
-                    if "edit" in low and (
-                        "section" in low or "content" in low or "oglavlen" in low
-                    ):
-                        all_links.nth(i).click()
-                        page.wait_for_timeout(3000)
-                        edit_opened = _check_edit_page()
-                        if edit_opened:
-                            log_queue.put("[+] Открыто через найденную ссылку")
-                        break
-            except Exception:
-                pass
-
-        # Strategy 4: Ask user to click the pencil manually
-        if not edit_opened:
-            log_queue.put("[!] Не удалось найти кнопку редактирования автоматически.")
-            log_queue.put(
-                "[!] Нажмите на карандашик рядом с 'Содержание' вручную "
-                "в окне браузера..."
-            )
+            log_queue.put("[!] Нажмите на карандашик рядом с 'Содержание' вручную...")
             t0 = time.time()
             while time.time() - t0 < 120:
                 if cancel_event.is_set():
@@ -1242,6 +1359,37 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
             return
 
         log_queue.put("[+] Страница редактирования содержания готова")
+
+        # === Optional: clear existing content before filling ===
+        if clear_existing:
+            log_queue.put("[*] Удаляю существующие пункты содержания...")
+            cleared = 0
+            for _attempt in range(200):
+                if cancel_event.is_set():
+                    break
+                del_links = page.locator(
+                    "a[href*='delete_content'], "
+                    "a:has-text('удалить'), "
+                    "a.content-delete, "
+                    "a[onclick*='delete']"
+                )
+                count = del_links.count()
+                if count == 0:
+                    break
+                _last_alert[0] = None
+                try:
+                    del_links.first.click(timeout=3000)
+                    page.wait_for_timeout(2000)
+                    cleared += 1
+                except Exception:
+                    try:
+                        page.reload(timeout=10000)
+                        page.wait_for_timeout(2000)
+                    except Exception:
+                        break
+            if cleared:
+                log_queue.put(f"[+] Удалено {cleared} пунктов")
+
         log_queue.put(f"[*] Начинаю добавление {len(works)} пунктов...\n")
 
         # --- Process each work ---
@@ -1309,13 +1457,19 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
                 display_title = item.get("title", search_title).strip()
                 score_title = item.get("score_title", search_title).strip()
                 item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
                 is_separator = item.get("is_separator", False)
+                is_work = item.get("is_work", True)
+                item_work_id = item.get("work_id", "")
             else:
                 search_title = str(item).strip()
                 display_title = search_title
                 score_title = search_title
                 item_author = ""
+                item_translator = ""
                 is_separator = False
+                is_work = True
+                item_work_id = ""
 
             if not search_title and not display_title:
                 continue
@@ -1332,6 +1486,26 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
                     sep_name = f"----{search_title}----"
                     try:
                         _add_as_text(sep_name)
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            _close_popup()
+                        except Exception:
+                            pass
+                        try:
+                            page.reload(timeout=10000)
+                            page.wait_for_timeout(2000)
+                        except Exception:
+                            pass
+                    continue
+
+                # Non-work text: add as text directly, don't search
+                if not is_work:
+                    try:
+                        _add_as_text(search_title)
+                        added_text += 1
+                        log_queue.put(f"  [T] {search_title[:80]}")
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
                         failed += 1
@@ -1387,43 +1561,37 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
                     opt_count = options.count()
 
                     if opt_count > 0:
-                        # Score each option for relevance
-                        def _score_option(txt, s_title, f_author):
-                            s = 0
-                            t = txt.lower().replace("ё", "е")
-                            st = s_title.lower().replace("ё", "е")
-                            # Author match
-                            if f_author and f_author.lower().replace("ё", "е") in t:
-                                s += 1000
-                            # Exact quoted title: «Title» followed by
-                            # end-of-title markers (, » or whitespace)
-                            exact = f"\u00ab{st}\u00bb"
-                            if exact in t:
-                                # Check it's the main title (followed by
-                                # , or end), not nested inside parens
-                                pos = t.find(exact)
-                                after = t[pos + len(exact) :].lstrip()
-                                if not after or after[0] in ",.;":
-                                    s += 500  # exact main title
-                                else:
-                                    s += 200  # exact but nested
-                            elif st in t:
-                                s += 100  # partial match
-                            # Prefer shorter text (fewer qualifiers)
-                            s -= len(txt)
-                            return s
+                        best = None
 
-                        scores = []
-                        for oi in range(opt_count):
-                            txt = options.nth(oi).text_content() or ""
-                            sc = _score_option(txt, score_title, filter_author)
-                            scores.append((sc, oi, txt))
-                        scores.sort(key=lambda x: -x[0])
+                        # Priority 1: if work_id known, find exact match by data-value
+                        if item_work_id:
+                            for oi in range(opt_count):
+                                val = options.nth(oi).get_attribute("data-value") or ""
+                                if val == item_work_id:
+                                    best = oi
+                                    log_queue.put(
+                                        f"  [=] Найден по work_id={item_work_id}"
+                                    )
+                                    break
 
-                        best_score, best, best_txt = scores[0]
-                        # If author filter set but best has no author match, fallback
-                        if filter_author and best_score < 1000:
-                            best = None
+                        # Priority 2: score-based selection
+                        if best is None:
+                            scores = []
+                            for oi in range(opt_count):
+                                txt = options.nth(oi).text_content() or ""
+                                sc = _score_content_option(
+                                    txt, score_title, filter_author, item_translator
+                                )
+                                scores.append((sc, oi, txt))
+                            scores.sort(key=lambda x: -x[0])
+
+                            best_score, best_idx, best_txt = scores[0]
+                            if filter_author and best_score < 1000:
+                                best = None
+                            elif best_score < 0:
+                                best = None
+                            else:
+                                best = best_idx
 
                         if best is not None:
                             sel_text = (options.nth(best).text_content() or "").strip()
@@ -1492,10 +1660,15 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
         result_holder["added_text"] = added_text
         result_holder["skipped"] = skipped
         result_holder["failed"] = failed
+        _send_telegram_notification(
+            f"✅ Заполнение завершено\n"
+            f"Произведений: {added_works}, текст: {added_text}, пропущено: {skipped}, ошибок: {failed}"
+        )
         log_queue.put("__DONE__")
 
     except Exception as e:
         log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        _send_telegram_notification(f"❌ Ошибка заполнения: {e}")
         log_queue.put("__DONE__")
     finally:
         try:
@@ -1508,6 +1681,258 @@ def run_content_filler(book_url, works, log_queue, result_holder, cancel_event):
             pass
 
 
+def run_content_search(
+    book_url, works, log_queue, result_holder, cancel_event, task_id=None
+):
+    """Search all items on LiveLib without filling — for pre-moderation."""
+    pw, ctx, page = _init_browser(log_queue, headless=False, persistent=True)
+    try:
+        log_queue.put("[*] Открываю страницу книги...")
+        fetch_page(
+            page, book_url, log_queue, interactive=True, cancel_event=cancel_event
+        )
+        page.wait_for_timeout(2000)
+
+        # Determine page-level author surname BEFORE navigating away
+        author_surname = ""
+        try:
+            html_tmp = page.content()
+            soup_tmp = BeautifulSoup(html_tmp, "html.parser")
+            for a in soup_tmp.find_all("a", href=RE_AUTHOR_HREF):
+                name = a.get_text(strip=True)
+                if name and len(name) > 2:
+                    parts = name.split()
+                    author_surname = parts[-1] if parts else ""
+                    log_queue.put(f"[+] Автор: {name}")
+                    break
+        except Exception:
+            pass
+
+        if not author_surname:
+            log_queue.put("[!] Не удалось определить автора, скоринг будет без фильтра")
+
+        # Navigate to content edit page
+        def _check_edit_page():
+            try:
+                return page.locator("#content-add").is_visible(timeout=2000)
+            except Exception:
+                return False
+
+        edit_opened = _check_edit_page()
+
+        # Click the pencil icon in the Содержание section on the book page
+        if not edit_opened:
+            try:
+                pencil = page.locator(
+                    "li.bc-info__item_with_sections a[href*='contents']"
+                ).first
+                if pencil.is_visible(timeout=3000):
+                    pencil.click()
+                    page.wait_for_timeout(3000)
+                    edit_opened = _check_edit_page()
+                    if edit_opened:
+                        log_queue.put("[+] Открыто через карандаш в секции Содержание")
+            except Exception:
+                pass
+
+        # Fallback: ask user to click manually
+        if not edit_opened:
+            log_queue.put("[!] Нажмите на карандашик рядом с 'Содержание' вручную...")
+            t0 = time.time()
+            while time.time() - t0 < 120:
+                if cancel_event.is_set():
+                    break
+                page.wait_for_timeout(3000)
+                if _check_edit_page():
+                    edit_opened = True
+                    break
+
+        if not edit_opened:
+            log_queue.put("[!] Время ожидания истекло")
+            log_queue.put("__DONE__")
+            return
+
+        def _close_popup():
+            try:
+                page.locator("a.a-close").first.click(timeout=2000)
+            except Exception:
+                page.evaluate(
+                    "var e=document.getElementById('content0');if(e)e.innerHTML='';"
+                )
+            page.wait_for_timeout(500)
+
+        log_queue.put("[+] Страница редактирования готова")
+        log_queue.put(f"[*] Поиск {len(works)} пунктов...\n")
+
+        search_results = []
+        total = len(works)
+
+        for idx, item in enumerate(works, 1):
+            if cancel_event.is_set():
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                score_title = item.get("score_title", search_title).strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                is_separator = item.get("is_separator", False)
+            else:
+                search_title = str(item).strip()
+                score_title = search_title
+                item_author = ""
+                item_translator = ""
+                is_separator = False
+
+            if is_separator or not search_title:
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": is_separator,
+                        "options": [],
+                        "best_match": None,
+                    }
+                )
+                continue
+
+            log_queue.put(f"[{idx}/{total}] {search_title}")
+
+            try:
+                page.locator("#content-add").click()
+                page.wait_for_timeout(1500)
+
+                page.locator("input[name='content\\[is_section\\]'][value='0']").check()
+                page.wait_for_timeout(1000)
+
+                search_inp = page.locator("#search-work")
+                search_inp.wait_for(state="visible", timeout=5000)
+                search_inp.click()
+                search_inp.fill(search_title.replace("ё", "е").replace("Ё", "Е"))
+                page.wait_for_timeout(300)
+
+                page.locator("#searchbtn").click()
+                page.wait_for_timeout(3000)
+
+                filter_author = ""
+                if item_author:
+                    parts = item_author.split()
+                    filter_author = parts[-1] if parts else ""
+                elif author_surname:
+                    filter_author = author_surname
+
+                options_list = []
+                try:
+                    page.locator(
+                        "#result-work-holder span.select-option[data-value]:not([data-value='0'])"
+                    ).first.wait_for(state="attached", timeout=5000)
+
+                    opts = page.locator(
+                        "#result-work-holder span.select-option[data-value]:not([data-value='0'])"
+                    )
+                    opt_count = opts.count()
+
+                    for oi in range(min(opt_count, 8)):
+                        txt = (opts.nth(oi).text_content() or "").strip()
+                        val = opts.nth(oi).get_attribute("data-value") or ""
+                        sc = _score_content_option(
+                            txt, score_title, filter_author, item_translator
+                        )
+                        options_list.append({"text": txt, "value": val, "score": sc})
+
+                    options_list.sort(key=lambda x: -x["score"])
+                except Exception:
+                    pass
+
+                best = options_list[0] if options_list else None
+                # Reject best match if author is known but score is too low
+                if best and filter_author and best["score"] < 1000:
+                    best = None
+                # Global minimum: reject obviously bad matches
+                if best and best["score"] < 0:
+                    best = None
+
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": False,
+                        "options": options_list[:5],
+                        "best_match": best,
+                    }
+                )
+
+                if best:
+                    log_queue.put(
+                        f"  [+] {len(options_list)} вариантов, лучший: {best['text'][:60]}"
+                    )
+                elif options_list:
+                    log_queue.put(
+                        f"  [-] {len(options_list)} вариантов, но нет совпадения по автору"
+                    )
+                else:
+                    log_queue.put(f"  [-] Ничего не найдено")
+
+                _close_popup()
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": False,
+                        "options": [],
+                        "best_match": None,
+                    }
+                )
+                try:
+                    _close_popup()
+                except Exception:
+                    pass
+
+        result_holder["search_results"] = search_results
+        log_queue.put(f"\n[+] Поиск завершён: {len(search_results)} пунктов")
+        _send_telegram_notification(
+            f"✅ Премодерация завершена: {len(search_results)} пунктов"
+        )
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        _send_telegram_notification(f"❌ Ошибка премодерации: {e}")
+        log_queue.put("__DONE__")
+    finally:
+        try:
+            ctx.close()
+        except Exception:
+            pass
+        try:
+            pw.stop()
+        except Exception:
+            pass
+
+
+def _switch_to_standard_list(page, log_queue):
+    """Click 'Стандартный список' toggle to load year/publisher metadata via AJAX."""
+    try:
+        toggle = page.locator("a.lists__toggle--large")
+        if toggle.count() > 0 and toggle.first.is_visible(timeout=2000):
+            toggle.first.click()
+            # Wait for content to reload with metadata
+            page.wait_for_timeout(2000)
+            try:
+                page.locator("td.book-item-edition__col1").first.wait_for(
+                    state="attached", timeout=5000
+                )
+            except Exception:
+                pass
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def run_author_parser(url, log_queue, result_holder, cancel_event):
     """Parse all books from an author listing page (with pagination)."""
     sess = BrowserSession(log_queue)
@@ -1515,7 +1940,6 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
         log_queue.put(f"[*] Открываю страницу автора...")
         sess.start(interactive=False)
         html = sess.fetch(url, cancel_event=cancel_event)
-        # Prefer raw server HTML (before JS can remove edition tables)
         raw = sess.get_raw_html(url)
         soup = BeautifulSoup(raw or html, "html.parser")
 
@@ -1528,9 +1952,36 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
         total_pages = get_author_page_count(soup)
         log_queue.put(f"[+] Найдено страниц: {total_pages}")
 
-        # Parse first page (merge raw + DOM for reliable year/publisher)
-        all_books = _merge_parsed_books(raw, html)
+        # Switch to "Стандартный список" to load year/publisher via AJAX
+        page = sess.page
+        switched = _switch_to_standard_list(page, log_queue)
+        if switched:
+            log_queue.put("[+] Переключено на стандартный список")
+            html = page.content()
+        else:
+            log_queue.put(
+                "[!] Не удалось переключить вид, метаданные могут отсутствовать"
+            )
+
+        # Parse first page from DOM (after AJAX loaded metadata)
+        all_books = parse_author_page_books(BeautifulSoup(html, "html.parser"))
+        # Fallback merge with raw if DOM parsing missed year/publisher
+        if raw:
+            raw_books = parse_author_page_books(BeautifulSoup(raw, "html.parser"))
+            if raw_books:
+                raw_map = {b["url"]: b for b in raw_books}
+                for b in all_books:
+                    if not b["year"] or not b["publisher"]:
+                        fb = raw_map.get(b["url"], {})
+                        b["year"] = b["year"] or fb.get("year", "")
+                        b["publisher"] = b["publisher"] or fb.get("publisher", "")
+
         log_queue.put(f"[1/{total_pages}] Страница 1 — {len(all_books)} книг")
+        with_year = sum(1 for b in all_books if b.get("year"))
+        with_pub = sum(1 for b in all_books if b.get("publisher"))
+        log_queue.put(
+            f"    С годом: {with_year}/{len(all_books)}, с издательством: {with_pub}/{len(all_books)}"
+        )
 
         # Parse remaining pages
         base_url = url.rstrip("/").split("~")[0].rstrip("/")
@@ -1540,9 +1991,21 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
                 log_queue.put("__DONE__")
                 return
             page_url = f"{base_url}/~{page_no}"
-            pg_html = sess.fetch(page_url, cancel_event=cancel_event)
+            sess.fetch(page_url, cancel_event=cancel_event)
+            # Switch to standard list on each page
+            _switch_to_standard_list(page, log_queue)
+            pg_html = page.content()
             pg_raw = sess.get_raw_html(page_url)
-            page_books = _merge_parsed_books(pg_raw, pg_html)
+            page_books = parse_author_page_books(BeautifulSoup(pg_html, "html.parser"))
+            # Merge with raw
+            if pg_raw:
+                raw_pg = parse_author_page_books(BeautifulSoup(pg_raw, "html.parser"))
+                raw_map = {b["url"]: b for b in raw_pg}
+                for b in page_books:
+                    if not b["year"] or not b["publisher"]:
+                        fb = raw_map.get(b["url"], {})
+                        b["year"] = b["year"] or fb.get("year", "")
+                        b["publisher"] = b["publisher"] or fb.get("publisher", "")
             all_books.extend(page_books)
             log_queue.put(
                 f"[{page_no}/{total_pages}] Страница {page_no} — {len(page_books)} книг"
@@ -1562,6 +2025,814 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
         log_queue.put("__DONE__")
     finally:
         sess.close()
+
+
+def _parse_source_content(sess, url, log_queue, cancel_event):
+    """Parse active content items from a book page for copying."""
+    html = sess.fetch(url, cancel_event=cancel_event)
+    pw_page = sess.page
+
+    # Expand content accordion if collapsed — try multiple approaches
+    try:
+        # Approach 1: <details> element
+        closed = pw_page.locator("li.bc-info__item_with_sections details:not([open])")
+        if closed.count() > 0:
+            closed.first.locator("summary").click(timeout=2000)
+            pw_page.wait_for_timeout(2000)
+            html = pw_page.content()
+    except Exception:
+        pass
+
+    try:
+        # Approach 2: Clickable header/toggle that loads content via AJAX
+        toggle = pw_page.locator("li.bc-info__item_with_sections .bc-info__header")
+        if toggle.count() > 0:
+            # Check if content is already loaded
+            content_div = pw_page.locator(
+                "li.bc-info__item_with_sections .bc-info__content"
+            )
+            if content_div.count() == 0 or not content_div.first.is_visible(
+                timeout=1000
+            ):
+                toggle.first.click(timeout=2000)
+                pw_page.wait_for_timeout(3000)
+                html = pw_page.content()
+    except Exception:
+        pass
+
+    # Wait for any AJAX content to finish loading
+    try:
+        pw_page.locator("li.bc-info__item_with_sections .bc-info__content").wait_for(
+            state="attached", timeout=5000
+        )
+        pw_page.wait_for_timeout(1000)
+        html = pw_page.content()
+    except Exception:
+        pass
+
+    # Walk the DOM with a state machine to collect ALL content items:
+    # 1) <a href="/work/..."> → works (with author + translator metadata)
+    # 2) text nodes matching ----...---- → separators
+    # 3) standalone text entries → non-work items ("не произведение")
+    items = []
+    try:
+        items_raw = pw_page.evaluate(
+            """
+            () => {
+                const sections = document.querySelectorAll(
+                    'li.bc-info__item_with_sections .bc-info__content'
+                );
+                if (!sections.length) return [];
+                const section = sections[0];
+                const items = [];
+                const seen = new Set();
+                const sepRe = /^-{4,}.+-{4,}$/;
+                const transRe = /^(?:Перевод|пер\\.|п\\.)\\s*:\\s*(.+)/i;
+                const genreRe = /^(?:,\\s*)?(?:рассказ|повесть|роман|пьеса|стихотворени|поэма|очерк|эссе|статья|сказка|новелла|микрорассказ|цикл|отрывок|пьеса)/i;
+                const garbageRe = /^(?:произведение|смотреть|развернуть|свернуть|содержание|isbn|страниц)/i;
+
+                let state = 'idle';
+                let cur = null;
+                let brCount = 0;
+
+                function flush() {
+                    if (cur && cur.title) {
+                        const key = cur.title.toLowerCase();
+                        if (!seen.has(key) && !garbageRe.test(key)) {
+                            seen.add(key);
+                            // Build full_text: title + metadata as shown on site
+                            let ft = cur.title;
+                            if (cur.meta && cur.meta.length) {
+                                ft += '\\n' + cur.meta.join('  ');
+                            }
+                            cur.full_text = ft;
+                            items.push(cur);
+                        }
+                    }
+                    cur = null;
+                    state = 'idle';
+                }
+
+                function handleText(text) {
+                    if (!text) return;
+                    // Separator pattern
+                    if (sepRe.test(text)) {
+                        flush();
+                        const clean = text.replace(/^-+/, '').replace(/-+$/, '').trim();
+                        if (clean) {
+                            items.push({
+                                title: clean,
+                                is_work: false,
+                                is_separator: true,
+                                author: '',
+                                translator: ''
+                            });
+                            seen.add(clean.toLowerCase());
+                        }
+                        return;
+                    }
+                    // Inside work metadata
+                    if (state === 'in_work' && cur) {
+                        cur.meta.push(text);
+                        const tm = text.match(transRe);
+                        if (tm) { cur.translator = tm[1].trim(); return; }
+                        if (text.startsWith(',') || genreRe.test(text)) return;
+                        // Short metadata-like text (genre suffix, page numbers)
+                        if (text.length < 30 && /^[,.0-9 ]/.test(text)) return;
+                        // If text looks like a standalone entry after work metadata,
+                        // only treat as new item if we had 2+ breaks
+                        return;
+                    }
+                    // In idle state: standalone text = non-work content item
+                    if (state === 'idle' && text.length > 1) {
+                        if (!garbageRe.test(text) && !/^[0-9]+$/.test(text)) {
+                            flush();
+                            items.push({
+                                title: text,
+                                is_work: false,
+                                is_separator: false,
+                                author: '',
+                                translator: ''
+                            });
+                            seen.add(text.toLowerCase());
+                        }
+                    }
+                }
+
+                function walk(node) {
+                    for (const child of node.childNodes) {
+                        if (child.nodeType === Node.ELEMENT_NODE) {
+                            const tag = child.tagName;
+                            if (tag === 'BR') {
+                                brCount++;
+                                if (brCount >= 2 && state === 'in_work') flush();
+                                continue;
+                            }
+                            brCount = 0;
+                            // Block-level elements also delimit items
+                            if (tag === 'P' || tag === 'DIV' || tag === 'HR' ||
+                                tag === 'TABLE' || tag === 'UL' || tag === 'OL') {
+                                flush();
+                                if (tag !== 'HR') walk(child);
+                                flush();
+                                continue;
+                            }
+                            if (tag === 'A') {
+                                const href = child.getAttribute('href') || '';
+                                if (/^\\/work\\//.test(href)) {
+                                    flush();
+                                    brCount = 0;
+                                    const title = child.textContent.trim();
+                                    const wm = href.match(/\\/work\\/(\\d+)/);
+                                    const wid = wm ? wm[1] : '';
+                                    if (title && title.length > 1) {
+                                        cur = {
+                                            title: title,
+                                            is_work: true,
+                                            is_separator: false,
+                                            author: '',
+                                            translator: '',
+                                            work_id: wid,
+                                            meta: []
+                                        };
+                                        state = 'in_work';
+                                    }
+                                } else if (/^\\/author\\//.test(href) && state === 'in_work' && cur) {
+                                    cur.author = child.textContent.trim();
+                                    cur.meta.push(cur.author);
+                                }
+                                // Don't recurse into links
+                            } else {
+                                // Check if this element contains work links
+                                const hasWork = child.querySelector('a[href^="/work/"]');
+                                if (hasWork) {
+                                    walk(child);
+                                } else {
+                                    // Leaf element without work links — treat as text
+                                    const text = child.textContent.trim();
+                                    if (text) handleText(text);
+                                }
+                            }
+                        } else if (child.nodeType === Node.TEXT_NODE) {
+                            const text = child.textContent.trim();
+                            if (text) {
+                                brCount = 0;
+                                handleText(text);
+                            }
+                        }
+                    }
+                }
+
+                walk(section);
+                flush();
+                return items;
+            }
+        """
+        )
+    except Exception:
+        items_raw = []
+
+    GARBAGE = {"произведение", "смотреть", "развернуть", "свернуть", "содержание"}
+    for raw in items_raw:
+        title = raw.get("title", "").strip()
+        if not title or len(title) < 2:
+            continue
+        normalized = title.lower()
+        if any(normalized.startswith(g) for g in GARBAGE):
+            continue
+        if RE_GARBAGE_LOOK.match(normalized):
+            continue
+        items.append(
+            {
+                "search_title": title,
+                "title": title,
+                "is_separator": raw.get("is_separator", False),
+                "is_work": raw.get("is_work", False),
+                "author": raw.get("author", ""),
+                "translator": raw.get("translator", ""),
+                "work_id": raw.get("work_id", ""),
+                "full_text": raw.get("full_text", title),
+            }
+        )
+
+    # Fallback: BeautifulSoup if Playwright JS found nothing
+    if not items:
+        soup = BeautifulSoup(html, "html.parser")
+        for info_item in soup.find_all("li", class_="bc-info__item_with_sections"):
+            info_content = info_item.find("div", class_="bc-info__content")
+            if not info_content:
+                continue
+            for wl in info_content.find_all("a", href=RE_WORK_LINK):
+                title = wl.get_text(strip=True)
+                if not title or len(title) < 2:
+                    continue
+                normalized = title.strip().lower()
+                if any(normalized.startswith(g) for g in GARBAGE):
+                    continue
+                if RE_GARBAGE_LOOK.match(normalized):
+                    continue
+                # Extract work_id from href
+                href = wl.get("href", "")
+                wid_m = re.search(r"/work/(\d+)", href)
+                wid = wid_m.group(1) if wid_m else ""
+                items.append(
+                    {
+                        "search_title": title,
+                        "title": title,
+                        "is_separator": False,
+                        "is_work": True,
+                        "author": "",
+                        "translator": "",
+                        "work_id": wid,
+                        "full_text": title,
+                    }
+                )
+            if items:
+                break
+
+    return items
+
+
+def run_update_content(book_url, items, log_queue, result_holder, cancel_event):
+    """Delete all existing content and re-fill with updated items."""
+    from playwright.sync_api import sync_playwright
+
+    ensure_chromium(log_queue)
+    log_queue.put("[*] Запускаю браузер...")
+
+    pw = sync_playwright().start()
+    os.makedirs(PW_PROFILE_DIR, exist_ok=True)
+
+    try:
+        ctx = pw.chromium.launch_persistent_context(
+            PW_PROFILE_DIR, headless=False, channel="chrome"
+        )
+    except Exception:
+        ctx = pw.chromium.launch_persistent_context(PW_PROFILE_DIR, headless=False)
+
+    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+
+    _last_alert = [None]
+
+    def _on_dialog(dialog):
+        _last_alert[0] = dialog.message
+        dialog.accept()
+
+    page.on("dialog", _on_dialog)
+
+    try:
+        # Navigate to LiveLib
+        log_queue.put("[*] Открываю livelib.ru...")
+        page.goto(BASE_URL, timeout=60000, wait_until="domcontentloaded")
+        page.wait_for_timeout(2000)
+
+        if _is_blocked_html(page.content()):
+            log_queue.put("[!] DDoS-Guard. Пройдите проверку в окне браузера...")
+            t0 = time.time()
+            while time.time() - t0 < 180:
+                if cancel_event.is_set():
+                    log_queue.put("__DONE__")
+                    return
+                page.wait_for_timeout(3000)
+                if not _is_blocked_html(page.content()):
+                    break
+
+        # Login check
+        login_sel = page.locator("a:has-text('Войти'), button:has-text('Войти')").first
+        needs_login = False
+        try:
+            needs_login = login_sel.is_visible(timeout=5000)
+        except Exception:
+            pass
+
+        if needs_login:
+            log_queue.put("[*] Вход на LiveLib...")
+            login_sel.click()
+            page.wait_for_timeout(2000)
+            try:
+                page.locator(
+                    "button:has-text('Войти по почте'), a:has-text('Войти по почте')"
+                ).first.click()
+            except Exception:
+                page.get_by_text("Войти по почте или логину").click()
+            page.wait_for_timeout(2000)
+            try:
+                pwd_input = page.locator("input[type='password']").first
+                pwd_input.wait_for(state="visible", timeout=5000)
+                all_inputs = page.locator("input[type='text'], input[type='email']")
+                ll_login, ll_password = _get_credentials()
+                for i in range(all_inputs.count()):
+                    inp = all_inputs.nth(i)
+                    if inp.is_visible():
+                        inp.fill(ll_login)
+                        break
+                pwd_input.fill(ll_password)
+            except Exception as e:
+                log_queue.put(f"[!] Ошибка заполнения формы: {e}")
+            page.wait_for_timeout(500)
+            try:
+                page.locator(
+                    "button[type='submit']:has-text('Войти'), button:has-text('Войти')"
+                ).last.click()
+            except Exception:
+                pass
+            page.wait_for_timeout(4000)
+
+            still_needs_login = False
+            try:
+                still_needs_login = page.locator(
+                    "a:has-text('Войти'), button:has-text('Войти')"
+                ).first.is_visible(timeout=3000)
+            except Exception:
+                pass
+
+            if still_needs_login:
+                log_queue.put("[!] Войдите вручную в окне браузера (3 мин)...")
+                t0 = time.time()
+                while time.time() - t0 < 180:
+                    if cancel_event.is_set():
+                        log_queue.put("__DONE__")
+                        return
+                    page.wait_for_timeout(3000)
+                    try:
+                        if not page.locator(
+                            "a:has-text('Войти'), button:has-text('Войти')"
+                        ).first.is_visible(timeout=1000):
+                            break
+                    except Exception:
+                        break
+            log_queue.put("[+] Вход выполнен!")
+        else:
+            log_queue.put("[+] Уже авторизован")
+
+        # Open book page
+        log_queue.put("[*] Открываю страницу книги...")
+        page.goto(book_url, timeout=60000, wait_until="domcontentloaded")
+        page.wait_for_timeout(2000)
+
+        if _is_blocked_html(page.content()):
+            log_queue.put("[!] DDoS-Guard на странице книги...")
+            t0 = time.time()
+            while time.time() - t0 < 180:
+                if cancel_event.is_set():
+                    log_queue.put("__DONE__")
+                    return
+                page.wait_for_timeout(3000)
+                if not _is_blocked_html(page.content()):
+                    break
+
+        # Determine author surname BEFORE navigating away from book page
+        author_surname = ""
+        try:
+            html_tmp = page.content()
+            soup_tmp = BeautifulSoup(html_tmp, "html.parser")
+            for a in soup_tmp.find_all("a", href=RE_AUTHOR_HREF):
+                name = a.get_text(strip=True)
+                if name and len(name) > 2:
+                    parts = name.split()
+                    author_surname = parts[-1] if parts else ""
+                    log_queue.put(f"[+] Автор: {name}")
+                    break
+        except Exception:
+            pass
+
+        # Navigate to edit page
+        log_queue.put("[*] Перехожу к редактированию содержания...")
+
+        def _check_edit_page():
+            try:
+                return page.locator(
+                    "a:has-text('Добавить новый пункт'), "
+                    "span:has-text('Добавить новый пункт')"
+                ).first.is_visible(timeout=3000)
+            except Exception:
+                return False
+
+        edit_opened = _check_edit_page()
+
+        if not edit_opened:
+            try:
+                pencil = page.locator(
+                    "li.bc-info__item_with_sections a[href*='contents']"
+                ).first
+                if pencil.is_visible(timeout=3000):
+                    pencil.click()
+                    page.wait_for_timeout(3000)
+                    edit_opened = _check_edit_page()
+            except Exception:
+                pass
+
+        if not edit_opened:
+            log_queue.put("[!] Нажмите на карандашик рядом с 'Содержание' вручную...")
+            t0 = time.time()
+            while time.time() - t0 < 120:
+                if cancel_event.is_set():
+                    log_queue.put("__DONE__")
+                    return
+                page.wait_for_timeout(3000)
+                if _check_edit_page():
+                    edit_opened = True
+                    break
+
+        if not edit_opened:
+            log_queue.put("[!] Время ожидания истекло")
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put("[+] Страница редактирования содержания готова")
+
+        # === PHASE 1: Delete all existing content items ===
+        log_queue.put("[*] Удаляю все существующие пункты содержания...")
+
+        deleted = 0
+        max_attempts = 200
+        for attempt in range(max_attempts):
+            if cancel_event.is_set():
+                log_queue.put("\n[!] Отменено")
+                log_queue.put("__DONE__")
+                return
+
+            # Find delete links/buttons on existing content items
+            del_links = page.locator(
+                "a[href*='delete_content'], "
+                "a:has-text('удалить'), "
+                "a.content-delete, "
+                "a[onclick*='delete']"
+            )
+            count = del_links.count()
+            if count == 0:
+                break
+
+            _last_alert[0] = None
+            try:
+                del_links.first.click(timeout=3000)
+                page.wait_for_timeout(2000)
+                deleted += 1
+                if deleted % 5 == 0:
+                    log_queue.put(f"  Удалено {deleted} пунктов...")
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка удаления: {e}")
+                page.wait_for_timeout(1000)
+                # Reload and retry
+                try:
+                    page.reload(timeout=15000)
+                    page.wait_for_timeout(3000)
+                except Exception:
+                    pass
+
+        log_queue.put(f"[+] Удалено {deleted} пунктов")
+
+        # === PHASE 2: Re-fill with updated items ===
+        log_queue.put(f"[*] Заполняю {len(items)} пунктов...\n")
+
+        # Reuse run_content_filler logic but inline here
+        author_surname = ""
+        try:
+            html = page.content()
+            soup = BeautifulSoup(html, "html.parser")
+            for a in soup.find_all("a", href=RE_AUTHOR_HREF):
+                name = a.get_text(strip=True)
+                if name and len(name) > 2:
+                    parts = name.split()
+                    author_surname = parts[-1] if parts else ""
+                    break
+        except Exception:
+            pass
+
+        def _close_popup():
+            try:
+                page.locator("a.a-close").first.click(timeout=2000)
+            except Exception:
+                page.evaluate(
+                    "var e=document.getElementById('content0');if(e)e.innerHTML='';"
+                )
+            page.wait_for_timeout(500)
+
+        def _add_as_text(display_title):
+            page.locator("input[name='content\\[is_section\\]'][value='1']").check()
+            page.wait_for_timeout(500)
+            name_inp = page.locator("input[name='content\\[name\\]']")
+            name_inp.wait_for(state="visible", timeout=3000)
+            name_inp.fill(display_title)
+            page.wait_for_timeout(300)
+            author_inp = page.locator("input[name='content\\[author\\]']")
+            try:
+                if author_inp.is_visible(timeout=1000):
+                    author_inp.fill("")
+            except Exception:
+                pass
+            _last_alert[0] = None
+            page.locator("input[name='btn_save']").click()
+            page.wait_for_timeout(2000)
+
+        added_works = 0
+        added_text = 0
+        failed = 0
+        total = len(items)
+
+        for idx, item in enumerate(items, 1):
+            if cancel_event.is_set():
+                log_queue.put("\n[!] Отменено")
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                display_title = item.get("title", search_title).strip()
+                score_title = item.get("score_title", search_title).strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                is_separator = item.get("is_separator", False)
+                premod_value = item.get("_premod_value", "")
+                premod_text = item.get("_premod_text", "")
+                force_text = item.get("_force_text", False)
+            else:
+                search_title = str(item).strip()
+                display_title = search_title
+                score_title = search_title
+                item_author = ""
+                item_translator = ""
+                is_separator = False
+                premod_value = ""
+                premod_text = ""
+                force_text = False
+
+            if not search_title and not display_title:
+                continue
+
+            log_queue.put(f"[{idx}/{total}] {search_title}")
+
+            try:
+                page.locator("#content-add").click()
+                page.wait_for_timeout(1500)
+
+                if is_separator:
+                    sep_name = f"----{search_title}----"
+                    try:
+                        _add_as_text(sep_name)
+                        added_text += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            _close_popup()
+                        except Exception:
+                            pass
+                        try:
+                            page.reload(timeout=10000)
+                            page.wait_for_timeout(2000)
+                        except Exception:
+                            pass
+                    continue
+
+                # If searched but no match found → add as text, don't re-search
+                if force_text:
+                    try:
+                        _add_as_text(search_title)
+                        added_text += 1
+                        log_queue.put(f"  [T] {search_title[:80]}")
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            _close_popup()
+                        except Exception:
+                            pass
+                        try:
+                            page.reload(timeout=10000)
+                            page.wait_for_timeout(2000)
+                        except Exception:
+                            pass
+                    continue
+
+                page.locator("input[name='content\\[is_section\\]'][value='0']").check()
+                page.wait_for_timeout(1000)
+
+                search_inp = page.locator("#search-work")
+                search_inp.wait_for(state="visible", timeout=5000)
+                search_inp.click()
+                search_inp.fill(search_title.replace("ё", "е").replace("Ё", "Е"))
+                page.wait_for_timeout(300)
+                page.locator("#searchbtn").click()
+                page.wait_for_timeout(3000)
+
+                filter_author = ""
+                if item_author:
+                    parts = item_author.split()
+                    filter_author = parts[-1] if parts else ""
+                elif author_surname:
+                    filter_author = author_surname
+
+                found_work = False
+                item_skipped = False
+                try:
+                    page.locator(
+                        "#result-work-holder span.select-option[data-value]"
+                        ":not([data-value='0'])"
+                    ).first.wait_for(state="attached", timeout=5000)
+
+                    options = page.locator(
+                        "#result-work-holder span.select-option[data-value]"
+                        ":not([data-value='0'])"
+                    )
+                    opt_count = options.count()
+
+                    if opt_count > 0:
+                        # If premod_value is set, find the matching option by data-value
+                        best = None
+                        if premod_value:
+                            for oi in range(opt_count):
+                                val = options.nth(oi).get_attribute("data-value") or ""
+                                if val == premod_value:
+                                    best = oi
+                                    break
+
+                        # Fallback: score-based selection
+                        if best is None:
+                            scores = []
+                            for oi in range(opt_count):
+                                txt = options.nth(oi).text_content() or ""
+                                sc = _score_content_option(
+                                    txt, score_title, filter_author, item_translator
+                                )
+                                scores.append((sc, oi, txt))
+                            scores.sort(key=lambda x: -x[0])
+
+                            best_score, best_idx, best_txt = scores[0]
+                            if filter_author and best_score < 1000:
+                                best = None
+                            elif best_score < 0:
+                                best = None
+                            else:
+                                best = best_idx
+
+                        if best is not None:
+                            sel_text = (options.nth(best).text_content() or "").strip()
+
+                            page.locator("div.current-select-work").click()
+                            page.wait_for_timeout(500)
+                            options.nth(best).scroll_into_view_if_needed()
+                            options.nth(best).click(force=True)
+                            page.wait_for_timeout(800)
+
+                            _last_alert[0] = None
+                            page.locator("input[name='btn_save']").click()
+                            page.wait_for_timeout(2000)
+
+                            if _last_alert[0] and "уже" in _last_alert[0].lower():
+                                log_queue.put("  [=] Уже в содержании, пропускаю")
+                                item_skipped = True
+                                _close_popup()
+                            else:
+                                found_work = True
+                                added_works += 1
+                                log_queue.put(f"  [+] {sel_text[:80]}")
+
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка результатов: {e}")
+
+                if not found_work and not item_skipped:
+                    try:
+                        _add_as_text(search_title)
+                        added_text += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            _close_popup()
+                        except Exception:
+                            pass
+                        try:
+                            page.reload(timeout=10000)
+                            page.wait_for_timeout(2000)
+                        except Exception:
+                            pass
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                failed += 1
+                try:
+                    _close_popup()
+                except Exception:
+                    pass
+                try:
+                    page.reload(timeout=10000)
+                    page.wait_for_timeout(2000)
+                except Exception:
+                    pass
+
+        log_queue.put(f"\n[+] Обновление завершено!")
+        log_queue.put(f"    Удалено старых: {deleted}")
+        log_queue.put(f"    Добавлено произведений: {added_works}")
+        log_queue.put(f"    Добавлено как текст: {added_text}")
+        if failed:
+            log_queue.put(f"    Ошибок: {failed}")
+        _send_telegram_notification(
+            f"✅ Обновление содержания завершено\n"
+            f"Удалено: {deleted}, произв.: {added_works}, текст: {added_text}, ошибок: {failed}"
+        )
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка: {e}")
+        _send_telegram_notification(f"❌ Ошибка обновления: {e}")
+        log_queue.put("__DONE__")
+    finally:
+        try:
+            ctx.close()
+        except Exception:
+            pass
+        try:
+            pw.stop()
+        except Exception:
+            pass
+
+
+def run_copy_content(source_url, target_url, log_queue, result_holder, cancel_event):
+    """Copy active content from source book to target book."""
+    sess = BrowserSession(log_queue)
+    try:
+        # Step 1: Parse source content
+        log_queue.put("[*] Читаю содержание книги-источника...")
+        sess.start(interactive=False)
+        items = _parse_source_content(sess, source_url, log_queue, cancel_event)
+        sess.close()
+
+        if cancel_event.is_set():
+            log_queue.put("__DONE__")
+            return
+
+        if not items:
+            log_queue.put("[!] Содержание в книге-источнике не найдено")
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put(f"[+] Найдено {len(items)} пунктов содержания")
+        for i, it in enumerate(items, 1):
+            prefix = "[Р]" if it["is_separator"] else "[П]"
+            log_queue.put(f"  {i}. {prefix} {it['title']}")
+
+        # Step 2: Fill target book using existing content filler logic
+        log_queue.put(f"\n[*] Заполняю содержание книги-получателя...")
+
+        # Add required fields for content filler
+        for it in items:
+            it.setdefault("author", "")
+            it.setdefault("score_title", it["search_title"])
+            it.setdefault("translator", "")
+            it.setdefault("original", it["title"])
+
+        run_content_filler(
+            target_url,
+            items,
+            log_queue,
+            result_holder,
+            cancel_event,
+            clear_existing=True,
+        )
+
+    except Exception as e:
+        log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        log_queue.put("__DONE__")
 
 
 # Хранилище активных задач
@@ -1590,6 +2861,31 @@ def add_no_cache(response):
 @app.route("/")
 def index():
     return render_template("index.html", version=APP_VERSION)
+
+
+@app.route("/settings", methods=["GET"])
+def get_settings():
+    s = _load_settings()
+    # Don't expose password in full
+    pwd = s.get("livelib_password", "")
+    s["livelib_password_masked"] = ("*" * len(pwd)) if pwd else ""
+    return jsonify(s)
+
+
+@app.route("/settings", methods=["POST"])
+def save_settings():
+    body = request.json or {}
+    current = _load_settings()
+    if "livelib_login" in body:
+        current["livelib_login"] = body["livelib_login"].strip()
+    if "livelib_password" in body and body["livelib_password"] != current.get(
+        "livelib_password_masked", ""
+    ):
+        current["livelib_password"] = body["livelib_password"]
+    if "telegram_chat_id" in body:
+        current["telegram_chat_id"] = body["telegram_chat_id"].strip()
+    _save_settings(current)
+    return jsonify({"ok": True})
 
 
 @app.route("/parse", methods=["POST"])
@@ -1753,6 +3049,322 @@ def start_fill_content():
     thread = threading.Thread(
         target=run_content_filler,
         args=(book_url, items, log_q, result, cancel_evt),
+        daemon=True,
+    )
+    thread.start()
+
+    return jsonify({"task_id": task_id})
+
+
+@app.route("/search_content", methods=["POST"])
+def start_search_content():
+    body = request.json or {}
+    book_url = body.get("url", "").strip()
+    items = body.get("items", [])
+
+    if not book_url or not RE_BOOK_URL.match(book_url.split("?")[0].split("#")[0]):
+        return jsonify({"error": "Некорректный URL книги"}), 400
+    if not items:
+        return jsonify({"error": "Список пуст"}), 400
+
+    cleanup_old_tasks()
+    task_id = str(int(time.time() * 1000))
+    log_q = queue.Queue()
+    result = {}
+    cancel_evt = threading.Event()
+    tasks[task_id] = {
+        "queue": log_q,
+        "result": result,
+        "cancel": cancel_evt,
+        "created": time.time(),
+    }
+    thread = threading.Thread(
+        target=run_content_search,
+        args=(book_url, items, log_q, result, cancel_evt, task_id),
+        daemon=True,
+    )
+    thread.start()
+    return jsonify({"task_id": task_id})
+
+
+@app.route("/research_items", methods=["POST"])
+def research_items():
+    """Re-search one or more items: open fresh browser, navigate to edit page, search each, close."""
+    body = request.json or {}
+    book_url = body.get("book_url", "").strip()
+    items = body.get("items", [])
+
+    if not book_url or not items:
+        return jsonify({"error": "book_url и items обязательны", "results": {}})
+
+    log_q = queue.Queue()
+    results = {}
+
+    try:
+        pw, ctx, page = _init_browser(log_q, headless=False, persistent=True)
+    except Exception as e:
+        return jsonify({"error": f"Не удалось запустить браузер: {e}", "results": {}})
+
+    try:
+        fetch_page(page, book_url, log_q, interactive=True)
+        page.wait_for_timeout(2000)
+
+        # Determine author surname BEFORE navigating away from book page
+        author_surname = ""
+        try:
+            author_el = page.locator("a[href*='/author/']").first
+            if author_el.is_visible(timeout=1000):
+                a_text = author_el.text_content() or ""
+                parts = a_text.strip().split()
+                if parts:
+                    author_surname = parts[-1]
+        except Exception:
+            pass
+
+        # Navigate to content edit page — same as run_content_search
+        pencil = page.locator(
+            "li.bc-info__item_with_sections a[href*='contents']"
+        ).first
+        try:
+            if pencil.is_visible(timeout=3000):
+                pencil.click()
+                page.wait_for_timeout(3000)
+        except Exception:
+            pass
+
+        def _close_popup():
+            try:
+                page.locator("a.a-close").first.click(timeout=2000)
+            except Exception:
+                page.evaluate(
+                    "var e=document.getElementById('content0');if(e)e.innerHTML='';"
+                )
+            page.wait_for_timeout(500)
+
+        # Clear any existing content form
+        try:
+            _close_popup()
+        except Exception:
+            pass
+
+        for item in items:
+            idx = item.get("idx")
+            search_title = item.get("search_title", "").strip()
+            score_title = item.get("score_title", search_title).strip()
+            item_author = item.get("author", "")
+            item_translator = item.get("translator", "")
+
+            if not search_title:
+                results[str(idx)] = {"options": [], "best_match": None}
+                continue
+
+            try:
+                page.locator("#content-add").click()
+                page.wait_for_timeout(1500)
+
+                page.locator("input[name='content\\[is_section\\]'][value='0']").check()
+                page.wait_for_timeout(1000)
+
+                search_inp = page.locator("#search-work")
+                search_inp.wait_for(state="visible", timeout=5000)
+                search_inp.click()
+                search_inp.fill(search_title.replace("ё", "е").replace("Ё", "Е"))
+                page.wait_for_timeout(300)
+
+                page.locator("#searchbtn").click()
+                page.wait_for_timeout(3000)
+
+                filter_author = ""
+                if item_author:
+                    parts = item_author.split()
+                    filter_author = parts[-1] if parts else ""
+                elif author_surname:
+                    filter_author = author_surname
+
+                options_list = []
+                try:
+                    page.locator(
+                        "#result-work-holder span.select-option[data-value]:not([data-value='0'])"
+                    ).first.wait_for(state="attached", timeout=5000)
+
+                    opts = page.locator(
+                        "#result-work-holder span.select-option[data-value]:not([data-value='0'])"
+                    )
+                    opt_count = opts.count()
+
+                    for oi in range(min(opt_count, 8)):
+                        txt = (opts.nth(oi).text_content() or "").strip()
+                        val = opts.nth(oi).get_attribute("data-value") or ""
+                        sc = _score_content_option(
+                            txt, score_title, filter_author, item_translator
+                        )
+                        options_list.append({"text": txt, "value": val, "score": sc})
+
+                    options_list.sort(key=lambda x: -x["score"])
+                except Exception:
+                    pass
+
+                _close_popup()
+
+                best = options_list[0] if options_list else None
+                # If author filter set but best has no author match, reject
+                if best and filter_author and best["score"] < 1000:
+                    best = None
+                # Global minimum: reject obviously bad matches
+                if best and best["score"] < 0:
+                    best = None
+                results[str(idx)] = {
+                    "options": options_list[:5],
+                    "best_match": best,
+                }
+
+            except Exception:
+                results[str(idx)] = {"options": [], "best_match": None}
+                try:
+                    _close_popup()
+                except Exception:
+                    pass
+
+    except Exception as e:
+        return jsonify({"error": str(e), "results": results})
+    finally:
+        try:
+            ctx.close()
+        except Exception:
+            pass
+        try:
+            pw.stop()
+        except Exception:
+            pass
+
+    return jsonify({"results": results})
+
+
+@app.route("/load_active_content", methods=["POST"])
+def load_active_content():
+    """Load existing active content from a book page (synchronous)."""
+    body = request.json or {}
+    book_url = body.get("url", "").strip()
+
+    if not book_url or not RE_BOOK_URL.match(book_url.split("?")[0].split("#")[0]):
+        return jsonify({"error": "Некорректный URL книги"}), 400
+
+    log_q = queue.Queue()
+    sess = BrowserSession(log_q)
+    try:
+        sess.start(interactive=False)
+        items = _parse_source_content(sess, book_url, log_q, threading.Event())
+        sess.close()
+
+        if not items:
+            return jsonify(
+                {"error": "Содержание не найдено на странице книги", "items": []}
+            )
+
+        # Add required fields
+        for it in items:
+            it.setdefault("author", "")
+            it.setdefault("score_title", it["search_title"])
+            it.setdefault("translator", "")
+            it.setdefault("original", it["title"])
+            it.setdefault("work_id", "")
+            it.setdefault("full_text", it["title"])
+
+        return jsonify({"items": items})
+    except Exception as e:
+        return jsonify({"error": str(e), "items": []})
+    finally:
+        sess.close()
+
+
+@app.route("/update_content", methods=["POST"])
+def start_update_content():
+    """Delete all existing content items and re-fill with updated list."""
+    body = request.json or {}
+    book_url = body.get("url", "").strip()
+    items = body.get("items", [])
+    premod_results = body.get("premod_results", [])
+
+    if not book_url or not RE_BOOK_URL.match(book_url.split("?")[0].split("#")[0]):
+        return jsonify({"error": "Некорректный URL книги"}), 400
+    if not items:
+        return jsonify({"error": "Список пуст"}), 400
+
+    cleanup_old_tasks()
+    task_id = str(int(time.time() * 1000))
+    log_q = queue.Queue()
+    result = {}
+    cancel_evt = threading.Event()
+    tasks[task_id] = {
+        "queue": log_q,
+        "result": result,
+        "cancel": cancel_evt,
+        "created": time.time(),
+    }
+
+    # Build final items using premod_results (same as fill_content)
+    final_items = []
+    for i, item in enumerate(items):
+        fi = dict(item)
+        if premod_results and i < len(premod_results):
+            pr = premod_results[i]
+            if pr.get("best_match"):
+                fi["_premod_value"] = pr["best_match"].get("value", "")
+                fi["_premod_text"] = pr["best_match"].get("text", "")
+            # If item was searched but no match found → force add as text
+            if pr.get("searched") and not pr.get("best_match"):
+                fi["_force_text"] = True
+        # For unchanged works with known work_id: use work_id as _premod_value
+        # so the filler selects the exact same work instead of re-searching
+        if not fi.get("_premod_value") and not fi.get("_force_text"):
+            wid = fi.get("work_id", "")
+            if wid and fi.get("is_work"):
+                fi["_premod_value"] = wid
+        final_items.append(fi)
+
+    thread = threading.Thread(
+        target=run_update_content,
+        args=(book_url, final_items, log_q, result, cancel_evt),
+        daemon=True,
+    )
+    thread.start()
+    return jsonify({"task_id": task_id})
+
+
+@app.route("/copy_content", methods=["POST"])
+def start_copy_content():
+    body = request.json or {}
+    source_url = body.get("source_url", "").strip()
+    target_url = body.get("target_url", "").strip()
+
+    for label, url in [("источника", source_url), ("получателя", target_url)]:
+        if not url or not RE_BOOK_URL.match(url.split("?")[0].split("#")[0]):
+            return (
+                jsonify(
+                    {
+                        "error": f"Некорректный URL книги-{label}. Формат: https://www.livelib.ru/book/1234567890-название"
+                    }
+                ),
+                400,
+            )
+
+    cleanup_old_tasks()
+
+    task_id = str(int(time.time() * 1000))
+    log_q = queue.Queue()
+    result = {}
+
+    cancel_evt = threading.Event()
+    tasks[task_id] = {
+        "queue": log_q,
+        "result": result,
+        "cancel": cancel_evt,
+        "created": time.time(),
+    }
+
+    thread = threading.Thread(
+        target=run_copy_content,
+        args=(source_url, target_url, log_q, result, cancel_evt),
         daemon=True,
     )
     thread.start()

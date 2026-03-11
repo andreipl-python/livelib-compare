@@ -6,6 +6,10 @@ binaries = [('c:\\Users\\Andrei\\CascadeProjects\\windsurf-project\\venv312\\Lib
 hiddenimports = ['pystray._win32']
 tmp_ret = collect_all('playwright')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret2 = collect_all('pymorphy3')
+datas += tmp_ret2[0]; binaries += tmp_ret2[1]; hiddenimports += tmp_ret2[2]
+tmp_ret3 = collect_all('pymorphy3_dicts_ru')
+datas += tmp_ret3[0]; binaries += tmp_ret3[1]; hiddenimports += tmp_ret3[2]
 
 
 a = Analysis(
@@ -29,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='LiveLibCompare_v1.7.6',
+    name='LiveLibCompare_v2.1.1',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
