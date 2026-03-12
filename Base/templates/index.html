@@ -94,6 +94,11 @@
         .btn-saved-icon:hover{color:var(--accent);background:var(--surface3)}
         .btn-saved-icon.active{color:var(--accent);background:var(--surface3)}
         .mode-panel{display:none}.mode-panel.active{display:block}
+        .cw-card{padding:14px 10px;border:1.5px solid var(--border);border-radius:12px;cursor:pointer;transition:all .2s;text-align:center;background:var(--surface2);user-select:none}
+        .cw-card:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 4px 12px rgba(99,102,241,.12)}
+        .cw-card.active{border-color:var(--accent);background:rgba(99,102,241,.06);box-shadow:0 2px 8px rgba(99,102,241,.15)}
+        .cw-form{margin-top:14px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--surface2);animation:cwSlideDown .2s ease}
+        @keyframes cwSlideDown{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
 
         .input-group{display:flex;gap:8px}
         .input-group input{flex:1;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;transition:border-color .2s}
@@ -294,7 +299,7 @@
         .save-dialog-btns{display:flex;gap:8px;justify-content:flex-end}
 
         /* TOAST */
-        .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;display:none;align-items:center;gap:12px;z-index:400;box-shadow:0 8px 32px rgba(0,0,0,.3);animation:toastUp .3s}
+        .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;display:none;align-items:center;gap:12px;z-index:400;box-shadow:0 8px 32px rgba(0,0,0,.3);animation:toastUp .3s;max-width:90vw}
         .toast.active{display:flex}
         @keyframes toastUp{from{transform:translateX(-50%) translateY(20px);opacity:0}to{transform:translateX(-50%);opacity:1}}
         .toast-text{font-size:13px}.toast-btn{padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;white-space:nowrap}
@@ -383,7 +388,8 @@
         .viz-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden;transition:all .2s;position:relative;display:flex;flex-direction:column;cursor:grab;min-height:0}
         .viz-grid.view-list .viz-card{flex-direction:row;align-items:center}
         .viz-card:hover{border-color:var(--accent);box-shadow:0 2px 12px rgba(0,0,0,.12)}
-        .viz-card.dragging-viz{opacity:.2;border:2px dashed var(--accent);cursor:grabbing}
+        .viz-card.dragging-viz{opacity:.15;border:2px dashed var(--accent);cursor:grabbing;background:var(--surface2)}
+        .viz-drop-placeholder{border:2px dashed var(--accent);border-radius:8px;background:rgba(99,102,241,.08);min-height:60px;transition:all .15s ease;pointer-events:none}
         .viz-card-cover{width:100%;aspect-ratio:2/3;background:var(--surface2);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
         .viz-grid.view-list .viz-card-cover{width:44px;height:66px;aspect-ratio:auto;border-radius:6px;margin:8px}
         .viz-card-cover img{width:100%;height:100%;object-fit:cover}
@@ -429,6 +435,22 @@
 
         .saved-section-label{font-size:12px;color:var(--text-dim);margin:16px 0 8px;font-weight:500;display:flex;align-items:center;gap:6px}
         .saved-section-label::before{content:'';flex:0 0 3px;height:12px;border-radius:2px;background:var(--accent)}
+
+        /* Card fade-in animation */
+        @keyframes cardFadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+        .book-card,.flat-card,.viz-card{animation:cardFadeIn .3s ease both}
+        .book-card:nth-child(1),.flat-card:nth-child(1),.viz-card:nth-child(1){animation-delay:0s}
+        .book-card:nth-child(2),.flat-card:nth-child(2),.viz-card:nth-child(2){animation-delay:.03s}
+        .book-card:nth-child(3),.flat-card:nth-child(3),.viz-card:nth-child(3){animation-delay:.06s}
+        .book-card:nth-child(4),.flat-card:nth-child(4),.viz-card:nth-child(4){animation-delay:.09s}
+        .book-card:nth-child(5),.flat-card:nth-child(5),.viz-card:nth-child(5){animation-delay:.12s}
+        .book-card:nth-child(n+6),.flat-card:nth-child(n+6),.viz-card:nth-child(n+6){animation-delay:.15s}
+
+        /* Toast variants */
+        .toast.toast-success{border-color:var(--green)}
+        .toast.toast-success .toast-btn{background:var(--green)}
+        .toast.toast-error{border-color:var(--red)}
+        .toast.toast-error .toast-btn{background:var(--red)}
     </style>
 </head>
 <body>
@@ -470,6 +492,14 @@
                 <input type="text" id="set-tg-chat" style="width:100%;padding:8px 12px;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text)" placeholder="Числовой ID чата">
                 <div style="font-size:10px;color:var(--text-dim);margin-top:4px">Уведомления после завершения процессов</div>
             </div>
+            <div style="border-top:1px solid var(--border);margin:16px 0;padding-top:14px">
+                <label style="font-size:12px;font-weight:600;color:var(--text-dim);display:block;margin-bottom:6px">Логи приложения</label>
+                <div style="display:flex;align-items:center;gap:10px">
+                    <span id="set-log-size" style="font-size:11px;color:var(--text-dim)"></span>
+                    <button onclick="downloadLogs()" style="padding:6px 14px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:11px;font-weight:600">Скачать логи</button>
+                </div>
+                <div style="font-size:10px;color:var(--text-dim);margin-top:4px">Файл для отправки разработчику при проблемах</div>
+            </div>
             <div style="display:flex;gap:8px;justify-content:flex-end">
                 <button onclick="closeSettings()" style="padding:8px 16px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:12px">Отмена</button>
                 <button onclick="saveSettings()" style="padding:8px 16px;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600">Сохранить</button>
@@ -486,7 +516,7 @@
 
             <div class="mode-tabs-wrap">
                 <div class="mode-tabs">
-                    <button class="mode-tab active" onclick="switchMode('editions')">Издания</button>
+                    <button class="mode-tab active" onclick="switchMode('editions')">Связка</button>
                     <button class="mode-tab" onclick="switchMode('books')">Книги</button>
                     <button class="mode-tab" onclick="switchMode('viz')">Автор</button>
                     <button class="mode-tab" onclick="switchMode('content')">Содержание</button>
@@ -533,26 +563,44 @@
 
             <!-- Mode 4: content filling -->
             <div id="mode-content" class="mode-panel">
-                <!-- Step 1: Input -->
-                <div id="content-step-input">
-                    <div class="input-group">
-                        <input type="text" id="content-url-input" placeholder="https://www.livelib.ru/book/1234567890-название" value="">
+                <!-- Widget selector -->
+                <div id="content-widgets">
+                    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:0">
+                        <div class="cw-card" id="cw-card-autofill" onclick="selectContentWidget('autofill')">
+                            <div style="font-size:22px;margin-bottom:6px">&#128221;</div>
+                            <div style="font-size:13px;font-weight:700;color:var(--text)">Автозаполнение</div>
+                            <div style="font-size:10px;color:var(--text-dim);margin-top:4px;line-height:1.4">Подготовить список и заполнить содержание</div>
+                        </div>
+                        <div class="cw-card" id="cw-card-edit" onclick="selectContentWidget('edit')">
+                            <div style="font-size:22px;margin-bottom:6px">&#9998;</div>
+                            <div style="font-size:13px;font-weight:700;color:var(--text)">Редактирование</div>
+                            <div style="font-size:10px;color:var(--text-dim);margin-top:4px;line-height:1.4">Загрузить и отредактировать содержание</div>
+                        </div>
+                        <div class="cw-card" id="cw-card-copy" onclick="selectContentWidget('copy')">
+                            <div style="font-size:22px;margin-bottom:6px">&#128203;</div>
+                            <div style="font-size:13px;font-weight:700;color:var(--text)">Копирование</div>
+                            <div style="font-size:10px;color:var(--text-dim);margin-top:4px;line-height:1.4">Скопировать содержание между книгами</div>
+                        </div>
                     </div>
-                    <div style="margin-top:8px;font-size:11px;color:var(--text-dim);text-align:left">Автозаполнение содержания книги на LiveLib. Вставьте ссылку на книгу и список произведений</div>
-                    <textarea id="content-works-input" placeholder="Николай Некрасов. Крестьянские дети (поэма)&#10;Николай Некрасов. Дедушка Мазай и зайцы (стихотворение)&#10;Учитель (из «Медвежьей охоты»)&#10;Последние песни&#10;..." style="margin-top:12px;width:100%;min-height:160px;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:inherit;outline:none;resize:vertical;line-height:1.6;transition:border-color .2s" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"></textarea>
-                    <div style="margin-top:4px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте список произведений. Поддерживается формат «Автор. Название (жанр)» — жанр и пояснения будут автоматически удалены</div>
-                    <button class="btn" id="btn-normalize-content" onclick="normalizeContent()" style="width:100%;margin-top:12px">Подготовить список</button>
-                    <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
-                        <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:8px">Редактирование содержания</div>
-                        <div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;text-align:left">Загрузить активное содержание книги, отредактировать и обновить на сайте</div>
+                    <!-- Expanded widget forms -->
+                    <div id="cw-form-autofill" class="cw-form" style="display:none">
+                        <div class="input-group">
+                            <input type="text" id="content-url-input" placeholder="https://www.livelib.ru/book/1234567890-название" value="">
+                        </div>
+                        <div style="margin-top:8px;font-size:11px;color:var(--text-dim);text-align:left">Вставьте ссылку на книгу и список произведений</div>
+                        <textarea id="content-works-input" placeholder="Николай Некрасов. Крестьянские дети (поэма)&#10;Николай Некрасов. Дедушка Мазай и зайцы (стихотворение)&#10;Учитель (из «Медвежьей охоты»)&#10;Последние песни&#10;..." style="margin-top:10px;width:100%;min-height:140px;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:13px;font-family:inherit;outline:none;resize:vertical;line-height:1.6;transition:border-color .2s" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"></textarea>
+                        <div style="margin-top:4px;font-size:10px;color:var(--text-dim);text-align:left">Формат: «Автор. Название (жанр)» — жанр и пояснения удаляются автоматически</div>
+                        <button class="btn" id="btn-normalize-content" onclick="normalizeContent()" style="width:100%;margin-top:10px">Подготовить список</button>
+                    </div>
+                    <div id="cw-form-edit" class="cw-form" style="display:none">
+                        <div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;text-align:left">Загрузить активное содержание книги, отредактировать типы и порядок, обновить на сайте</div>
                         <div class="input-group" style="margin-bottom:6px">
                             <input type="text" id="edit-content-url" placeholder="https://www.livelib.ru/book/..." style="font-size:12px">
                         </div>
                         <button class="btn" id="btn-load-content" onclick="loadActiveContent()" style="width:100%;font-size:12px;padding:8px 0">Загрузить содержание</button>
                     </div>
-                    <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
-                        <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:8px">Копирование содержания</div>
-                        <div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;text-align:left">Скопировать активное содержание из одной книги в другую</div>
+                    <div id="cw-form-copy" class="cw-form" style="display:none">
+                        <div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;text-align:left">Скопировать активное содержание из одной книги в другую (с сохранением страниц)</div>
                         <div class="input-group" style="margin-bottom:6px">
                             <input type="text" id="copy-source-url" placeholder="Источник: https://www.livelib.ru/book/..." style="font-size:12px">
                         </div>
@@ -677,6 +725,7 @@
                 <h2 id="viz-title">Автор</h2>
                 <div class="viz-actions">
                     <button class="btn-save" id="btn-viz-save" onclick="openVizSaveDialog()">Сохранить</button>
+                    <button class="btn-save" onclick="showFavsScreen()" title="Избранное" style="background:transparent;border:1.5px solid #fbbf24;color:#fbbf24;min-width:auto;padding:6px 12px">&#9733; Избранное</button>
                     <button class="btn-back" onclick="goBack()">&#8592; Новый запрос</button>
                 </div>
             </div>
@@ -706,8 +755,6 @@
                         <label class="viz-cb-label"><input type="checkbox" id="viz-filter-anth-hide" onchange="applyVizFilters()" checked> Скрыть антологии</label>
                         <label class="viz-cb-label"><input type="checkbox" id="viz-filter-anth" onchange="applyVizFilters()"> Антологии сверху</label>
                         <label class="viz-cb-label"><input type="checkbox" id="viz-filter-coll" onchange="applyVizFilters()"> Сборники сверху</label>
-                        <span style="font-size:11px;color:var(--text-dim);font-weight:600;margin-left:8px">|</span>
-                        <label class="viz-cb-label"><input type="checkbox" id="viz-filter-fav" onchange="applyVizFilters()"> &#9733; Только избранное</label>
                     </div>
                 </div>
             </div>
@@ -815,6 +862,14 @@ function openSettings(){
         document.getElementById('settings-msg').textContent='';
         document.getElementById('settings-overlay').style.display='';
     }).catch(()=>{document.getElementById('settings-overlay').style.display=''});
+    fetch('/logs/info').then(r=>r.json()).then(data=>{
+        const sz=data.size_bytes||0;
+        const label=sz<1024?sz+' Б':sz<1048576?Math.round(sz/1024)+' КБ':(sz/1048576).toFixed(1)+' МБ';
+        document.getElementById('set-log-size').textContent='Размер: '+label;
+    }).catch(()=>{document.getElementById('set-log-size').textContent=''});
+}
+function downloadLogs(){
+    window.open('/logs/download','_blank');
 }
 function closeSettings(){document.getElementById('settings-overlay').style.display='none'}
 function saveSettings(){
@@ -845,14 +900,21 @@ function updateThemeIcon(){
 }
 
 /* ===== TOAST ===== */
-function showToast(text,btnText,btnFn){
+let _toastTimer=null;
+function showToast(text,btnText,btnFn,variant){
+    const t=document.getElementById('toast');
+    t.classList.remove('active','toast-success','toast-error');
+    if(variant)t.classList.add('toast-'+variant);
     document.getElementById('toast-text').textContent=text;
     const btn=document.getElementById('toast-btn');
-    if(btnText){btn.textContent=btnText;btn.style.display='';btn.onclick=()=>{document.getElementById('toast').classList.remove('active');btnFn&&btnFn()}}
+    if(btnText){btn.textContent=btnText;btn.style.display='';btn.onclick=()=>{t.classList.remove('active');btnFn&&btnFn()}}
     else btn.style.display='none';
-    document.getElementById('toast').classList.add('active');
-    setTimeout(()=>document.getElementById('toast').classList.remove('active'),8000);
+    t.classList.add('active');
+    if(_toastTimer)clearTimeout(_toastTimer);
+    _toastTimer=setTimeout(()=>{t.classList.remove('active');_toastTimer=null},8000);
 }
+function showToastSuccess(text){showToast(text,null,null,'success')}
+function showToastError(text){showToast(text,null,null,'error')}
 
 function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');document.documentElement.classList.toggle('no-body-scroll',id==='screen-results')}
 
@@ -868,9 +930,10 @@ function switchMode(mode){
         tabs[modeMap[mode]].classList.add('active');
         document.getElementById('mode-'+mode).classList.add('active');
         if(mode==='content'){
-            document.getElementById('content-step-input').style.display='';
+            document.getElementById('content-widgets').style.display='';
             document.getElementById('content-step-preview').style.display='none';
             document.getElementById('content-step-premod').style.display='none';
+            document.getElementById('content-step-edit').style.display='none';
         }
     }else if(mode==='saved'){
         if(savedBtn)savedBtn.classList.add('active');
@@ -1030,6 +1093,12 @@ function startStream(taskId){
             document.getElementById('btn-stop').style.display='none';
             document.getElementById('btn-minimize').style.display='none';
             stopFunFacts();
+            if(currentMode==='edit_load'){
+                document.getElementById('progress-text').textContent='Содержание загружено';
+                disableInputs(false);
+                setTimeout(()=>loadEditContentResults(taskId),500);
+                return;
+            }
             if(currentMode==='content_search'){
                 document.getElementById('progress-text').textContent='Поиск завершён';
                 disableInputs(false);
@@ -1067,7 +1136,7 @@ function startStream(taskId){
             parsedEditions=+pm[1];totalEditions=+pm[2];
             const pct=((parsedEditions)/totalEditions*100).toFixed(0);
             document.getElementById('progress-bar').style.width=pct+'%';
-            const label=currentMode==='content'?`Добавляю ${parsedEditions} из ${totalEditions}...`:currentMode==='viz'?`Страница ${parsedEditions} из ${totalEditions}`:`Обрабатываю ${parsedEditions} из ${totalEditions}...`;
+            const label=currentMode==='content'?`Добавляю ${parsedEditions} из ${totalEditions}...`:currentMode==='content_search'?`Поиск ${parsedEditions} из ${totalEditions}...`:currentMode==='edit_load'?`Загрузка ${parsedEditions} из ${totalEditions}...`:currentMode==='viz'?`Страница ${parsedEditions} из ${totalEditions}`:`Обрабатываю ${parsedEditions} из ${totalEditions}...`;
             document.getElementById('progress-text').textContent=label;
             document.getElementById('hp-text').textContent=`${parsedEditions}/${totalEditions}`;
         }
@@ -1156,7 +1225,7 @@ function renderFlat(eds,highlight){
         body.insertAdjacentHTML('beforeend',`<div class="flat-card ${sel}" data-idx="${ed._idx}" onclick="flatCardClick(event,${ed._idx})">
             <div class="card-checkbox" onclick="event.stopPropagation();toggleSelect(${ed._idx},this.parentElement)"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
             <div class="flat-card-cover">${cover}</div>
-            <div class="flat-card-info"><div class="flat-card-title">${escHtml(ed.title)}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}</div>
+            <div class="flat-card-info"><div class="flat-card-title">${escHtml(stripAuthor(ed.title))}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}</div>
             ${badge}
         </div>`);
     });
@@ -1207,7 +1276,7 @@ function groupHTML(num,type,icon,title,subtitle,editions){
             <div class="card-checkbox" onclick="event.stopPropagation();toggleSelect(${ed._idx},this.parentElement)"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
             <div class="book-cover">${cover}</div>
             <div class="book-info">
-                <div class="book-title">${ed.title}</div>
+                <div class="book-title">${stripAuthor(ed.title)}</div>
                 <div class="book-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}</div>
                 <span class="book-badge ${badgeCls}">${badgeTxt}</span>
             </div>
@@ -1257,8 +1326,10 @@ function showDetail(ed){
         <div class="modal-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}${ed.isbn?' · ISBN: '+ed.isbn:''}</div>
         <h4 style="font-size:13px;margin-bottom:8px">Содержание:</h4>
         ${cl}
-        <div style="display:flex;gap:8px;margin-top:14px">
+        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
             <a href="${ed.url}" target="_blank" style="text-decoration:none;font-size:13px;padding:7px 16px;background:var(--accent);border-radius:8px;color:#fff;display:inline-flex;align-items:center">LiveLib &#8599;</a>
+            <button onclick="setCopyUrl('source','${ed.url}')" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как источник для копирования содержания">&#128203; Источник</button>
+            <button onclick="setCopyUrl('target','${ed.url}')" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как получатель для копирования содержания">&#128203; Получатель</button>
             <button class="modal-close" onclick="document.getElementById('modal-overlay').classList.remove('active')">Закрыть</button>
         </div>`;
     document.getElementById('modal-overlay').classList.add('active');
@@ -1430,6 +1501,15 @@ function loadSavedList(){
     });
 }
 function escHtml(s){if(typeof s!=='string')s=String(s||'');return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function stripAuthor(title){if(!title)return title;
+    // Pattern 1: "Author Name — Title..." or "Author Name - Title..."
+    let m=title.match(/^.+?\s[-–—]\s(.+)$/);if(m)return m[1];
+    // Pattern 2: "Фамилия Имя. Title..." or "Н.А. Фамилия. Title..."
+    m=title.match(/^(?:[А-ЯЁA-Z][а-яёa-z]+\.?\s+){1,3}(?:[А-ЯЁA-Z]\.\s*){0,2}\.\s*(.+)$/);if(m)return m[1];
+    // Pattern 3: "И.О. Фамилия. Title..."
+    m=title.match(/^(?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+\.\s+(.+)$/);if(m)return m[1];
+    return title;
+}
 
 function loadSaved(id){
     fetch(`/saved/${id}`).then(r=>r.json()).then(data=>{
@@ -1452,16 +1532,16 @@ function deleteSaved(id){
 
 function refreshSaved(id){
     const s=savedItemsCache[id];
-    if(!s||!s.url){alert('URL не сохранён');return}
+    if(!s||!s.url){showToastError('URL не сохранён');return}
     parseSaveId=id;currentSaveId=null;
     if(s.mode==='books'){
         let urls;try{urls=typeof s.url==='string'?JSON.parse(s.url):s.url}catch(e){urls=[]}
-        if(!urls.length){alert('URL не сохранены');return}
+        if(!urls.length){showToastError('URL не сохранены');return}
         currentParseUrl=typeof s.url==='string'?s.url:JSON.stringify(urls);currentMode='books';
         resetTerminal();showScreen('screen-terminal');
         fetch('/parse_books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})})
         .then(r=>r.json()).then(data=>{
-            if(data.error){alert(data.error);showScreen('screen-input');return}
+            if(data.error){showToastError(data.error);showScreen('screen-input');return}
             currentTaskId=data.task_id;startStream(data.task_id);
         });
     }else{
@@ -1470,7 +1550,7 @@ function refreshSaved(id){
         resetTerminal();showScreen('screen-terminal');
         fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})})
         .then(r=>r.json()).then(data=>{
-            if(data.error){alert(data.error);showScreen('screen-input');return}
+            if(data.error){showToastError(data.error);showScreen('screen-input');return}
             currentTaskId=data.task_id;startStream(data.task_id);
         });
     }
@@ -1485,14 +1565,14 @@ function refreshResults(){
         resetTerminal();showScreen('screen-terminal');
         fetch('/parse_books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls})})
         .then(r=>r.json()).then(data=>{
-            if(data.error){alert(data.error);showScreen('screen-input');return}
+            if(data.error){showToastError(data.error);showScreen('screen-input');return}
             currentTaskId=data.task_id;startStream(data.task_id);
         });
     }else{
         resetTerminal();showScreen('screen-terminal');
         fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:currentParseUrl})})
         .then(r=>r.json()).then(data=>{
-            if(data.error){alert(data.error);showScreen('screen-input');return}
+            if(data.error){showToastError(data.error);showScreen('screen-input');return}
             currentTaskId=data.task_id;startStream(data.task_id);
         });
     }
@@ -1534,7 +1614,7 @@ function confirmSave(){
     if(currentSaveId)body.id=currentSaveId;
     fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(r=>r.json()).then(data=>{
-        if(data.error){alert(data.error);return}
+        if(data.error){showToastError(data.error);return}
         currentSaveId=data.id;
         document.getElementById('save-dialog').classList.remove('active');
         updateSaveButton(true);
@@ -1710,6 +1790,39 @@ function startAuthorParsing(){
     }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
 }
 
+/* ===== CONTENT WIDGETS ===== */
+let activeContentWidget=null;
+function selectContentWidget(name){
+    const widgets=['autofill','edit','copy'];
+    if(activeContentWidget===name){
+        activeContentWidget=null;
+        widgets.forEach(n=>{
+            document.getElementById('cw-card-'+n).classList.remove('active');
+            document.getElementById('cw-form-'+n).style.display='none';
+        });
+        return;
+    }
+    activeContentWidget=name;
+    widgets.forEach(n=>{
+        const isActive=(n===name);
+        document.getElementById('cw-card-'+n).classList.toggle('active',isActive);
+        document.getElementById('cw-form-'+n).style.display=isActive?'':'none';
+    });
+}
+function setCopyUrl(role,url){
+    const field=role==='source'?'copy-source-url':'copy-target-url';
+    document.getElementById(field).value=url;
+    const label=role==='source'?'Источник':'Получатель';
+    showToast(label+' подставлен: '+url.replace(/^https?:\/\/(www\.)?/,'').substring(0,40));
+}
+function goToCopyContent(sourceUrl,targetUrl){
+    showScreen('screen-input');
+    switchMode('content');
+    selectContentWidget('copy');
+    if(sourceUrl)document.getElementById('copy-source-url').value=sourceUrl;
+    if(targetUrl)document.getElementById('copy-target-url').value=targetUrl;
+}
+
 /* ===== CONTENT FILL ===== */
 let contentNormalizedItems=[];
 function normalizeContent(){
@@ -1728,7 +1841,7 @@ function normalizeContent(){
         contentNormalizedItems=data.items||[];
         if(!contentNormalizedItems.length){err.textContent='Список пуст после обработки';return}
         renderContentPreview();
-        document.getElementById('content-step-input').style.display='none';
+        document.getElementById('content-widgets').style.display='none';
         document.getElementById('content-step-preview').style.display='';
     }).catch(()=>{
         document.getElementById('btn-normalize-content').disabled=false;
@@ -1745,27 +1858,37 @@ function renderContentPreview(){
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:32%">Оригинал</th>'
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:28%">Поиск</th>'
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:90px">Переводчик</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:36px" title="Разделитель — добавить как ----Название----">Разд.</th>'
+        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
         +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:50px"></th>'
         +'</tr></thead><tbody>';
     contentNormalizedItems.forEach((it,i)=>{
         const isSep=!!it.is_separator;
+        const isTxt=!!it.is_text;
         const searchRaw=it.search_title||it.title;
-        const searchDisp=isSep?'<span style="color:var(--text-dim)">----'+escHtml(searchRaw)+'----</span>':escHtml(searchRaw);
+        let searchDisp;
+        if(isSep) searchDisp='<span style="color:var(--text-dim)">----'+escHtml(searchRaw)+'----</span>';
+        else if(isTxt) searchDisp='<span style="color:var(--text-dim)">'+escHtml(searchRaw)+'</span>';
+        else searchDisp='<span style="font-weight:500">'+escHtml(searchRaw)+'</span>';
         const origDisp=escHtml(it.original||'');
         const transDisp=escHtml(it.translator||'');
-        const rowBg=i%2===0?'':'background:var(--surface3)';
-        const sepChecked=isSep?'checked':'';
+        const rowBg=isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
         const bdr='border-bottom:1px solid var(--border)';
         const pencil='<span onclick="editContentItem('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>';
         const trPencil=transDisp?'<span onclick="editTranslator('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>':'<span onclick="editTranslator('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;opacity:.4;vertical-align:middle" title="Добавить переводчика">&#9998;</span>';
-        html+=`<tr style="${rowBg}${isSep?';opacity:0.7':''}" data-ci="${i}">`
+        let typeVal=isSep?'sep':isTxt?'text':'work';
+        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
+        const typeBorderColor=typeColor;
+        let typeHtml=`<select onchange="changeContentType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600">`
+            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
+            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
+            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
+        html+=`<tr style="${rowBg}" data-ci="${i}">`
             +`<td class="cnt-drag-handle" data-ci="${i}" title="Перетащить">&#10495;</td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim)">${i+1}</td>`
+            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
             +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
-            +`<td id="cnt-cell-${i}" style="padding:6px 8px;${bdr};font-weight:500">${searchDisp}${pencil}</td>`
+            +`<td id="cnt-cell-${i}" style="padding:6px 8px;${bdr}">${searchDisp}${pencil}</td>`
             +`<td id="cnt-tr-${i}" style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${transDisp}${trPencil}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center"><input type="checkbox" ${sepChecked} onchange="toggleSeparator(${i},this.checked)" title="Разделитель" style="cursor:pointer"></td>`
+            +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
             +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
             +`<button onclick="insertContentItem(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
             +`<button onclick="removeContentItem(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 3px" title="Удалить">&times;</button>`
@@ -1776,8 +1899,9 @@ function renderContentPreview(){
     document.getElementById('content-preview-count').textContent=contentNormalizedItems.length;
     initContentDragDrop();
 }
-function toggleSeparator(idx,val){
-    contentNormalizedItems[idx].is_separator=val;
+function changeContentType(idx,type){
+    contentNormalizedItems[idx].is_separator=(type==='sep');
+    contentNormalizedItems[idx].is_text=(type==='text');
     renderContentPreview();
 }
 function editContentItem(idx){
@@ -1896,7 +2020,7 @@ function contentBackToInput(){
     document.getElementById('content-step-preview').style.display='none';
     document.getElementById('content-step-premod').style.display='none';
     document.getElementById('content-step-edit').style.display='none';
-    document.getElementById('content-step-input').style.display='';
+    document.getElementById('content-widgets').style.display='';
 }
 let premodSearchResults=[];
 let premodBookUrl='';
@@ -1924,7 +2048,7 @@ function loadSearchResults(taskId){
         premodChangedRows.clear();
         showScreen('screen-input');
         switchMode('content');
-        document.getElementById('content-step-input').style.display='none';
+        document.getElementById('content-widgets').style.display='none';
         document.getElementById('content-step-preview').style.display='none';
         document.getElementById('content-step-premod').style.display='';
         renderPremodResults();
@@ -1942,33 +2066,42 @@ function renderPremodResults(){
     html+='<thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">'
         +'<th style="padding:8px 2px;border-bottom:1px solid var(--border);width:20px"></th>'
         +'<th style="padding:8px 6px;text-align:left;border-bottom:1px solid var(--border);width:30px">#</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:22%">Оригинал</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:16%">Поиск</th>'
+        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:20%">Оригинал</th>'
+        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:14%">Поиск</th>'
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:80px">Переводчик</th>'
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border)">Результат</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:36px">Разд.</th>'
+        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
         +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:70px"></th>'
         +'</tr></thead><tbody>';
     premodSearchResults.forEach((r,i)=>{
         const bdr='border-bottom:1px solid var(--border)';
         const isChanged=premodChangedRows.has(i);
-        const rowBg=isChanged?'background:rgba(251,191,36,.12)':i%2===0?'':'background:var(--surface3)';
-        const changedMark=isChanged?'<span style="color:#f59e0b;font-size:9px;margin-right:2px" title="Изменено, нужен перепоиск">●</span>':'';
         const ci=contentNormalizedItems[i]||{};
         const origDisp=escHtml(ci.original||'');
         const transDisp=escHtml(ci.translator||'');
         const searchDisp=escHtml(r.search_title||'');
         const isSep=!!r.is_separator;
-        if(isSep){
+        const isTxt=!!r.is_text;
+        const changedMark=isChanged?'<span style="color:#f59e0b;font-size:9px;margin-right:2px" title="Изменено, нужен перепоиск">●</span>':'';
+        let typeVal=isSep?'sep':isTxt?'text':'work';
+        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
+        const typeHtml=`<select onchange="premodChangeType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600">`
+            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
+            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
+            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
+        const rowBg=isChanged?'background:rgba(251,191,36,.12)':isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
+        if(isSep||isTxt){
             const sepPencil='<span onclick="premodEditSearch('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
-            html+=`<tr style="${rowBg};opacity:0.6" data-pi="${i}">`
+            let searchShow=isSep?'<span style="color:var(--text-dim)">----'+searchDisp+'----</span>':'<span style="color:var(--text-dim)">'+searchDisp+'</span>';
+            const statusLabel=isSep?'Разделитель':'Текст (без поиска)';
+            html+=`<tr style="${rowBg}" data-pi="${i}">`
                 +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">&#10495;</td>`
-                +`<td style="padding:6px 6px;${bdr};color:var(--text-dim)">${i+1}</td>`
+                +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeColor}">${i+1}</td>`
                 +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
-                +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr};color:var(--text-dim)">----${searchDisp}----${sepPencil}</td>`
+                +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr}">${searchShow}${sepPencil}</td>`
                 +`<td style="padding:6px 8px;${bdr}"></td>`
-                +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">Разделитель</td>`
-                +`<td style="padding:6px 4px;${bdr};text-align:center"><input type="checkbox" checked onchange="premodToggleSep(${i},this.checked)" style="cursor:pointer"></td>`
+                +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${statusLabel}</td>`
+                +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
                 +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
                 +`<button onclick="premodInsertRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
                 +`<button onclick="premodRemoveRow(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 3px" title="Удалить">&times;</button>`
@@ -1995,12 +2128,12 @@ function renderPremodResults(){
         const trPencil='<span onclick="premodEditTranslator('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="'+(transDisp?'Редактировать':'Добавить переводчика')+'">&#9998;</span>';
         html+=`<tr style="${rowBg}" data-pi="${i}">`
             +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">&#10495;</td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim)">${changedMark}${i+1}</td>`
+            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${hasMatch?'var(--accent)':'#888'}">${changedMark}${i+1}</td>`
             +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
             +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr};font-weight:500;font-size:12px">${searchDisp}${pencil}</td>`
             +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${transDisp}${trPencil}</td>`
             +`<td style="padding:6px 8px;${bdr};font-size:11px">${statusIcon} ${resultHtml}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center"><input type="checkbox" ${isSep?'checked':''} onchange="premodToggleSep(${i},this.checked)" style="cursor:pointer"></td>`
+            +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
             +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
             +`<button onclick="premodResearchRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск">&#128269;</button>`
             +`<button onclick="premodInsertRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
@@ -2138,10 +2271,15 @@ function premodSaveTranslator(idx,val){
     }
     renderPremodResults();
 }
-function premodToggleSep(idx,val){
-    premodSearchResults[idx].is_separator=val;
-    contentNormalizedItems[idx].is_separator=val;
-    if(val)premodChangedRows.delete(idx);
+function premodChangeType(idx,type){
+    const isSep=(type==='sep');
+    const isTxt=(type==='text');
+    premodSearchResults[idx].is_separator=isSep;
+    premodSearchResults[idx].is_text=isTxt;
+    contentNormalizedItems[idx].is_separator=isSep;
+    contentNormalizedItems[idx].is_text=isTxt;
+    if(isSep||isTxt){premodChangedRows.delete(idx);premodSearchResults[idx].best_match=null;}
+    else{premodChangedRows.add(idx);}
     renderPremodResults();
 }
 function premodInsertRow(idx){
@@ -2190,7 +2328,7 @@ function _doResearch(indices){
         items:items
     })}).then(res=>res.json()).then(data=>{
         premodSearching=false;
-        if(data.error){alert(data.error);renderPremodResults();return}
+        if(data.error){showToastError(data.error);renderPremodResults();return}
         const results=data.results||{};
         for(const [key,val] of Object.entries(results)){
             const idx=parseInt(key);
@@ -2202,7 +2340,7 @@ function _doResearch(indices){
         renderPremodResults();
     }).catch(()=>{
         premodSearching=false;
-        alert('Ошибка повторного поиска');
+        showToastError('Ошибка повторного поиска');
         renderPremodResults();
     });
 }
@@ -2211,7 +2349,7 @@ function premodResearchRow(idx){
 }
 function premodResearchChanged(){
     const indices=Array.from(premodChangedRows).filter(i=>!premodSearchResults[i]?.is_separator).sort((a,b)=>a-b);
-    if(!indices.length){alert('Нет изменённых строк');return}
+    if(!indices.length){showToastError('Нет изменённых строк');return}
     _doResearch(indices);
 }
 function premodBackToPreview(){
@@ -2244,24 +2382,35 @@ function loadActiveContent(){
     const err=document.getElementById('error-msg');err.textContent='';
     if(!url){err.textContent='Укажите URL книги';return}
     editBookUrl=url;
-    const btn=document.getElementById('btn-load-content');
-    btn.disabled=true;btn.textContent='Загрузка...';
+    currentMode='edit_load';
+    resetTerminal();
     fetch('/load_active_content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})})
     .then(r=>r.json()).then(data=>{
-        btn.disabled=false;btn.textContent='Загрузить содержание';
-        if(data.error&&(!data.items||!data.items.length)){err.textContent=data.error;return}
-        editItems=(data.items||[]).map(it=>({...it,_original:true}));
-        editSearchResults=editItems.map((it,i)=>({idx:i,search_title:it.search_title||it.title,is_separator:!!it.is_separator,is_work:!!it.is_work,translator:it.translator||'',work_id:it.work_id||'',full_text:it.full_text||it.title||'',options:[],best_match:null,searched:false}));
+        if(data.error){err.textContent=data.error;disableInputs(false);return}
+        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
+    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+}
+function loadEditContentResults(taskId){
+    fetch(`/results/${taskId}`).then(r=>r.json()).then(data=>{
+        const items=data.items||[];
+        editItems=items.map(it=>({...it,_original:true}));
+        editSearchResults=editItems.map((it,i)=>({idx:i,search_title:it.search_title||it.title,is_separator:!!it.is_separator,is_work:!!it.is_work,is_text:!!it.is_text,translator:it.translator||'',work_id:it.work_id||'',full_text:it.full_text||it.title||'',options:[],best_match:null,searched:false}));
         editChangedRows.clear();
         editDeletedRows.clear();
-        document.getElementById('content-step-input').style.display='none';
+        showScreen('screen-input');
+        switchMode('content');
+        // switchMode('content') resets to content-step-input, override to show edit step
+        document.getElementById('content-widgets').style.display='none';
+        document.getElementById('content-step-preview').style.display='none';
+        document.getElementById('content-step-premod').style.display='none';
         document.getElementById('content-step-edit').style.display='';
         renderEditContent();
-    }).catch(()=>{btn.disabled=false;btn.textContent='Загрузить содержание';err.textContent='Ошибка подключения'});
+        disableInputs(false);
+    }).catch(()=>{showToastError('Ошибка загрузки результатов');showScreen('screen-input');switchMode('content');disableInputs(false)});
 }
 function editContentBack(){
     document.getElementById('content-step-edit').style.display='none';
-    document.getElementById('content-step-input').style.display='';
+    document.getElementById('content-widgets').style.display='';
 }
 function renderEditContent(){
     const tbl=document.getElementById('edit-content-table');
@@ -2286,8 +2435,7 @@ function renderEditContent(){
         +(hasAnyFullText?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:30%">С сайта</th>':'')
         +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border)">Поиск</th>'
         +(hasAnyTranslator?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:14%">Переводчик</th>':'')
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:80px">Тип</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:36px">Разд.</th>'
+        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
         +(hasAnySearched?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:22%">Результат поиска</th>':'')
         +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:70px"></th>'
         +'</tr></thead><tbody>';
@@ -2297,6 +2445,7 @@ function renderEditContent(){
         const isChanged=editChangedRows.has(i);
         const r=editSearchResults[i];
         const isSep=!!r?.is_separator;
+        const isTxt=!!r?.is_text;
         const isWork=!!r?.is_work;
         const isNew=!it._original;
         let rowBg=isDel?'background:rgba(239,68,68,.08)':isChanged?'background:rgba(251,191,36,.12)':isNew?'background:rgba(34,197,94,.08)':isSep?'background:rgba(100,100,100,.06)':i%2===0?'':'background:var(--surface3)';
@@ -2305,11 +2454,13 @@ function renderEditContent(){
         // Translator cell
         const transDisp=escHtml(r?.translator||'');
         const transPencil=isDel?'':`<span onclick="editEditTranslator(${i})" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>`;
-        // Type display
-        let typeHtml='';
-        if(isSep)typeHtml='<span style="color:var(--text-dim);font-size:10px">Разделитель</span>';
-        else if(isWork)typeHtml='<span style="color:#22c55e;font-size:10px">Произведение</span>';
-        else typeHtml='<span style="color:#f59e0b;font-size:10px">Не произведение</span>';
+        // Type display as dropdown with color coding
+        let typeVal=isSep?'sep':isTxt?'text':'work';
+        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
+        let typeHtml=`<select onchange="editChangeType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600"${isDel?' disabled':''}>`
+            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
+            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
+            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
         // Result column content
         let resultHtml='';
         if(hasAnySearched){
@@ -2337,6 +2488,8 @@ function renderEditContent(){
         let titleHtml='';
         if(isSep){
             titleHtml=`<span style="color:var(--text-dim)">----${searchDisp}----</span>${pencil}`;
+        }else if(isTxt){
+            titleHtml=`<span style="color:var(--text-dim)">${searchDisp}</span>${pencil}`;
         }else{
             titleHtml=`<span style="font-weight:500">${searchDisp}</span>${pencil}`;
         }
@@ -2345,7 +2498,7 @@ function renderEditContent(){
         if(isDel){
             btnsHtml=`<button onclick="editToggleDelete(${i})" style="background:none;border:none;color:#22c55e;cursor:pointer;font-size:12px;padding:2px 3px" title="Восстановить">&#8634;</button>`;
         }else{
-            if(!isSep)btnsHtml+=`<button onclick="editResearchRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск">&#128269;</button>`;
+            if(!isSep&&!isTxt)btnsHtml+=`<button onclick="editResearchRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск">&#128269;</button>`;
             btnsHtml+=`<button onclick="editInsertRow(${i})" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
             +`<button onclick="editToggleDelete(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 3px" title="Удалить">&times;</button>`;
         }
@@ -2355,14 +2508,14 @@ function renderEditContent(){
             const ft=r?.full_text||it.full_text||it.title||'';
             fullTextHtml=isSep?'<span style="color:var(--text-dim)">—</span>':escHtml(ft).replace(/\n/g,'<br>');
         }
+        const typeBorderColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
         html+=`<tr style="${rowBg};${isDel?'opacity:0.4;text-decoration:line-through':''}" data-ei="${i}">`
             +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">${isDel?'':'&#10495;'}</td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim)">${i+1}</td>`
+            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
             +(hasAnyFullText?`<td style="padding:6px 8px;${bdr};font-size:11px;color:var(--text-dim);word-break:break-word;line-height:1.4">${fullTextHtml}</td>`:'')
             +`<td id="edit-title-${i}" style="padding:6px 8px;${bdr};font-size:12px;word-break:break-word">${titleHtml}</td>`
             +(hasAnyTranslator?`<td id="edit-trans-${i}" style="padding:6px 8px;${bdr};font-size:11px;color:var(--text-dim)">${isSep?'':(transDisp||'<span style="opacity:.3">—</span>')+(isDel?'':transPencil)}</td>`:'')
             +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center"><input type="checkbox" ${isSep?'checked':''} onchange="editToggleSep(${i},this.checked)" ${isDel?'disabled':''} style="cursor:pointer"></td>`
             +(hasAnySearched?`<td style="padding:6px 8px;${bdr};font-size:11px">${isDel?'':resultHtml}</td>`:'')
             +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">${btnsHtml}</td></tr>`;
     });
@@ -2407,10 +2560,14 @@ function editSaveTranslator(idx,val){
     }
     renderEditContent();
 }
-function editToggleSep(idx,val){
-    editSearchResults[idx].is_separator=val;
-    editItems[idx].is_separator=val;
-    if(val){editChangedRows.delete(idx)}
+function editChangeType(idx,type){
+    editSearchResults[idx].is_separator=(type==='sep');
+    editItems[idx].is_separator=(type==='sep');
+    editSearchResults[idx].is_text=(type==='text');
+    editItems[idx].is_text=(type==='text');
+    editSearchResults[idx].is_work=(type==='work');
+    editItems[idx].is_work=(type==='work');
+    if(type!=='work'){editChangedRows.delete(idx)}
     renderEditContent();
 }
 function editToggleDelete(idx){
@@ -2459,7 +2616,7 @@ function _doEditResearch(indices){
     fetch('/research_items',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({book_url:editBookUrl,items:items})})
     .then(res=>res.json()).then(data=>{
         editSearching=false;
-        if(data.error){alert(data.error);renderEditContent();return}
+        if(data.error){showToastError(data.error);renderEditContent();return}
         const results=data.results||{};
         for(const [key,val] of Object.entries(results)){
             const idx=parseInt(key);
@@ -2482,12 +2639,12 @@ function _doEditResearch(indices){
             editChangedRows.delete(idx);
         }
         renderEditContent();
-    }).catch(()=>{editSearching=false;alert('Ошибка повторного поиска');renderEditContent()});
+    }).catch(()=>{editSearching=false;showToastError('Ошибка повторного поиска');renderEditContent()});
 }
 function editResearchRow(idx){_doEditResearch([idx])}
 function editResearchChanged(){
     const indices=Array.from(editChangedRows).filter(i=>!editSearchResults[i]?.is_separator&&!editDeletedRows.has(i)).sort((a,b)=>a-b);
-    if(!indices.length){alert('Нет изменённых строк');return}
+    if(!indices.length){showToastError('Нет изменённых строк');return}
     _doEditResearch(indices);
 }
 function initEditDragDrop(){
@@ -2577,10 +2734,7 @@ function confirmEditContent(){
         finalItems.push(it);
         finalResults.push(editSearchResults[i]);
     });
-    if(!finalItems.length){err.textContent='Нет пунктов для заполнения';return}
-    const changedLeft=Array.from(editChangedRows).filter(i=>!editSearchResults[i]?.is_separator&&!editDeletedRows.has(i));
-    if(changedLeft.length>0&&!confirm(`Есть ${changedLeft.length} изменённых строк без перепоиска. Продолжить?`))return;
-    if(!confirm(`Все ${editItems.length-editDeletedRows.size===editItems.length?'':editDeletedRows.size+' удалённых + '}текущие пункты содержания будут удалены и заполнены заново (${finalItems.length} пунктов). Продолжить?`))return;
+    if(!finalItems.length&&!confirm('Все строки удалены. Удалить всё содержание на сайте?'))return;
     currentMode='content';
     disableInputs(true);
     resetTerminal();
@@ -2662,7 +2816,7 @@ function applyVizFilters(){
     const anthHide=document.getElementById('viz-filter-anth-hide').checked;
     const anthTop=document.getElementById('viz-filter-anth').checked;
     const collTop=document.getElementById('viz-filter-coll').checked;
-    const favOnly=document.getElementById('viz-filter-fav').checked;
+    const favOnly=document.getElementById('viz-filter-fav')?.checked||false;
     let eds=vizBooks.map((b,i)=>({...b,_vizIdx:i}));
     if(anthHide)eds=eds.filter(b=>!b.is_anthology);
     if(pub)eds=eds.filter(b=>b.publisher===pub);
@@ -2715,7 +2869,7 @@ function renderVizCards(){
             <div class="viz-card-actions"><button class="${starCls}" onclick="event.stopPropagation();toggleFavorite('${escHtml(b.url)}')" title="${fav?'Убрать из избранного':'В избранное'}">&#9733;</button><button class="viz-card-del" onclick="vizDeleteCard(${b._vizIdx})" title="Удалить">&times;</button></div>
             <div class="viz-card-cover">${cover}</div>
             <div class="viz-card-body">
-                <div class="viz-card-title">${escHtml(b.title)}</div>
+                <div class="viz-card-title">${escHtml(stripAuthor(b.title))}</div>
                 ${(b.authors&&b.authors.length)?`<div class="viz-card-authors">${b.authors.map(a=>escHtml(a)).join(', ')}</div>`:''}
                 <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
                 ${badges}
@@ -2761,16 +2915,16 @@ function hideUndoBar(){
     if(vizUndoTimer){clearTimeout(vizUndoTimer);vizUndoTimer=null}
 }
 
-/* Viz drag & drop — pointer events with FLIP animation for card shifting */
+/* Viz drag & drop — placeholder-based with FLIP animation */
 function initVizDragDrop(){
     const grid=document.getElementById('viz-body');
-    let dragEl=null,cloneEl=null,offX=0,offY=0,didMove=false;
+    let dragEl=null,cloneEl=null,placeholder=null,offX=0,offY=0,didMove=false;
 
     function getCards(){return [...grid.querySelectorAll('.viz-card:not(.viz-clone)')];}
 
     grid.addEventListener('mousedown',function(e){
         const card=e.target.closest('.viz-card');
-        if(!card||e.target.closest('a,.viz-card-del')||e.button!==0)return;
+        if(!card||e.target.closest('a,button,.viz-card-del,.viz-fav-btn')||e.button!==0)return;
         e.preventDefault();
         dragEl=card;
         const r=card.getBoundingClientRect();
@@ -2783,48 +2937,67 @@ function initVizDragDrop(){
     function onMove(e){
         if(!dragEl)return;
         if(!cloneEl){
-            if(Math.abs(e.clientX-(offX+dragEl.getBoundingClientRect().left))<4&&Math.abs(e.clientY-(offY+dragEl.getBoundingClientRect().top))<4)return;
+            const dx=Math.abs(e.clientX-(offX+dragEl.getBoundingClientRect().left));
+            const dy=Math.abs(e.clientY-(offY+dragEl.getBoundingClientRect().top));
+            if(dx<4&&dy<4)return;
             const r=dragEl.getBoundingClientRect();
+            // Create floating clone
             cloneEl=dragEl.cloneNode(true);
             cloneEl.classList.add('viz-clone');
             Object.assign(cloneEl.style,{position:'fixed',zIndex:'999',pointerEvents:'none',
                 width:r.width+'px',height:r.height+'px',left:r.left+'px',top:r.top+'px',
                 opacity:'.9',transition:'none',margin:'0'});
             document.body.appendChild(cloneEl);
+            // Create placeholder (takes the original card's place)
+            placeholder=document.createElement('div');
+            placeholder.classList.add('viz-drop-placeholder');
+            placeholder.style.width=r.width+'px';
+            placeholder.style.height=r.height+'px';
+            dragEl.parentNode.insertBefore(placeholder,dragEl);
             dragEl.classList.add('dragging-viz');
+            dragEl.style.display='none';
             document.body.classList.add('viz-dragging');
         }
         cloneEl.style.left=(e.clientX-offX)+'px';
         cloneEl.style.top=(e.clientY-offY)+'px';
 
-        const allCards=getCards();
-        const dragIdx=allCards.indexOf(dragEl);
-        let targetIdx=-1;
+        // Find which card we're hovering over
+        const allCards=getCards().filter(c=>c!==dragEl);
+        let insertBefore=null;
         for(let i=0;i<allCards.length;i++){
-            if(allCards[i]===dragEl)continue;
             const r=allCards[i].getBoundingClientRect();
             const cx=r.left+r.width/2,cy=r.top+r.height/2;
             if(e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom){
-                targetIdx=e.clientX<cx||e.clientY<cy?i:i+1;
+                insertBefore=(e.clientX<cx||e.clientY<cy)?allCards[i]:allCards[i].nextElementSibling;
                 break;
             }
         }
-        if(targetIdx<0||targetIdx===dragIdx||(targetIdx===dragIdx+1))return;
+        if(!insertBefore)insertBefore=null;
+
+        // Move placeholder with FLIP
+        const currentNext=placeholder.nextElementSibling;
+        if(insertBefore===currentNext&&insertBefore!==placeholder)return;
+        if(insertBefore===placeholder)return;
+
         didMove=true;
-        // FLIP: record old positions
+        // FLIP: save old positions
         const rects=new Map();
-        allCards.forEach(c=>{if(c!==dragEl)rects.set(c,c.getBoundingClientRect())});
-        // Move in DOM
-        const ref=targetIdx<allCards.length?allCards[targetIdx]:null;
-        if(ref&&ref!==dragEl)grid.insertBefore(dragEl,ref);
-        else if(!ref)grid.appendChild(dragEl);
-        // FLIP: animate shift
-        getCards().forEach(c=>{
-            if(c===dragEl||!rects.has(c))return;
+        allCards.forEach(c=>rects.set(c,c.getBoundingClientRect()));
+        const pRect=placeholder.getBoundingClientRect();
+        rects.set(placeholder,pRect);
+
+        // Move placeholder in DOM
+        if(insertBefore)grid.insertBefore(placeholder,insertBefore);
+        else grid.appendChild(placeholder);
+
+        // FLIP: animate
+        const allEls=[...allCards,placeholder];
+        allEls.forEach(c=>{
+            if(!rects.has(c))return;
             const oldR=rects.get(c),newR=c.getBoundingClientRect();
-            const dx=oldR.left-newR.left,dy=oldR.top-newR.top;
-            if(Math.abs(dx)>0.5||Math.abs(dy)>0.5){
-                c.style.transform=`translate(${dx}px,${dy}px)`;
+            const ddx=oldR.left-newR.left,ddy=oldR.top-newR.top;
+            if(Math.abs(ddx)>0.5||Math.abs(ddy)>0.5){
+                c.style.transform=`translate(${ddx}px,${ddy}px)`;
                 c.style.transition='none';
                 requestAnimationFrame(()=>{requestAnimationFrame(()=>{
                     c.style.transition='transform .15s ease';
@@ -2840,9 +3013,15 @@ function initVizDragDrop(){
         document.body.classList.remove('viz-dragging');
         if(cloneEl){cloneEl.remove();cloneEl=null}
         if(!dragEl)return;
+        if(placeholder&&didMove){
+            // Put the real card where the placeholder is
+            placeholder.parentNode.insertBefore(dragEl,placeholder);
+        }
         dragEl.classList.remove('dragging-viz');
+        dragEl.style.display='';
+        if(placeholder){placeholder.remove();placeholder=null}
         if(didMove){
-            // Read new order from DOM, commit to master array
+            // Read new order from DOM, commit to master array (NO full re-render)
             const finalVis=[...grid.querySelectorAll('.viz-card:not(.viz-clone)')].map(c=>+c.dataset.vi);
             const origVis=vizFiltered.map(b=>b._vizIdx);
             if(JSON.stringify(finalVis)!==JSON.stringify(origVis)){
@@ -2851,8 +3030,12 @@ function initVizDragDrop(){
                 const newBooks=[...vizBooks];
                 for(let i=0;i<finalVis.length;i++){newBooks[filteredSlots[i]]=bookMap.get(finalVis[i])}
                 vizBooks=newBooks;
+                // Update vizFiltered in-place to match new DOM order
+                vizFiltered=finalVis.map(vi=>{
+                    const b=vizBooks[vi]||vizBooks.find((_,j)=>j===vi);
+                    return b?{...b,_vizIdx:vi}:null;
+                }).filter(Boolean);
                 updateVizSaveButton(false);
-                applyVizFilters();
             }
         }
         dragEl=null;didMove=false;
@@ -2882,7 +3065,7 @@ function vizConfirmSave(){
     if(vizSaveId)body.id=vizSaveId;
     fetch('/viz/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(r=>r.json()).then(data=>{
-        if(data.error){alert(data.error);return}
+        if(data.error){showToastError(data.error);return}
         vizSaveId=data.id;
         document.getElementById('save-dialog').classList.remove('active');
         updateVizSaveButton(true);
@@ -2992,7 +3175,7 @@ function renderFavCards(){
             <div class="viz-card-actions"><button class="viz-fav-btn active" onclick="event.stopPropagation();removeFavorite('${escHtml(b.url)}')" title="Убрать из избранного">&#9733;</button></div>
             <div class="viz-card-cover">${cover}</div>
             <div class="viz-card-body">
-                <div class="viz-card-title">${escHtml(b.title)}</div>
+                <div class="viz-card-title">${escHtml(stripAuthor(b.title))}</div>
                 ${(b.authors&&b.authors.length)?`<div class="viz-card-authors">${b.authors.map(a=>escHtml(a)).join(', ')}</div>`:''}
                 <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
                 <div class="viz-card-links"><a class="viz-card-link" href="${escHtml(b.url)}" target="_blank" onclick="event.stopPropagation()">LiveLib &#8599;</a><a class="viz-card-link" href="#" onclick="event.preventDefault();event.stopPropagation();goToContentWithUrl('${escHtml(b.url)}')" style="color:#e67e22">Содержание &#9998;</a></div>
@@ -3000,6 +3183,42 @@ function renderFavCards(){
         </div>`);
     });
 }
+
+// Keyboard shortcuts
+document.addEventListener('keydown',function(e){
+    // Esc — close modals/overlays
+    if(e.key==='Escape'){
+        const overlays=['settings-overlay','modal-overlay','compare-overlay','save-dialog'];
+        for(const id of overlays){
+            const el=document.getElementById(id);
+            if(el&&(el.style.display!=='none'&&el.classList.contains('active')||id==='settings-overlay'&&el.style.display!=='none')){
+                if(id==='settings-overlay')closeSettings();
+                else el.classList.remove('active');
+                e.preventDefault();return;
+            }
+        }
+        // Close toast
+        const toast=document.getElementById('toast');
+        if(toast.classList.contains('active')){toast.classList.remove('active');e.preventDefault();return}
+    }
+    // Enter — trigger main action on input screen
+    if(e.key==='Enter'&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){
+        const active=document.activeElement;
+        const isInput=active&&(active.tagName==='INPUT'||active.tagName==='TEXTAREA');
+        // Don't override textarea Enter (multiline)
+        if(active&&active.tagName==='TEXTAREA')return;
+        const inputScreen=document.getElementById('screen-input');
+        if(!inputScreen||!inputScreen.classList.contains('active'))return;
+        // Settings overlay open? use its own save
+        if(document.getElementById('settings-overlay').style.display!=='none')return;
+        // Save dialog open? confirm save
+        const sd=document.getElementById('save-dialog');
+        if(sd.classList.contains('active')){e.preventDefault();confirmSave();return}
+        // Which mode panel is active?
+        if(document.getElementById('mode-editions').classList.contains('active')&&isInput){e.preventDefault();startParsing();return}
+        if(document.getElementById('mode-viz').classList.contains('active')&&isInput){e.preventDefault();startVizParsing();return}
+    }
+});
 
 // Init
 document.addEventListener('DOMContentLoaded',()=>{

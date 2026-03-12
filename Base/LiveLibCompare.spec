@@ -1,7 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('templates', 'templates')]
+datas = [('templates', 'templates'),
+         ('config.py', '.'), ('browser.py', '.'), ('text_processing.py', '.'),
+         ('parsers.py', '.'), ('content_editor.py', '.'), ('tasks.py', '.'),
+         ('storage.py', '.'), ('fun_facts.py', '.'), ('tray.py', '.'),
+         ('logging_system.py', '.')]
 binaries = [('c:\\Users\\Andrei\\CascadeProjects\\windsurf-project\\venv312\\Lib\\site-packages\\playwright\\driver\\node.exe', 'playwright/driver')]
 hiddenimports = ['pystray._win32']
 tmp_ret = collect_all('playwright')
@@ -33,7 +37,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='LiveLibCompare_v2.1.1',
+    name='LiveLibCompare_v3.0.6',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
