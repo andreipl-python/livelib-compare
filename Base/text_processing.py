@@ -53,14 +53,14 @@ def surname_to_nominative(surname):
     for p in parsed:
         if "Surn" in p.tag or "Fixd" in p.tag:
             nom = p.inflect({"nomn"})
-            if nom:
+            if nom and len(nom.word) <= len(surname):
                 word = nom.word
                 if surname[0].isupper():
                     word = word[0].upper() + word[1:]
                 return word
     for p in parsed:
         nom = p.inflect({"nomn"})
-        if nom:
+        if nom and len(nom.word) <= len(surname):
             word = nom.word
             if surname[0].isupper():
                 word = word[0].upper() + word[1:]
@@ -237,9 +237,21 @@ def normalize_content_list(raw_text):
         tr_match = RE_TRANSLATOR.search(cleaned)
         if tr_match:
             raw_name = tr_match.group(1).strip()
-            name_parts = raw_name.split()
-            surname_raw = name_parts[-1]
+            # Extract surname: strip initials like "П." or "Л." even if
+            # glued to surname without space (e.g. "Л.Шапиро")
+            surname_raw = re.sub(r"^(?:[А-ЯЁA-Z]\.\s*)+", "", raw_name)
+            if not surname_raw:
+                surname_raw = raw_name.split()[-1]
             translator = surname_to_nominative(surname_raw)
+            # Remove the whole ". Перевод ..." segment from cleaned text
+            # so it doesn't leak into title / search_title
+            start = tr_match.start()
+            # Also strip preceding dot + optional space
+            if start > 0 and cleaned[start - 1] == " ":
+                start -= 1
+            if start > 0 and cleaned[start - 1] == ".":
+                start -= 1
+            cleaned = cleaned[:start].strip()
 
         # ── Phase 3: extract author ──
         author = ""

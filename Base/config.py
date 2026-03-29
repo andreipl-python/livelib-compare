@@ -15,7 +15,7 @@ def resource_path(relative_path):
     return os.path.join(os.path.abspath(os.path.dirname(__file__)), relative_path)
 
 
-APP_VERSION = "3.1.8"
+APP_VERSION = "3.1.9"
 BASE_URL = "https://www.livelib.ru"
 TASK_EXPIRY_SECONDS = 600
 MAX_PARALLEL_TABS = 4
@@ -137,6 +137,7 @@ RE_SPACED_YEAR_LINE = re.compile(
 RE_SPACED_YEAR_PREFIX = re.compile(r"^(\d{1,2}(?:\s+\d{1,2}){2,})\s+")
 RE_TRANSLATOR = re.compile(
     r"(?:перевод(?:чик)?|пер\.|п\.)\s+"
+    r"(?:с\s+[а-яё]+\s+)?"
     r"((?:[А-ЯЁ]\.\s*){0,2}[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё]+)?)",
     re.IGNORECASE,
 )
