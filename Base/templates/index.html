@@ -642,7 +642,10 @@
                         <button id="edit-batch-btn" class="btn" onclick="editResearchChanged()" style="display:none;padding:6px 14px;background:#f59e0b;color:#fff;font-size:12px;margin-left:auto">Перепоиск изменённых</button>
                     </div>
                     <div id="edit-content-table" style="max-height:550px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface2)"></div>
-                    <button class="btn" onclick="editInsertNewRow()" style="width:100%;margin-top:8px;background:var(--surface3);color:var(--text);font-size:12px;padding:6px 0">+ Добавить строку</button>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                        <button class="btn" onclick="editInsertNewRow()" style="flex:1;background:var(--surface3);color:var(--text);font-size:12px;padding:6px 0">+ Добавить строку</button>
+                        <button class="btn" onclick="editMarkAllDelete()" style="flex:1;background:rgba(239,68,68,.1);color:#ef4444;font-size:12px;padding:6px 0;border:1px solid rgba(239,68,68,.3)">Удалить все</button>
+                    </div>
                     <button class="btn" onclick="confirmEditContent()" style="width:100%;margin-top:8px">Обновить содержание на сайте</button>
                     <div style="margin-top:8px;padding:10px 14px;background:var(--yellow-bg);border:1px solid var(--yellow-border);border-radius:8px;font-size:11px;color:var(--yellow);text-align:left;line-height:1.5">
                         ⚠️ Все текущие пункты содержания будут удалены и заполнены заново в новом порядке.
@@ -1107,19 +1110,57 @@ function startStream(taskId){
             }
             if(currentMode==='content'){
                 document.getElementById('progress-text').textContent='Заполнение завершено';
-                const summary=document.createElement('div');
-                summary.className='content-done-summary';
-                summary.innerHTML=`
-                    <div style="margin-top:16px;padding:16px 20px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;text-align:center">
-                        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:12px">Заполнение содержания завершено</div>
-                        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-                            <button class="btn" onclick="contentBackToInput();showScreen('screen-input');switchMode('content');disableInputs(false)" style="min-width:140px">Новый запрос</button>
-                            <button class="btn" onclick="showScreen('screen-input');switchMode('editions');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Издания</button>
-                            <button class="btn" onclick="showScreen('screen-input');switchMode('viz');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Автор</button>
-                        </div>
-                    </div>`;
-                terminal.appendChild(summary);
-                terminal.scrollTop=terminal.scrollHeight;
+                fetch(`/results/${taskId}`).then(r=>r.json()).then(data=>{
+                    const mr=data.merge_report;
+                    const summary=document.createElement('div');
+                    summary.className='content-done-summary';
+                    let html=`<div style="margin-top:16px;padding:16px 20px;background:var(--surface2);border:1px solid var(--border);border-radius:12px">`;
+                    html+=`<div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:12px;text-align:center">Заполнение содержания завершено</div>`;
+                    if(mr&&mr.rows){
+                        html+=`<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px;font-size:12px">`;
+                        if(mr.kept) html+=`<span style="padding:3px 10px;border-radius:6px;background:var(--surface3);color:var(--text-dim)">Без изменений: ${mr.kept}</span>`;
+                        if(mr.replaced) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(59,130,246,.15);color:#3b82f6">Обновлено: ${mr.replaced}</span>`;
+                        if(mr.added) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(34,197,94,.15);color:#22c55e">Добавлено: ${mr.added}</span>`;
+                        if(mr.extra) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(239,68,68,.12);color:#ef4444">Не в исходнике: ${mr.extra}</span>`;
+                        html+=`</div>`;
+                        html+=`<div style="max-height:400px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-bottom:10px">`;
+                        html+=`<table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">`;
+                        html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);width:28px">#</th>`;
+                        html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);width:48%">Исходник</th>`;
+                        html+=`<th style="padding:6px 8px;text-align:center;border-bottom:1px solid var(--border);width:24px"></th>`;
+                        html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Результат на сайте</th>`;
+                        html+=`</tr></thead><tbody>`;
+                        mr.rows.forEach((r,i)=>{
+                            let rowBg='',clr='',icon='',arrow='→';
+                            if(r.action==='keep'){rowBg='';clr='color:var(--text)';icon='<span style="color:var(--text-dim)" title="Без изменений">＝</span>';}
+                            else if(r.action==='replace'){rowBg='background:rgba(59,130,246,.06)';clr='color:#3b82f6';icon='<span style="color:#3b82f6" title="Обновлены страницы">&#8635;</span>';}
+                            else if(r.action==='add'){rowBg='background:rgba(34,197,94,.06)';clr='color:#22c55e';icon='<span style="color:#22c55e" title="Добавлено">＋</span>';}
+                            else if(r.action==='extra'){rowBg='background:rgba(239,68,68,.06)';clr='color:#ef4444';icon='<span style="color:#ef4444" title="Не в исходнике">✕</span>';arrow='';}
+                            const bdr='border-bottom:1px solid var(--border)';
+                            const pages=r.pages?` <span style="color:var(--text-dim);font-size:10px">[стр.${escHtml(r.pages)}]</span>`:'';
+                            const leftText=r.original?escHtml(r.original):(r.action==='extra'?'<span style="color:var(--text-dim);font-style:italic">—</span>':'');
+                            html+=`<tr style="${rowBg}"><td style="padding:4px 8px;${bdr};color:var(--text-dim)">${i+1}</td>`;
+                            html+=`<td style="padding:4px 8px;${bdr};word-break:break-word">${leftText}</td>`;
+                            html+=`<td style="padding:4px 6px;${bdr};text-align:center;font-size:13px">${icon}</td>`;
+                            html+=`<td style="padding:4px 8px;${bdr};word-break:break-word;${clr}">${escHtml(r.site_title)}${pages}</td></tr>`;
+                        });
+                        html+=`</tbody></table></div>`;
+                        html+=`<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;font-size:10px;color:var(--text-dim);justify-content:center">`;
+                        html+=`<span><span style="color:var(--text-dim)">＝</span> Без изменений</span>`;
+                        html+=`<span><span style="color:#3b82f6">&#8635;</span> Обновлены страницы</span>`;
+                        html+=`<span><span style="color:#22c55e">＋</span> Добавлено</span>`;
+                        html+=`<span><span style="color:#ef4444">✕</span> Не в исходнике (осталось)</span>`;
+                        html+=`</div>`;
+                    }
+                    html+=`<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">`;
+                    html+=`<button class="btn" onclick="contentBackToInput();showScreen('screen-input');switchMode('content');disableInputs(false)" style="min-width:140px">Новый запрос</button>`;
+                    html+=`<button class="btn" onclick="showScreen('screen-input');switchMode('editions');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Издания</button>`;
+                    html+=`<button class="btn" onclick="showScreen('screen-input');switchMode('viz');disableInputs(false)" style="min-width:140px;background:var(--surface3);color:var(--text)">Автор</button>`;
+                    html+=`</div></div>`;
+                    summary.innerHTML=html;
+                    terminal.appendChild(summary);
+                    terminal.scrollTop=terminal.scrollHeight;
+                }).catch(()=>{});
                 disableInputs(false);
                 return;
             }
@@ -1866,7 +1907,7 @@ function renderContentPreview(){
         const isTxt=!!it.is_text;
         const searchRaw=it.search_title||it.title;
         let searchDisp;
-        if(isSep) searchDisp='<span style="color:var(--text-dim)">----'+escHtml(searchRaw)+'----</span>';
+        if(isSep) searchDisp='<span style="color:var(--text-dim)">\u2014\u2014\u2014'+escHtml(searchRaw)+'\u2014\u2014\u2014</span>';
         else if(isTxt) searchDisp='<span style="color:var(--text-dim)">'+escHtml(searchRaw)+'</span>';
         else searchDisp='<span style="font-weight:500">'+escHtml(searchRaw)+'</span>';
         const origDisp=escHtml(it.original||'');
@@ -1876,12 +1917,13 @@ function renderContentPreview(){
         const pencil='<span onclick="editContentItem('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>';
         const trPencil=transDisp?'<span onclick="editTranslator('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>':'<span onclick="editTranslator('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;opacity:.4;vertical-align:middle" title="Добавить переводчика">&#9998;</span>';
         let typeVal=isSep?'sep':isTxt?'text':'work';
-        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        const typeBorderColor=typeColor;
-        let typeHtml=`<select onchange="changeContentType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600">`
-            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
-            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
-            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
+        const typeBorderColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
+        const _rb=(v,l,c,sel)=>`<label style="display:inline-flex;align-items:center;gap:2px;cursor:pointer;font-size:10px;font-weight:${sel?700:400};color:${sel?c:'var(--text-dim)'};opacity:${sel?1:.6}"><input type="radio" name="ctype-${i}" value="${v}" ${sel?'checked':''} onchange="changeContentType(${i},'${v}')" style="accent-color:${c};width:12px;height:12px;margin:0">${l}</label>`;
+        let typeHtml=`<div style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">`
+            +_rb('work','Произв.','var(--accent)',typeVal==='work')
+            +_rb('sep','Раздел.','#e67e22',typeVal==='sep')
+            +_rb('text','Текст','#888',typeVal==='text')
+            +`</div>`;
         html+=`<tr style="${rowBg}" data-ci="${i}">`
             +`<td class="cnt-drag-handle" data-ci="${i}" title="Перетащить">&#10495;</td>`
             +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
@@ -1902,6 +1944,7 @@ function renderContentPreview(){
 function changeContentType(idx,type){
     contentNormalizedItems[idx].is_separator=(type==='sep');
     contentNormalizedItems[idx].is_text=(type==='text');
+    contentNormalizedItems[idx].is_work=(type==='work');
     renderContentPreview();
 }
 function editContentItem(idx){
@@ -2092,7 +2135,7 @@ function renderPremodResults(){
         const rowBg=isChanged?'background:rgba(251,191,36,.12)':isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
         if(isSep||isTxt){
             const sepPencil='<span onclick="premodEditSearch('+i+')" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
-            let searchShow=isSep?'<span style="color:var(--text-dim)">----'+searchDisp+'----</span>':'<span style="color:var(--text-dim)">'+searchDisp+'</span>';
+            let searchShow=isSep?'<span style="color:var(--text-dim)">\u2014\u2014\u2014'+searchDisp+'\u2014\u2014\u2014</span>':'<span style="color:var(--text-dim)">'+searchDisp+'</span>';
             const statusLabel=isSep?'Разделитель':'Текст (без поиска)';
             html+=`<tr style="${rowBg}" data-pi="${i}">`
                 +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">&#10495;</td>`
@@ -2248,6 +2291,11 @@ function premodSaveSearch(idx,val){
     if(val && val!==premodSearchResults[idx].search_title){
         premodSearchResults[idx].search_title=val;
         contentNormalizedItems[idx].search_title=val;
+        contentNormalizedItems[idx].title=val;
+        contentNormalizedItems[idx].score_title=val;
+        premodSearchResults[idx].searched=false;
+        premodSearchResults[idx].best_match=null;
+        premodSearchResults[idx].options=[];
         premodChangedRows.add(idx);
     }
     renderPremodResults();
@@ -2274,10 +2322,13 @@ function premodSaveTranslator(idx,val){
 function premodChangeType(idx,type){
     const isSep=(type==='sep');
     const isTxt=(type==='text');
+    const isWork=(type==='work');
     premodSearchResults[idx].is_separator=isSep;
     premodSearchResults[idx].is_text=isTxt;
+    premodSearchResults[idx].is_work=isWork;
     contentNormalizedItems[idx].is_separator=isSep;
     contentNormalizedItems[idx].is_text=isTxt;
+    contentNormalizedItems[idx].is_work=isWork;
     if(isSep||isTxt){premodChangedRows.delete(idx);premodSearchResults[idx].best_match=null;}
     else{premodChangedRows.add(idx);}
     renderPremodResults();
@@ -2456,11 +2507,12 @@ function renderEditContent(){
         const transPencil=isDel?'':`<span onclick="editEditTranslator(${i})" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>`;
         // Type display as dropdown with color coding
         let typeVal=isSep?'sep':isTxt?'text':'work';
-        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        let typeHtml=`<select onchange="editChangeType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600"${isDel?' disabled':''}>`
-            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
-            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
-            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
+        const _erb=(v,l,c,sel)=>`<label style="display:inline-flex;align-items:center;gap:2px;cursor:pointer;font-size:10px;font-weight:${sel?700:400};color:${sel?c:'var(--text-dim)'};opacity:${sel?1:.6}"><input type="radio" name="etype-${i}" value="${v}" ${sel?'checked':''} ${isDel?'disabled':''} onchange="editChangeType(${i},'${v}')" style="accent-color:${c};width:12px;height:12px;margin:0">${l}</label>`;
+        let typeHtml=`<div style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">`
+            +_erb('work','Произв.','var(--accent)',typeVal==='work')
+            +_erb('sep','Раздел.','#e67e22',typeVal==='sep')
+            +_erb('text','Текст','#888',typeVal==='text')
+            +`</div>`;
         // Result column content
         let resultHtml='';
         if(hasAnySearched){
@@ -2487,7 +2539,7 @@ function renderEditContent(){
         // Title display
         let titleHtml='';
         if(isSep){
-            titleHtml=`<span style="color:var(--text-dim)">----${searchDisp}----</span>${pencil}`;
+            titleHtml=`<span style="color:var(--text-dim)">\u2014\u2014\u2014${searchDisp}\u2014\u2014\u2014</span>${pencil}`;
         }else if(isTxt){
             titleHtml=`<span style="color:var(--text-dim)">${searchDisp}</span>${pencil}`;
         }else{
@@ -2581,6 +2633,12 @@ function editToggleDelete(idx){
         renderEditContent();return;
     }
     editDeletedRows.add(idx);
+    renderEditContent();
+}
+function editMarkAllDelete(){
+    const allDel=editDeletedRows.size===editItems.filter(it=>it._original).length;
+    if(allDel){editDeletedRows.clear();renderEditContent();return}
+    for(let i=0;i<editItems.length;i++){if(editItems[i]._original)editDeletedRows.add(i)}
     renderEditContent();
 }
 function editInsertRow(idx){

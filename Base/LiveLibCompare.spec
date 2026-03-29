@@ -37,7 +37,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='LiveLibCompare_v3.0.6',
+    name='LiveLibCompare_v3.1.8',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

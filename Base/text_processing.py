@@ -127,9 +127,19 @@ def score_content_option(txt, s_title, f_author, f_translator=""):
     st_norm = _normalize_for_compare(s_title)
 
     # Author matching — MANDATORY if known
+    # Only check the author portion (before first « or ") to avoid false
+    # matches where the author's name appears inside the title, e.g.
+    # Руслан Киреев. «Некрасов. Мы с тобой бестолковые люди»
     if f_author:
         author_lower = f_author.lower().replace("ё", "е")
-        if fuzzy_surname_match(author_lower, t):
+        # Extract author part: everything before the first title delimiter
+        author_part = t
+        for delim in ("\u00ab", "\u201c", "\u201e", '"'):
+            idx = t.find(delim)
+            if idx > 0:
+                author_part = t[:idx]
+                break
+        if fuzzy_surname_match(author_lower, author_part):
             s += 1000
         else:
             s -= 2000
