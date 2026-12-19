@@ -430,7 +430,128 @@ def get_author_page_count(soup):
             nums.append(int(m.group(1)))
     return max(nums) if nums else 1
 
+def extract_series_page_meta(html):
+    """Метаданные страницы издательской серии `/pubseries/<id>`.
+
+    Возвращает dict: название серии, заявленное в H1 число книг
+    (или None), владелец серии из meta-описания («Серию добавил
+    пользователь X»). H1 имеет вид «Серия книг «Название» — 267 книг».
+    """
+    meta = {"title": "", "declared_count": None, "owner": ""}
+    if not html:
+        return meta
+    soup = BeautifulSoup(html, "html.parser")
+    h1 = soup.find("h1")
+    if h1:
+        h1_text = h1.get_text(" ", strip=True)
+        m = re.search(r"Серия книг\s*«(.+?)»", h1_text)
+        if m:
+            meta["title"] = m.group(1).strip()
+        else:
+            meta["title"] = h1_text.strip()
+        m = re.search(r"—\s*([\d\s]+)\s*книг", h1_text)
+        if m:
+            try:
+                meta["declared_count"] = int(m.group(1).replace(" ", "").replace(" ", ""))
+            except ValueError:
+                pass
+    for tag in soup.find_all("meta"):
+        content = tag.get("content") or ""
+        m = re.search(r"Серию добавил пользователь\s+([\w\-]+)", content)
+        if m:
+            meta["owner"] = m.group(1)
+            break
+    return meta
+
+
+def extract_series_cards(html):
+    """Карточки книг на странице издательской серии.
+
+    Каждая карточка — издание внутри серии: порядковый номер в серии,
+    edition_id, название, автор, ISBN, год, издательство, текстовое имя
+    серии, язык. Разметка серверная: строки `#my-selection-book-list-tr-*`
+    с `.brow` внутри `#booklist`.
+    """
+    cards = []
+    if not html:
+        return cards
+    soup = BeautifulSoup(html, "html.parser")
+    rows = soup.find_all("div", id=re.compile(r"^my-selection-book-list-tr-\d+$"))
+    for row in rows:
+        card = {
+            "row_id": row.get("id", "").rsplit("-", 1)[-1],
+            "edition_id": "",
+            "number": None,
+            "title": "",
+            "author": "",
+            "author_href": "",
+            "book_href": "",
+            "isbn": "",
+            "year": "",
+            "publisher": "",
+            "series_text": "",
+            "language": "",
+        }
+        link = row.find("a", class_="brow-book-name", href=re.compile(r"^/book/\d+"))
+        if link:
+            card["title"] = link.get_text(strip=True)
+            card["book_href"] = link.get("href", "")
+            m = re.search(r"^/book/(\d+)", card["book_href"])
+            if m:
+                card["edition_id"] = m.group(1)
+        if not card["edition_id"]:
+            holder = row.find(attrs={"data-edition_id": True})
+            if holder:
+                card["edition_id"] = str(holder.get("data-edition_id") or "")
+        author = row.find("a", class_="brow-book-author")
+        if author:
+            card["author"] = author.get_text(strip=True)
+            card["author_href"] = author.get("href", "")
+        topno = row.find("div", class_="brow-topno")
+        if topno:
+            m = re.search(r"(\d+)", topno.get_text(strip=True))
+            if m:
+                card["number"] = int(m.group(1))
+        details = row.find("div", class_="brow-details")
+        if details:
+            for tr in details.find_all("tr"):
+                cells = tr.find_all("td")
+                if len(cells) < 2:
+                    continue
+                label = cells[0].get_text(strip=True).rstrip(":")
+                val_td = cells[1]
+                if label == "ISBN":
+                    isbn_span = val_td.find("span", attrs={"itemprop": "isbn"})
+                    card["isbn"] = (isbn_span or val_td).get_text(strip=True)
+                elif label == "Год издания":
+                    card["year"] = val_td.get_text(strip=True)
+                elif label == "Издательство":
+                    pub_span = val_td.find("span", attrs={"itemprop": "publisher"})
+                    card["publisher"] = (pub_span or val_td).get_text(strip=True)
+                elif label == "Серия":
+                    card["series_text"] = val_td.get_text(strip=True)
+                elif label == "Язык":
+                    card["language"] = val_td.get_text(strip=True)
+        if card["edition_id"] or card["title"]:
+            cards.append(card)
+    return cards
+
+
+def extract_series_max_page(html):
+    """Номер последней страницы пагинации серии по ссылкам вида `/~N`."""
+    if not html:
+        return 1
+    soup = BeautifulSoup(html, "html.parser")
+    nums = []
+    for a in soup.find_all("a", href=True):
+        m = re.search(r"/~(\d+)$", a["href"])
+        if m:
+            nums.append(int(m.group(1)))
+    return max(nums) if nums else 1
+
+
 def extract_series_from_book_html(html):
+
     """Лёгкое извлечение названий серий со страницы книги.
 
     Поддерживает оба формата страниц LiveLib: современную (серия в

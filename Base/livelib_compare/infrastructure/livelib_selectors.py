@@ -369,6 +369,30 @@ REGISTRY = {
         risk='medium',
         variants=_v([{"kind": "embedded_js", "methods": ["getElementById"], "value": "result-work-holder"}]),
     ),
+    'series_page.card_rows': SelectorEntry(
+        key='series_page.card_rows',
+        description='Строки карточек книг на странице издательской серии /pubseries/<id> (div с id вида my-selection-book-list-tr-<rowid>); при изменении вёрстки индекс серии не собирается',
+        risk='high',
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "div,id=re.compile('^my-selection-book-list-tr-\\\\d+$')"}]),
+    ),
+    'series_page.card_fields': SelectorEntry(
+        key='series_page.card_fields',
+        description='Поля внутри карточки серии: номер в серии (.brow-topno), название (a.brow-book-name), автор (a.brow-book-author), детали (.brow-details table.compact с парами label/значение: ISBN itemprop, год, издательство itemprop, серия, язык)',
+        risk='high',
+        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "a,class_=brow-book-name,href=re.compile('^/book/\\\\d+')"}, {"kind": "bs4", "methods": ["find"], "value": "a,class_=brow-book-author"}, {"kind": "bs4", "methods": ["find"], "value": "div,class_=brow-topno"}, {"kind": "bs4", "methods": ["find"], "value": "div,class_=brow-details"}, {"kind": "bs4", "methods": ["find_all"], "value": "tr"}, {"kind": "bs4", "methods": ["find_all"], "value": "td"}, {"kind": "bs4", "methods": ["find"], "value": "span"}]),
+    ),
+    'series_page.pagination_tilde': SelectorEntry(
+        key='series_page.pagination_tilde',
+        description='Серверная пагинация серии/листингов LiveLib: ссылки вида /<slug>/~N; параметр ?page=N не работает',
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "a,href=True"}]),
+    ),
+    'series_page.header_meta': SelectorEntry(
+        key='series_page.header_meta',
+        description='Шапка страницы серии: заявленное число книг из H1 и владелец серии из meta-тега («Серию добавил пользователь …»)',
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "h1"}, {"kind": "bs4", "methods": ["find_all"], "value": "meta"}]),
+    ),
 }
 
 

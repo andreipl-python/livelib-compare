@@ -279,3 +279,71 @@ def rename_viz(save_id, new_name):
 
     atomic_write_json(fpath, data, indent=1)
     return True
+
+
+# ── Индексы серий (эпик упорядочивания серий) ──
+
+def save_series_index(record):
+    """Сохраняет собранный индекс серии в SERIES_INDEX_DIR/<series_id>.json.
+
+    Один файл на серию: повторный сбор перезаписывает снимок — история
+    дельт строится поверх сохранённых снимков позже. Возвращает путь файла.
+    """
+    from config import SERIES_INDEX_DIR
+
+    series_id = str(record.get("series_id") or "").strip()
+    if not series_id.isdigit():
+        raise ValueError("series_id обязателен и должен быть числовым")
+    os.makedirs(SERIES_INDEX_DIR, exist_ok=True)
+    fpath = os.path.join(SERIES_INDEX_DIR, f"{series_id}.json")
+    payload = dict(record)
+    payload["schema_version"] = 1
+    from livelib_compare.infrastructure.json_store import atomic_write_json
+
+    atomic_write_json(fpath, payload, indent=1)
+    return fpath
+
+
+def load_series_index(series_id):
+    """Загружает сохранённый индекс серии или None, если его нет."""
+    from config import SERIES_INDEX_DIR
+
+    series_id = str(series_id or "").strip()
+    if not series_id.isdigit():
+        return None
+    fpath = os.path.join(SERIES_INDEX_DIR, f"{series_id}.json")
+    if not os.path.exists(fpath):
+        return None
+    try:
+        with open(fpath, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def list_series_indexes():
+    """Список сохранённых индексов серий: id, название, дата сбора, число карточек."""
+    from config import SERIES_INDEX_DIR
+
+    out = []
+    if not os.path.isdir(SERIES_INDEX_DIR):
+        return out
+    for fname in sorted(os.listdir(SERIES_INDEX_DIR), reverse=True):
+        if not fname.endswith(".json"):
+            continue
+        fpath = os.path.join(SERIES_INDEX_DIR, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        meta = data.get("series") or {}
+        out.append({
+            "series_id": data.get("series_id") or fname[:-5],
+            "title": meta.get("title", ""),
+            "owner": meta.get("owner", ""),
+            "collected_at": data.get("collected_at", ""),
+            "cards_count": len(data.get("cards") or []),
+            "declared_count": meta.get("declared_count"),
+        })
+    return out

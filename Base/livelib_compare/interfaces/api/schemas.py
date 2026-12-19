@@ -58,6 +58,11 @@ class ParseAuthorPayload:
 
 
 @dataclass
+class SeriesIndexPayload:
+    url: str
+
+
+@dataclass
 class NormalizeContentPayload:
     text: str
 
@@ -236,3 +241,16 @@ def parse_copy_content_payload(body):
                 f"Некорректный URL книги-{label}. Формат: https://www.livelib.ru/book/1234567890-название"
             )
     return CopyContentPayload(source_url=source_url, target_url=target_url)
+
+
+def parse_series_index_payload(body):
+    """Валидация URL издательской серии `/pubseries/<id>` для сбора индекса."""
+    url = (body.get("url", "") or "").strip()
+    url = strip_url_noise(url)
+    from livelib_compare.application.series_workflows import extract_series_id
+
+    if not url or not extract_series_id(url):
+        raise ValidationError(
+            "Некорректный URL серии. Формат: https://www.livelib.ru/pubseries/12345-..."
+        )
+    return SeriesIndexPayload(url=url)

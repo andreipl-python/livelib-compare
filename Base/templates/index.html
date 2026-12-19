@@ -129,6 +129,7 @@
                     <button class="mode-tab" data-action="switch-mode" data-arg="books">Книги</button>
                     <button class="mode-tab" data-action="switch-mode" data-arg="viz">Автор</button>
                     <button class="mode-tab" data-action="switch-mode" data-arg="content">Содержание</button>
+                    <button class="mode-tab" data-action="switch-mode" data-arg="series">Серии</button>
                 </div>
                 <button class="btn-saved-icon" id="btn-favs-icon" data-action="show-favs-screen" aria-label="Избранное" title="Избранное">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -171,6 +172,17 @@
                 <label class="viz-cb-label" style="margin:6px 0 2px"><input type="checkbox" id="viz-with-series" checked> Собирать серии (значительно дольше — открывается страница каждой книги)</label>
                 <div class="u-hint">Каталог всех книг автора с обложками, годами и издательствами.<br><b>/latest/</b> — все книги по дате (рекомендуется), <b>/top/</b> — только популярные</div>
                 <div class="history-section" id="history-viz"></div>
+            </div>
+
+            <!-- Mode 5: series index -->
+            <div id="mode-series" class="mode-panel">
+                <div class="input-group">
+                    <input type="text" id="series-url-input" placeholder="https://www.livelib.ru/pubseries/12345-..." value="">
+                    <button class="btn-icon" data-action="paste-into" data-target="series-url-input" aria-label="Вставить из буфера обмена" title="Вставить из буфера обмена" style="align-self:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></button>
+                    <button class="btn" id="btn-start-series" data-action="start-series-index">Собрать</button>
+                </div>
+                <div class="u-hint">Индекс издательской серии: все издания с номерами, ISBN, годами — и аудит самосогласованности (нумерация, счётчик, издательства)</div>
+                <div class="history-section" id="series-indexes-list"></div>
             </div>
 
             <!-- Mode 4: content filling -->
@@ -406,6 +418,30 @@
         </div>
     </div>
 
+    <!-- SERIES SCREEN -->
+    <div id="screen-series" class="screen">
+        <div class="viz-container">
+            <div class="screen-top">
+            <div class="viz-header">
+                <h2 id="series-title">Серия</h2>
+                <span id="series-owner-badge" class="viz-series-badge" style="display:none"></span>
+                <div class="viz-actions">
+                    <a id="series-open-link" href="#" style="background:transparent;border:1.5px solid var(--accent);color:var(--accent);min-width:auto;padding:6px 12px;border-radius:8px;font-size:12px;text-decoration:none">LiveLib ↗</a>
+                    <button class="btn-back" data-action="go-back">&#8592; Новый запрос</button>
+                </div>
+            </div>
+            <div id="series-audit-panel" style="margin-top:12px"></div>
+            <div class="viz-toolbar" style="margin-top:12px">
+                <div class="viz-toolbar-row">
+                    <input type="text" id="series-filter" placeholder="Поиск по названию, автору, ISBN, году..." data-action-input="apply-series-filter">
+                </div>
+            </div>
+            <div class="viz-stats" id="series-stats"></div>
+            </div>
+            <div id="series-body" style="padding:0 4px 30px"></div>
+        </div>
+    </div>
+
     <!-- FAVORITES SCREEN -->
     <div id="screen-favs" class="screen">
         <div class="viz-container">
@@ -505,6 +541,7 @@
 <script src="{{ url_for('static', filename='js/task-stream.js') }}"></script>
 <script src="{{ url_for('static', filename='js/compare.js') }}"></script>
 <script src="{{ url_for('static', filename='js/viz.js') }}"></script>
+<script src="{{ url_for('static', filename='js/series.js') }}"></script>
 <script src="{{ url_for('static', filename='js/content.js') }}"></script>
 <script src="{{ url_for('static', filename='js/polling.js') }}"></script>
 <script src="{{ url_for('static', filename='js/premod.js') }}"></script>

@@ -32,6 +32,12 @@ VIZ_DIR = os.path.join(
     "viz",
 )
 
+SERIES_INDEX_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+    "LiveLibCompare",
+    "series_index",
+)
+
 PW_PROFILE_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
     "LiveLibCompare",
@@ -52,6 +58,7 @@ def init_runtime_paths():
     """
     os.makedirs(SAVED_DIR, exist_ok=True)
     os.makedirs(VIZ_DIR, exist_ok=True)
+    os.makedirs(SERIES_INDEX_DIR, exist_ok=True)
     # Force Playwright to use system AppData, not _MEIPASS
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = BROWSERS_PATH
 

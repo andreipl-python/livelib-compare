@@ -94,6 +94,9 @@ R('paste-into',(e,el)=>{
     navigator.clipboard.readText().then(t=>{if(t){inp.value=t.trim();inp.focus();}}).catch(()=>{});
 });
 R('switch-mode',(e,el)=>switchMode(el.dataset.arg));
+R('start-series-index',()=>startSeriesIndex());
+R('open-series-index',(e,el)=>openSeriesIndex(el.dataset.arg));
+R('apply-series-filter',()=>applySeriesFilter());
 R('show-favs-screen',lazy(()=>showFavsScreen()));
 // input flows
 R('start-parsing',lazy(()=>startParsing()));

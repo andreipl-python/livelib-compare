@@ -21,6 +21,7 @@ API_PACKAGE_PATH = ROOT / "Base" / "livelib_compare" / "interfaces" / "api"
 INDEX_PATH = ROOT / "Base" / "templates" / "index.html"
 PARSERS_PATH = ROOT / "Base" / "parsers.py"
 CONTENT_EDITOR_PATH = ROOT / "Base" / "livelib_compare" / "application" / "content_workflows.py"  # LLC-058: workers перенесены
+SERIES_WORKFLOWS_PATH = ROOT / "Base" / "livelib_compare" / "application" / "series_workflows.py"
 
 
 def _contracts():
@@ -124,13 +125,13 @@ def _result_holder_writes_by_function(path):
     return writes
 
 
-def test_inventory_is_valid_and_covers_exactly_42_endpoint_method_pairs():
+def test_inventory_is_valid_and_covers_exactly_45_endpoint_method_pairs():
     contracts = _contracts()
     assert contracts["schema_version"] == 1
-    assert len(contracts["endpoints"]) == 42
-    assert len(_documented_routes(contracts)) == 42
+    assert len(contracts["endpoints"]) == 45
+    assert len(_documented_routes(contracts)) == 45
     path_counts = Counter(e["path"] for e in contracts["endpoints"])
-    assert len(path_counts) == 38
+    assert len(path_counts) == 41
     assert {path for path, count in path_counts.items() if count > 1} == {
         "/settings",
         "/saved/<save_id>",
@@ -173,6 +174,7 @@ def test_documented_task_result_keys_match_backend_result_writes():
     contracts = _contracts()
     parsers_writes = _result_holder_writes_by_function(PARSERS_PATH)
     content_writes = _result_holder_writes_by_function(CONTENT_EDITOR_PATH)
+    series_writes = _result_holder_writes_by_function(SERIES_WORKFLOWS_PATH)
 
     scopes = {
         "parse_edition": (parsers_writes, {"run_parser"}),
@@ -183,6 +185,7 @@ def test_documented_task_result_keys_match_backend_result_writes():
         "load_content": (content_writes, {"run_load_content"}),
         "update_content": (content_writes, {"run_update_content"}),
         "copy_content": (content_writes, {"run_copy_content", "run_content_filler"}),
+        "series_index": (series_writes, {"run_series_index"}),
     }
 
     for task_type, (writes, function_names) in scopes.items():

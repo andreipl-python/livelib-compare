@@ -61,6 +61,10 @@
   "book_page_classic_pubseries.html": {
    "type": "book_page_classic_pubseries",
    "description": "Classic server-rendered book page fragment: publisher series link (/pubseries/) in bc-edition block."
+  },
+  "series_page.html": {
+   "type": "series_page",
+   "description": "Страница издательской серии: H1 с заявленным числом книг, владелец в meta, три карточки brow (номер/без ISBN/без номера), пагинация /~N."
   }
  }
 }

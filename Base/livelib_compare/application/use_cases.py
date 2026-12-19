@@ -94,3 +94,16 @@ class LaunchContentTaskUseCase:
             self._workers.run_copy_content,
             (source_url, target_url),
         )
+
+
+class LaunchSeriesTaskUseCase:
+    """Запускает workflows эпика серий как фоновые задачи."""
+
+    def __init__(self, task_launcher, workers):
+        self._task_launcher = task_launcher
+        self._workers = workers
+
+    def launch_series_index(self, url):
+        return self._task_launcher.launch(
+            "series_index", self._workers.run_series_index, (url,)
+        )

@@ -49,7 +49,7 @@ function switchMode(mode){
     const savedBtn=document.getElementById('btn-saved-icon');
     if(savedBtn)savedBtn.classList.remove('active');
     const tabs=document.querySelectorAll('.mode-tab');
-    const modeMap={editions:0,books:1,viz:2,content:3};
+    const modeMap={editions:0,books:1,viz:2,content:3,series:4};
     if(mode in modeMap){
         tabs[modeMap[mode]].classList.add('active');
         document.getElementById('mode-'+mode).classList.add('active');
@@ -76,6 +76,7 @@ function disableInputs(v){
     document.getElementById('btn-start-viz').disabled=v;
     document.getElementById('btn-start-content').disabled=v;
     document.getElementById('btn-normalize-content').disabled=v;
+    const bs=document.getElementById('btn-start-series');if(bs)bs.disabled=v;
 }
 /* ===== FUN FACTS (from API with fallback) ===== */
 const fallbackFacts=[
@@ -231,6 +232,15 @@ function handleTaskDone(taskId,terminal){
             terminal.scrollTop=terminal.scrollHeight;
         }).catch(()=>{});
         disableInputs(false);
+        return;
+    }
+    if(currentMode==='series'){
+        document.getElementById('progress-text').textContent='Сбор завершён';
+        disableInputs(false);
+        refreshSeriesIndexesList();
+        const onTerm=document.getElementById('screen-terminal').classList.contains('active');
+        if(onTerm){setTimeout(()=>loadSeriesResults(taskId),500)}
+        else{showToast('Индекс серии собран','Посмотреть',()=>loadSeriesResults(taskId))}
         return;
     }
     const onTerminal=document.getElementById('screen-terminal').classList.contains('active');

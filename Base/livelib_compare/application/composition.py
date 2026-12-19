@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from .use_cases import (
     LaunchContentTaskUseCase,
     LaunchParserTaskUseCase,
+    LaunchSeriesTaskUseCase,
     NormalizeContentUseCase,
 )
 
@@ -69,6 +70,15 @@ class LegacyContentWorkers:
         self.run_update_preview = run_update_preview
 
 
+class LegacySeriesWorkers:
+    """SeriesWorkers поверх application series workflows."""
+
+    def __init__(self):
+        from livelib_compare.application.series_workflows import run_series_index
+
+        self.run_series_index = run_series_index
+
+
 @dataclass
 class Container:
     """Composition root: dependencies и use cases приложения."""
@@ -77,6 +87,7 @@ class Container:
     normalizer: object
     parse_workers: object
     content_workers: object
+    series_workers: object = None
     coordinator: object = None
 
     @property
@@ -90,6 +101,10 @@ class Container:
     @property
     def content_tasks(self):
         return LaunchContentTaskUseCase(self.task_launcher, self.content_workers)
+
+    @property
+    def series_tasks(self):
+        return LaunchSeriesTaskUseCase(self.task_launcher, self.series_workers)
 
 
 def create_default_container():
@@ -106,5 +121,6 @@ def create_default_container():
         normalizer=normalize_content_list,
         parse_workers=LegacyParseWorkers(),
         content_workers=LegacyContentWorkers(),
+        series_workers=LegacySeriesWorkers(),
         coordinator=coordinator,
     )

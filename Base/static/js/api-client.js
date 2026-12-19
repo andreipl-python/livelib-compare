@@ -132,6 +132,15 @@ window.LLC = window.LLC || {};
         parseAuthor(body) {
             return request('/parse_author', { method: 'POST', body: body });
         },
+        seriesIndex(body) {
+            return request('/series_index', { method: 'POST', body: body });
+        },
+        seriesIndexes() {
+            return request('/series_indexes');
+        },
+        seriesIndexLoad(seriesId) {
+            return request('/series_index/' + encodeURIComponent(seriesId));
+        },
         researchItems(body) {
             return request('/research_items', { method: 'POST', body: body });
         },
