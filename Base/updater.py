@@ -260,7 +260,9 @@ def launch_installer():
                 )
             )
         subprocess.Popen(
-            ["cmd", "/c", helper],
+            # кавычки обязательны: в temp-пути может быть пробел
+            # (имя пользователя Windows с пробелом)
+            ["cmd", "/c", f'"{helper}"'],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

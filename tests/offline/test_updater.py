@@ -126,7 +126,9 @@ def test_launch_installer_uses_delayed_batch(monkeypatch, tmp_path):
     assert popen_calls, "Popen не вызывался"
     args = popen_calls[0][0]
     assert args[0] == "cmd" and args[1] == "/c"
-    assert str(args[2]).endswith("llc_update_runner.bat")
+    # путь к batch в кавычках — temp-путь может содержать пробелы
+    assert str(args[2]).strip('"').endswith("llc_update_runner.bat")
+    assert args[2].startswith('"')
     # batch содержит задержку, путь к установщику и тихие флаги
     content = written.get("content", "")
     assert "timeout.exe" in content
