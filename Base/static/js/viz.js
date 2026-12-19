@@ -171,6 +171,7 @@ function renderVizCards(){
                 <div class="viz-card-title">${escHtml(stripAuthor(b.title))}</div>
                 ${vizAuthorsHtml(b.authors,vizAuthorName)}
                 <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
+                ${b.series?`<div class="viz-card-series" title="${escHtml(b.series)}">Серия: ${escHtml(b.series)}</div>`:''}
                 ${badges}
                 <div class="viz-card-links"><a class="viz-card-link" href="${escHtml(b.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a><a class="viz-card-link" href="#" data-action="goto-content-url" data-arg="${escHtml(b.url)}" style="color:#e67e22" title="Заполнить содержание этой книги">Содержание &#9998;</a></div>
             </div>

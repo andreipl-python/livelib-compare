@@ -44,6 +44,7 @@ from livelib_compare.infrastructure.parsing_extraction import (
     _parse_edition_html,
     _query_payload,
     classify_editions,
+    extract_series_from_book_html,
     get_author_page_count,
     merge_parsed_books,
     parse_author_page_books,
@@ -881,6 +882,79 @@ def run_books_parser(urls, log_queue, result_holder, cancel_event):
         sess.close()
 
 
+def enrich_author_books_series(sess, all_books, log_queue, cancel_event):
+    """Догружает серии книг со страниц самих книг параллельными вкладками.
+
+    В списке автора LiveLib серию больше не отдаёт ни в одном из видов —
+    она вшита только в initial HTML страницы книги (dehydrated detailed).
+    Ошибки отдельных книг не прерывают процесс: серия просто остаётся пустой.
+    """
+    missing = [b for b in all_books if not b.get("series") and b.get("url")]
+    if not missing:
+        return
+    log_queue.put(f"[*] Догружаю серии для {len(missing)} книг...")
+    n_tabs = min(len(missing), MAX_PARALLEL_TABS)
+    tabs = []
+    for _ in range(n_tabs):
+        try:
+            tabs.append(sess.create_tab())
+        except Exception as e:
+            log_queue.put(f"[!] Не удалось создать вкладку: {e}")
+            break
+    if not tabs:
+        log_queue.put("[!] Серии не догружены: нет рабочих вкладок")
+        return
+
+    processed = 0
+    found = 0
+    try:
+        for batch_start in range(0, len(missing), len(tabs)):
+            if cancel_event.is_set():
+                break
+            batch = missing[batch_start : batch_start + len(tabs)]
+            batch_tabs = tabs[: len(batch)]
+
+            # Phase 1: fire navigations
+            nav_ok = []
+            for ti, (tab, book) in enumerate(zip(batch_tabs, batch)):
+                if cancel_event.is_set():
+                    break
+                if ti > 0:
+                    tab.wait_for_timeout(300)
+                try:
+                    tab.goto(book["url"], timeout=60000, wait_until="commit")
+                    nav_ok.append((tab, book, True))
+                except Exception:
+                    nav_ok.append((tab, book, False))
+
+            # Phase 2: collect results — dehydrated state вшит в initial HTML,
+            # поэтому достаточно domcontentloaded, исполнения JS не требуется
+            for tab, book, ok in nav_ok:
+                if cancel_event.is_set():
+                    break
+                if ok:
+                    try:
+                        tab.wait_for_load_state("domcontentloaded", timeout=20000)
+                        series = extract_series_from_book_html(tab.content())
+                        if series:
+                            book["series"] = series
+                            found += 1
+                    except Exception:
+                        pass
+                processed += 1
+            log_queue.put(
+                f"    Серии: {processed}/{len(missing)} книг, найдено серий: {found}"
+            )
+    finally:
+        for tab in tabs:
+            sess.close_tab(tab)
+
+    if cancel_event.is_set():
+        log_queue.put("[!] Догрузка серий прервана — часть серий может отсутствовать")
+    else:
+        log_queue.put(f"[+] Серии догружены: найдено у {found} книг")
+
+
 def run_author_parser(url, log_queue, result_holder, cancel_event):
     """Parse all books from an author listing page (with pagination)."""
     sess = ManagedBrowserSession(log_queue)
@@ -1020,6 +1094,9 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
                     )
 
         log_queue.put(f"\n[+] Всего найдено: {len(all_books)} книг")
+
+        if not cancel_event.is_set():
+            enrich_author_books_series(sess, all_books, log_queue, cancel_event)
 
         result_holder["books"] = all_books
         result_holder["author_name"] = author_name

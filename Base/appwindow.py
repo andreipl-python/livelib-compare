@@ -136,10 +136,27 @@ def activate_existing_window(title=WINDOW_TITLE):
     return True
 
 
+def _appwindow_profile_dir():
+    """Отдельный Chrome-профиль app-окна в данных приложения."""
+    return os.path.join(
+        os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+        "LiveLibCompare",
+        "appwindow_profile",
+    )
+
+
 def open_app_window(url):
     """Открывает url в app-окне Chrome/Edge либо в браузере по умолчанию.
 
     Если окно приложения уже открыто — активирует его, новую копию не создаёт.
+
+    Окно запускается с отдельным user-data-dir: только так гарантированно
+    работает --force-dark-mode (флаги игнорируются, когда окно открывается
+    в уже запущенном экземпляре браузера пользователя), а он даёт тёмную
+    строку заголовка независимо от темы Windows — проверено экспериментом
+    на светлой теме. Плата: окно не разделяет сессии основного браузера,
+    что для локального интерфейса несущественно; при входе на LiveLib
+    из такого окна сессия сохраняется в этом профиле постоянно.
     """
     if activate_existing_window():
         return True
@@ -150,6 +167,10 @@ def open_app_window(url):
                 [
                     browser_exe,
                     f"--app={url}",
+                    "--force-dark-mode",
+                    f"--user-data-dir={_appwindow_profile_dir()}",
+                    "--no-first-run",
+                    "--no-default-browser-check",
                     "--disable-session-crashed-bubble",
                     "--hide-crash-restore-bubble",
                 ],

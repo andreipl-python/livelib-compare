@@ -129,8 +129,8 @@ def _query_payload(query):
     return payload if isinstance(payload, dict) else None
 
 def _extract_modern_art_edition_state(html):
-    """Извлекает detail/contents/sections state современной публичной страницы издания."""
-    result = {"detail": None, "contents": None, "sections": None}
+    """Извлекает detail/detailed/contents/sections state современной публичной страницы издания."""
+    result = {"detail": None, "detailed": None, "contents": None, "sections": None}
     for query in _extract_dehydrated_queries(html):
         key = query.get("queryKey")
         if not isinstance(key, list) or len(key) < 2 or key[0] != "artEditions":
@@ -138,6 +138,11 @@ def _extract_modern_art_edition_state(html):
         kind = key[1]
         if kind not in result or result[kind] is not None:
             continue
+        if kind == "detailed":
+            # подзапросы вида ["artEditions","detailed",id,"similars",...]
+            # содержат другие данные — серия живёт только в корневом detailed
+            if len(key) != 3:
+                continue
         payload = _query_payload(query)
         if payload is not None and "data" in payload:
             result[kind] = payload["data"]
@@ -425,6 +430,32 @@ def get_author_page_count(soup):
             nums.append(int(m.group(1)))
     return max(nums) if nums else 1
 
+def extract_series_from_book_html(html):
+    """Лёгкое извлечение названий серий со страницы книги.
+
+    Серия живёт только в detailed-запросе dehydrated state современной
+    страницы (в списке автора LiveLib её больше не отдаёт). BeautifulSoup
+    здесь не нужен — данные серверно вшиты в initial HTML.
+    """
+    if not html:
+        return ""
+    detailed = (_extract_modern_art_edition_state(html).get("detailed") or {})
+    raw = detailed.get("series") or detailed.get("pubseries") or []
+    if isinstance(raw, dict):
+        raw = [raw]
+    names = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict):
+                name = (item.get("title") or item.get("name") or "").strip()
+            else:
+                name = str(item).strip()
+            if name:
+                names.append(name)
+    elif isinstance(raw, str) and raw.strip():
+        names.append(raw.strip())
+    return ", ".join(dict.fromkeys(names))
+
 def _parse_edition_html(html, edition_url):
     """Parse edition metadata + contents from raw HTML (no browser needed)."""
     soup = BeautifulSoup(html, "html.parser")
@@ -479,7 +510,18 @@ def _parse_edition_html(html, edition_url):
             publisher = pub_match.get_text(strip=True)
 
     series = ""
-    detail_series = detail.get("series") or detail.get("pubseries") or []
+    # серия издания живёт в корневом detailed-запросе как объект
+    # {"title": ..., "url": /pubseries/...}; ключ detail.series не заполнен
+    detailed = modern_state.get("detailed") or {}
+    detail_series = (
+        detailed.get("series")
+        or detailed.get("pubseries")
+        or detail.get("series")
+        or detail.get("pubseries")
+        or []
+    )
+    if isinstance(detail_series, dict):
+        detail_series = [detail_series]
     series_names = []
     if isinstance(detail_series, list):
         for s_item in detail_series:
