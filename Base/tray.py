@@ -65,16 +65,71 @@ def run_with_tray(app, port):
         icon.stop()
         shutdown_app()
 
+    def notify(icon, message, title="LiveLib Compare"):
+        """Toast/balloon уведомление Windows; ошибки не влияют на работу."""
+        try:
+            icon.notify(message, title)
+        except Exception:
+            pass
+
+    def watch_check_result(icon):
+        """Следит за ручной проверкой и сообщает результат уведомлением."""
+        import time as _time
+
+        for _ in range(30):
+            _time.sleep(1)
+            state = updater.get_state()
+            st = state["state"]
+            if st == "none":
+                notify(icon, "У вас последняя версия " + (state["current"] or ""))
+                return
+            if st == "available":
+                notify(
+                    icon,
+                    "Доступна версия %s — выберите «Скачать обновление» в этом меню"
+                    % state["latest"],
+                )
+                return
+            if st == "error":
+                notify(icon, "Не удалось проверить обновления: нет связи")
+                return
+        # проверка не завершилась за 30 секунд — молча прекращаем слежение
+
+    def watch_download(icon):
+        """Уведомляет о готовности скачанного обновления."""
+        import time as _time
+
+        for _ in range(600):
+            _time.sleep(2)
+            state = updater.get_state()
+            if state["state"] == "ready":
+                notify(
+                    icon,
+                    "Обновление %s скачано — выберите «Установить обновление» в этом меню"
+                    % state["latest"],
+                )
+                return
+            if state["state"] == "error":
+                notify(icon, "Не удалось скачать обновление")
+                return
+
     def check_updates_clicked(icon, item):
         state = updater.get_state()
         if state["state"] == "ready":
+            notify(icon, "Устанавливаю обновление, приложение перезапустится…")
             apply_update()
         elif state["state"] == "available":
             updater.start_download()
+            notify(icon, "Скачиваю обновление %s…" % state["latest"])
+            threading.Thread(target=watch_download, args=(icon,), daemon=True).start()
+        elif state["state"] == "downloading":
+            notify(icon, "Обновление уже скачивается: %d%%" % state["progress"])
+        elif state["state"] == "checking":
+            notify(icon, "Проверка уже идёт…")
         else:
+            notify(icon, "Проверяю обновления…")
             updater.check_async()
-        # Интерфейс показывает прогресс и кнопку обновления — открываем его
-        open_interface(port)
+            threading.Thread(target=watch_check_result, args=(icon,), daemon=True).start()
 
     def update_menu_text(item):
         state = updater.get_state()

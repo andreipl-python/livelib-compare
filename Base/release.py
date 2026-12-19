@@ -94,9 +94,26 @@ def git_tag(version):
     return tag
 
 
+def find_gh():
+    """gh CLI из PATH или пользовательского каталога установки."""
+    import shutil
+
+    if shutil.which("gh"):
+        return "gh"
+    local = os.path.join(
+        os.environ.get("LOCALAPPDATA", ""), "Programs", "ghcli", "bin", "gh.exe"
+    )
+    if os.path.exists(local):
+        return local
+    return None
+
+
 def gh_cli_available():
+    gh = find_gh()
+    if not gh:
+        return False
     try:
-        subprocess.run(["gh", "--version"], capture_output=True, check=True)
+        subprocess.run([gh, "--version"], capture_output=True, check=True)
         return True
     except (OSError, subprocess.CalledProcessError):
         return False
@@ -106,7 +123,7 @@ def publish_with_gh(tag, installer):
     notes = f"LiveLib Compare {tag.lstrip('v')} — установщик Windows."
     run(
         [
-            "gh", "release", "create", tag, installer,
+            find_gh() or "gh", "release", "create", tag, installer,
             "--repo", GITHUB_REPO,
             "--title", f"LiveLib Compare {tag.lstrip('v')}",
             "--notes", notes,

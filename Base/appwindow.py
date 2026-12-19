@@ -7,6 +7,7 @@ App-режим Chrome/Edge (`--app=url`) даёт окно без вкладок
 """
 
 import os
+import sys
 import subprocess
 import webbrowser
 
@@ -57,8 +58,63 @@ def find_app_browser():
     return None
 
 
+# Заголовок окна приложения — точно совпадает с <title> страницы;
+# у обычной вкладки браузера к нему добавляется суффикс " - Google Chrome"/
+# " - Microsoft Edge", поэтому точное совпадение находит только app-окно
+WINDOW_TITLE = "LiveLib — Сравнение изданий"
+
+
+def activate_existing_window(title=WINDOW_TITLE):
+    """Выводит на передний план уже открытое app-окно. True, если найдено.
+
+    Защита от бесконечного размножения окон: повторное открытие из трея
+    активирует существующее окно вместо запуска нового.
+    """
+    if not sys.platform == "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    u32 = ctypes.windll.user32
+    found = []
+
+    enum_proc = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
+    )
+
+    def callback(hwnd, lparam):
+        if not u32.IsWindowVisible(hwnd):
+            return True
+        length = u32.GetWindowTextLengthW(hwnd)
+        if length:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            u32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value == title:
+                found.append(hwnd)
+                return False
+        return True
+
+    u32.EnumWindows(enum_proc(callback), 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    SW_RESTORE = 9
+    u32.ShowWindow(hwnd, SW_RESTORE)
+    # SetForegroundWindow часто блокируется для фоновых процессов —
+    # стандартный обход: эмуляция ввода через AttachThreadInput не нужна,
+    # если использовать BringWindowToTop + SetForegroundWindow вместе
+    u32.BringWindowToTop(hwnd)
+    u32.SetForegroundWindow(hwnd)
+    return True
+
+
 def open_app_window(url):
-    """Открывает url в app-окне Chrome/Edge либо в браузере по умолчанию."""
+    """Открывает url в app-окне Chrome/Edge либо в браузере по умолчанию.
+
+    Если окно приложения уже открыто — активирует его, новую копию не создаёт.
+    """
+    if activate_existing_window():
+        return True
     browser_exe = find_app_browser()
     if browser_exe:
         try:
