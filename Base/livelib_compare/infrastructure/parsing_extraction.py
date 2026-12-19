@@ -439,7 +439,9 @@ def extract_series_from_book_html(html):
     """
     if not html:
         return ""
-    detailed = (_extract_modern_art_edition_state(html).get("detailed") or {})
+    detailed = _extract_modern_art_edition_state(html).get("detailed")
+    if not isinstance(detailed, dict):
+        return ""
     raw = detailed.get("series") or detailed.get("pubseries") or []
     if isinstance(raw, dict):
         raw = [raw]
@@ -512,7 +514,9 @@ def _parse_edition_html(html, edition_url):
     series = ""
     # серия издания живёт в корневом detailed-запросе как объект
     # {"title": ..., "url": /pubseries/...}; ключ detail.series не заполнен
-    detailed = modern_state.get("detailed") or {}
+    detailed = modern_state.get("detailed")
+    if not isinstance(detailed, dict):
+        detailed = {}
     detail_series = (
         detailed.get("series")
         or detailed.get("pubseries")
