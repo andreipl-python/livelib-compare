@@ -52,6 +52,12 @@ function applyVizSeriesVisibility(){
         badge.textContent=vizWithSeries?'с сериями':'без серий';
         badge.classList.toggle('viz-badge-off',!vizWithSeries);
     }
+    const search=document.getElementById('viz-filter-title');
+    if(search){
+        search.placeholder=vizWithSeries
+            ?'Поиск по названию, году, автору или серии...'
+            :'Поиск по названию, году или автору...';
+    }
 }
 
 function startAuthorParsing(){
@@ -158,7 +164,8 @@ function applyVizFilters(){
     // серия книги — список через запятую: точное совпадение одного из значений
     if(ser)eds=eds.filter(b=>(b.series||'').split(',').map(s=>s.trim()).includes(ser));
     if(q)eds=eds.filter(b=>(b.title||'').toLowerCase().includes(q)||(b.year&&String(b.year).includes(q))
-        ||(b.authors||[]).some(a=>a.toLowerCase().includes(q)));
+        ||(b.authors||[]).some(a=>a.toLowerCase().includes(q))
+        ||(b.series||'').toLowerCase().includes(q));
     if(favOnly)eds=eds.filter(b=>isFavorite(b.url));
     const sortFn=sort==='year-asc'?(a,b)=>(+(a.year)||9999)-(+(b.year)||9999)
         :sort==='year-desc'?(a,b)=>(+(b.year)||0)-(+(a.year)||0)
