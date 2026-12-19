@@ -50,6 +50,50 @@ def validate_version(version):
     return version
 
 
+def compute_version_bump(current, part):
+    """Чистая логика инкремента semver — вынесена для offline-тестов."""
+    major, minor, patch = (int(x) for x in current.split("."))
+    if part == "minor":
+        minor, patch = minor + 1, 0
+    elif part == "major":
+        major, minor, patch = major + 1, 0, 0
+    else:
+        patch += 1
+    return f"{major}.{minor}.{patch}"
+
+
+def bump_version(part="patch", config_path=None, iss_path=None):
+    """Инкремент версии при сборке: каждая сборка получает новый номер.
+
+    Обновляет оба носителя версии атомарно по смыслу контракта
+    test_distribution: config.APP_VERSION (единственный источник) и
+    installer.iss #define AppVersion. LF endings сохраняются.
+    """
+    config_path = config_path or BASE_DIR / "config.py"
+    iss_path = iss_path or BASE_DIR / "installer.iss"
+    src = config_path.read_text(encoding="utf-8")
+    match = re.search(r'^(APP_VERSION\s*=\s*")(\d+\.\d+\.\d+)(")', src, re.M)
+    if not match:
+        raise RuntimeError("APP_VERSION не найден в config.py для bump")
+    old_version = match.group(2)
+    new_version = compute_version_bump(old_version, part)
+
+    new_src = src[:match.start()] + match.group(1) + new_version + match.group(3) + src[match.end():]
+    config_path.write_text(new_src, encoding="utf-8", newline="\n")
+
+    iss = iss_path.read_text(encoding="utf-8")
+    new_iss, count = re.subn(
+        r'(#define AppVersion ")\d+\.\d+\.\d+(")',
+        r"\g<1>" + new_version + r"\g<2>",
+        iss,
+    )
+    if count:
+        iss_path.write_text(new_iss, encoding="utf-8", newline="\n")
+
+    print(f"[build] версия увеличена: {old_version} -> {new_version}")
+    return new_version
+
+
 def python_executable():
     """Интерпретатор сборки: venv312 если есть, иначе текущий."""
     return str(VENV_PYTHON) if VENV_PYTHON.exists() else sys.executable
@@ -175,7 +219,16 @@ def main(argv=None):
                         help="только упаковать существующий dist в ZIP без пересборки")
     parser.add_argument("--skip-smoke", action="store_true",
                         help="пропустить post-build smoke tests (LLC-080)")
+    parser.add_argument("--bump", choices=["patch", "minor", "major", "none"],
+                        default="patch",
+                        help="инкремент версии перед сборкой (по умолчанию patch; "
+                             "none — оставить текущую)")
     args = parser.parse_args(argv)
+
+    # версия увеличивается только при реальной сборке — check-only и zip-only
+    # не должны менять исходники
+    if args.bump != "none" and not args.check_only and not args.zip_only:
+        bump_version(args.bump)
 
     version = pre_build_checks(skip_tests=args.skip_tests)
     if args.check_only:

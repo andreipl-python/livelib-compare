@@ -68,3 +68,41 @@ def test_build_script_exists_and_has_stages():
     assert "build_info.json" in src
     # явный запрет destructive cleanup — build script не удаляет dist целиком
     assert "rmtree" not in src
+
+
+def test_compute_version_bump_semver_parts():
+    """patch/minor/major инкремент по semver."""
+    sys.path.insert(0, str(ROOT / "Base"))
+    try:
+        from build import compute_version_bump
+    finally:
+        sys.path.pop(0)
+
+    assert compute_version_bump("3.2.5", "patch") == "3.2.6"
+    assert compute_version_bump("3.2.5", "minor") == "3.3.0"
+    assert compute_version_bump("3.2.5", "major") == "4.0.0"
+    assert compute_version_bump("3.2.9", "patch") == "3.2.10"
+
+
+def test_bump_version_updates_config_and_installer(tmp_path):
+    """bump_version синхронно обновляет config.py и installer.iss (контракт
+    test_distribution: версии обязаны совпадать)."""
+    sys.path.insert(0, str(ROOT / "Base"))
+    try:
+        from build import bump_version
+    finally:
+        sys.path.pop(0)
+
+    config = tmp_path / "config.py"
+    config.write_text('APP_VERSION = "3.2.5"\n', encoding="utf-8")
+    iss = tmp_path / "installer.iss"
+    iss.write_text('#define AppVersion "3.2.5"\n', encoding="utf-8")
+
+    new_version = bump_version("patch", config_path=config, iss_path=iss)
+
+    assert new_version == "3.2.6"
+    assert 'APP_VERSION = "3.2.6"' in config.read_text(encoding="utf-8")
+    assert '#define AppVersion "3.2.6"' in iss.read_text(encoding="utf-8")
+    # LF endings сохранены
+    assert b"\r\n" not in config.read_bytes()
+

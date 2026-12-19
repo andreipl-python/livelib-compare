@@ -58,8 +58,13 @@ def test_index_renders_template_with_version_and_no_cache_headers(client):
     assert "text/html" in response.content_type
     html = response.get_data(as_text=True)
     assert "<html" in html.lower()
-    # версия прокинута в template rendering
-    assert "3.2.5" in html
+    # версия прокинута в template rendering — читается динамически из единственного
+    # источника (config.APP_VERSION): build auto-bump меняет номер каждую сборку
+    import re as _re
+    from pathlib import Path as _P
+    cfg = (_P(__file__).resolve().parents[2] / "Base" / "config.py").read_text(encoding="utf-8")
+    version = _re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', cfg, _re.M).group(1)
+    assert version in html
     # app-level no-cache contract
     assert response.headers["Cache-Control"] == "no-cache, no-store, must-revalidate"
     assert response.headers["Pragma"] == "no-cache"

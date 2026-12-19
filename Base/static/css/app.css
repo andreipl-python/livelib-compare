@@ -469,7 +469,7 @@
         .u-divider{border-top:1px solid var(--border);margin:16px 0;padding-top:14px}
         .u-dim-mb8{font-size:11px;color:var(--text-dim);margin-bottom:8px;text-align:left}
         .u-hidden{display:none}
-        .u-overlay-fixed{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;backdrop-filter:blur(4px)}
+        .u-overlay-fixed{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;backdrop-filter:blur(4px)}
         .u-btn-amber{padding:6px 14px;background:#f59e0b;color:#fff;font-size:12px;margin-left:auto}
         .u-btn-accent{padding:8px 16px;background:var(--accent);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600}
         .u-btn-outline-md{padding:8px 16px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:12px}

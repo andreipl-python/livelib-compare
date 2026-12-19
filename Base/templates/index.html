@@ -30,7 +30,7 @@
     </div>
 
     <!-- SETTINGS MODAL -->
-    <div id="settings-overlay" class="u-overlay-fixed" data-action="close-settings">
+    <div id="settings-overlay" class="u-overlay-fixed" style="display:none" data-action="close-settings">
         <div class="u-modal-panel-sm" data-action="noop">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
                 <h3 class="u-h2-lg">Настройки</h3>
@@ -149,7 +149,7 @@
                         </div>
                     </div>
                     <!-- Expanded widget forms -->
-                    <div class="cw-form u-hidden" id="cw-form-autofill">
+                    <div class="cw-form" id="cw-form-autofill" style="display:none">
                         <div class="input-group">
                             <input type="text" id="content-url-input" placeholder="https://www.livelib.ru/book/1234567890-название" value="">
                         </div>
@@ -158,7 +158,7 @@
                         <div style="margin-top:4px;font-size:10px;color:var(--text-dim);text-align:left">Формат: «Автор. Название (жанр)» — жанр и пояснения удаляются автоматически</div>
                         <button class="btn u-w100-mt10" id="btn-normalize-content" data-action="normalize-content">Подготовить список</button>
                     </div>
-                    <div class="cw-form u-hidden" id="cw-form-edit">
+                    <div class="cw-form" id="cw-form-edit" style="display:none">
                         <div class="u-dim-mb8">Загрузить активное содержание книги, отредактировать типы и порядок, обновить на сайте</div>
                         <div class="input-group u-mb6">
                             <input type="text" id="edit-content-url" placeholder="https://www.livelib.ru/book/..." class="u-fs12">
@@ -166,7 +166,7 @@
                         <button class="btn u-w100-btn" id="btn-load-content" data-action="load-active-content">Загрузить содержание</button>
                         <button class="btn u-btn-surface" data-action="show-snapshot-restore" style="margin-top:6px;padding:8px 0">Восстановить из snapshot</button>
                     </div>
-                    <div class="cw-form u-hidden" id="cw-form-copy">
+                    <div class="cw-form" id="cw-form-copy" style="display:none">
                         <div class="u-dim-mb8">Скопировать активное содержание из одной книги в другую (с сохранением страниц)</div>
                         <div class="input-group u-mb6">
                             <input type="text" id="copy-source-url" placeholder="Источник: https://www.livelib.ru/book/..." class="u-fs12">
@@ -177,7 +177,7 @@
                         <button class="btn u-w100-btn" data-action="start-copy-content">Копировать содержание</button>
                     </div>
                 </div>
-                <div id="snapshot-restore-overlay" class="u-overlay-fixed" data-action="close-snapshot-restore">
+                <div id="snapshot-restore-overlay" class="u-overlay-fixed" style="display:none" data-action="close-snapshot-restore">
                     <div class="u-modal-panel" data-action="noop">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
                             <h3 class="u-h2">Восстановление из snapshot</h3>
@@ -188,7 +188,7 @@
                     </div>
                 </div>
                 <!-- Step 2: Preview -->
-                <div id="content-step-preview" class="u-hidden">
+                <div id="content-step-preview" style="display:none">
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
                         <button class="btn u-btn-sm" data-action="content-back-to-input">← Назад</button>
                         <span class="u-title">Предпросмотр (<span id="content-preview-count">0</span> пунктов)</span>
@@ -202,21 +202,21 @@
                     </div>
                 </div>
                 <!-- Step 3: Pre-moderation -->
-                <div id="content-step-premod" class="u-hidden">
+                <div id="content-step-premod" style="display:none">
                     <div class="u-row-wrap">
                         <button class="btn u-btn-sm" data-action="premod-back-to-preview">&larr; Назад</button>
                         <span class="u-title">Результаты поиска (<span id="premod-count">0</span> пунктов)</span>
-                        <button class="btn u-btn-amber u-hidden" id="premod-batch-btn" data-action="premod-research-changed">Перепоиск изменённых</button>
+                        <button class="btn u-btn-amber" style="display:none" id="premod-batch-btn" data-action="premod-research-changed">Перепоиск изменённых</button>
                     </div>
                     <div id="premod-table" class="u-scroll-panel"></div>
                     <button class="btn u-w100-mt10" data-action="confirm-premod-fill">Подтвердить и заполнить</button>
                 </div>
                 <!-- Step 4: Edit existing content -->
-                <div id="content-step-edit" class="u-hidden">
+                <div id="content-step-edit" style="display:none">
                     <div class="u-row-wrap">
                         <button class="btn u-btn-sm" data-action="edit-content-back">&larr; Назад</button>
                         <span class="u-title">Редактирование содержания (<span id="edit-content-count">0</span> пунктов)</span>
-                        <button class="btn u-btn-amber u-hidden" id="edit-batch-btn" data-action="edit-research-changed">Перепоиск изменённых</button>
+                        <button class="btn u-btn-amber" style="display:none" id="edit-batch-btn" data-action="edit-research-changed">Перепоиск изменённых</button>
                     </div>
                     <div id="edit-content-table" class="u-scroll-panel"></div>
                     <div style="display:flex;gap:8px;margin-top:8px">
@@ -254,7 +254,7 @@
             </div>
             <div class="terminal" id="terminal"></div>
             <div class="terminal-footer">
-                <div class="fun-fact u-hidden" id="fun-fact">
+                <div class="fun-fact" id="fun-fact" style="display:none">
                     <span class="fun-fact-icon"></span>
                     <span class="fun-fact-text"></span>
                 </div>
