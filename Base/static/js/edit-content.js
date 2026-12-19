@@ -80,7 +80,7 @@ function renderEditContent(){
         +(hasAnyFullText?'<th style="width:30%;'+thBase+'">С сайта</th>':'')
         +'<th style="'+thBase+'">Поиск</th>'
         +(hasAnyTranslator?'<th style="width:14%;'+thBase+'">Переводчик</th>':'')
-        +'<th style="width:100px;'+thBase+'">Тип</th>'
+        +'<th style="width:130px;'+thBase+'">Тип</th>'
         +(hasAnySearched?'<th style="width:22%;'+thBase+'">Результат поиска</th>':'')
         +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
         +'</tr></thead><tbody>';

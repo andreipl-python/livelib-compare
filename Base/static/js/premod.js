@@ -61,6 +61,24 @@ function loadSearchResults(taskId){
 }
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
+    // сводка: пользователь должен видеть состояние всего списка без прокрутки
+    const sumBox=document.getElementById('premod-summary');
+    if(sumBox){
+        let nFound=0,nWeak=0,nNone=0,nSep=0,nTxt=0;
+        premodSearchResults.forEach(r=>{
+            if(r.is_separator){nSep++;return}
+            if(r.is_text){nTxt++;return}
+            if(!r.best_match){nNone++;return}
+            if(r.best_match.score>=400)nFound++;else nWeak++;
+        });
+        const chip=(color,count,label)=>count?`<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:8px;font-size:11px;font-weight:600;background:${color.bg};color:${color.fg};border:1px solid ${color.bd}">${count} ${label}</span>`:'';
+        sumBox.innerHTML='<div style="display:flex;gap:6px;flex-wrap:wrap">'
+            +chip({bg:'rgba(34,197,94,.12)',fg:'#22c55e',bd:'rgba(34,197,94,.35)'},nFound,'найдено')
+            +chip({bg:'rgba(251,191,36,.12)',fg:'#fbbf24',bd:'rgba(251,191,36,.35)'},nWeak,'сомнительно')
+            +chip({bg:'rgba(239,68,68,.12)',fg:'#ef4444',bd:'rgba(239,68,68,.35)'},nNone,'не найдено')
+            +chip({bg:'rgba(100,100,100,.12)',fg:'var(--text-dim)',bd:'var(--border)'},nSep+nTxt,'служебных')
+            +'</div>';
+    }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
     if(batchBtn){
@@ -76,7 +94,7 @@ function renderPremodResults(){
         +'<th style="width:14%;'+thBase+'">Поиск</th>'
         +'<th style="width:80px;'+thBase+'">Переводчик</th>'
         +'<th style="'+thBase+'">Результат</th>'
-        +'<th style="width:100px;'+thBase+'">Тип</th>'
+        +'<th style="width:130px;'+thBase+'">Тип</th>'
         +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
         +'</tr></thead><tbody>';
     premodSearchResults.forEach((r,i)=>{
@@ -116,17 +134,23 @@ function renderPremodResults(){
         }
         const best=r.best_match;
         const hasMatch=!!best;
-        const statusIcon=hasMatch?'<span style="color:#22c55e;font-weight:700">✓</span>':'<span style="color:var(--red);font-weight:700">✗</span>';
+        const statusIcon=hasMatch?'':'<span style="color:var(--red);font-weight:700">✗</span> ';
         let resultHtml='';
         if(hasMatch&&r.options&&r.options.length>0){
+            // бейдж уверенности вместо сырых чисел скоринга: высокая/средняя/низкая,
+            // детальный разбор — во всплывающей подсказке бейджа
+            const sc=best.score||0;
+            const conf=sc>=1000?{label:'Высокая',fg:'#22c55e',bg:'rgba(34,197,94,.12)',bd:'rgba(34,197,94,.35)'}
+                :sc>=400?{label:'Средняя',fg:'#fbbf24',bg:'rgba(251,191,36,.12)',bd:'rgba(251,191,36,.35)'}
+                :{label:'Низкая',fg:'#ef4444',bg:'rgba(239,68,68,.12)',bd:'rgba(239,68,68,.35)'};
+            const bdText=premodFmtBreakdown(best);
             resultHtml+=`<select id="premod-sel-${i}" onchange="premodChangeOption(${i},this.value)" style="font-size:11px;width:100%;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px">`;
             r.options.forEach((o,oi)=>{
                 const sel=best&&o.value===best.value?'selected':'';
-                resultHtml+=`<option value="${oi}" ${sel}>${escHtml(o.text.substring(0,120))} (${o.score})</option>`;
+                resultHtml+=`<option value="${oi}" ${sel}>${escHtml(o.text.substring(0,120))}</option>`;
             });
             resultHtml+='</select>';
-            const bdText=premodFmtBreakdown(best);
-            if(bdText)resultHtml+=`<div id="premod-bd-${i}" style="font-size:9px;color:var(--text-dim);margin-top:2px;line-height:1.3" title="Составляющие скоринга">${bdText}</div>`;
+            resultHtml+=`<div id="premod-bd-${i}" style="margin-top:3px"><span style="display:inline-block;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:600;background:${conf.bg};color:${conf.fg};border:1px solid ${conf.bd}" title="Уверенность совпадения. Score ${sc}${bdText?': '+bdText:''}">${conf.label}</span></div>`;
         }else if(isChanged||(!r.options||!r.options.length)&&!r.search_title){
             resultHtml='<span class="u-dim-11">Нужен перепоиск</span>';
         }else{
@@ -402,8 +426,15 @@ function premodBackToPreview(){
 function confirmPremodFill(){
     const err=document.getElementById('error-msg');err.textContent='';
     if(!premodSearchResults.length){err.textContent='Нет результатов';return}
+    const unmatched=premodSearchResults.filter(r=>!r.is_separator&&!r.is_text&&!r.best_match).length;
     const realChanged=Array.from(premodChangedRows).filter(i=>!premodSearchResults[i]?.is_separator);
-    if(realChanged.length>0 && !confirm(`Есть ${realChanged.length} изменённых строк без перепоиска. Продолжить?`))return;
+    let text=`Заполнить содержание книги на сайте?\n\nПунктов: ${premodSearchResults.length}`;
+    if(unmatched)text+=`, без совпадения: ${unmatched} (будут как текст)`;
+    if(realChanged.length)text+=`\nВнимание: ${realChanged.length} изменённых строк без перепоиска.`;
+    llcConfirm(text,'Заполнить',()=>doPremodFill());
+}
+function doPremodFill(){
+    const err=document.getElementById('error-msg');
     currentMode='content';
     disableInputs(true);
     resetTerminal();

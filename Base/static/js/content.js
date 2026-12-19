@@ -251,6 +251,14 @@ function startCopyContent(){
     const tgt=document.getElementById('copy-target-url').value.trim();
     const err=document.getElementById('error-msg');err.textContent='';
     if(!src||!tgt){err.textContent='Укажите оба URL — источник и получатель';return}
+    llcConfirm(
+        'Содержание книги-получателя будет заменено содержанием источника.\n\nСуществующее содержание получателя на сайте будет перезаписано.',
+        'Копировать',
+        ()=>doCopyContent(src,tgt)
+    );
+}
+function doCopyContent(src,tgt){
+    const err=document.getElementById('error-msg');
     currentMode='content';
     disableInputs(true);
     resetTerminal();
@@ -264,6 +272,14 @@ function confirmContentFill(){
     const url=document.getElementById('content-url-input').value.trim();
     const err=document.getElementById('error-msg');err.textContent='';
     if(!contentNormalizedItems.length){err.textContent='Список пуст';return}
+    llcConfirm(
+        `Заполнить содержание без проверки совпадений?\n\nПунктов: ${contentNormalizedItems.length}. Совпадения подбираются автоматически и могут быть неточными — рекомендуется предварительно проверить через поиск.`,
+        'Заполнить',
+        ()=>doContentFill(url)
+    );
+}
+function doContentFill(url){
+    const err=document.getElementById('error-msg');
     currentMode='content';
     disableInputs(true);
     resetTerminal();
@@ -279,3 +295,52 @@ LLC.bindings.register('edit-content-item',(e,el)=>editContentItem(parseInt(el.da
 LLC.bindings.register('edit-translator',(e,el)=>editTranslator(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(el.dataset.arg,10)));
+
+/* счётчик непустых строк в поле списка произведений */
+(function(){
+    document.addEventListener('input',function(e){
+        if(e.target.id!=='content-works-input')return;
+        const n=e.target.value.split('\n').filter(l=>l.trim()).length;
+        const c=document.getElementById('content-works-count');
+        if(c)c.textContent=n?n+' строк':'';
+    });
+})();
+
+/* ===== Stepper мастера автозаполнения (P1.5) =====
+   Показывает текущий шаг сценария: Список → Предпросмотр → Проверка → Заполнение.
+   Обновляется через MutationObserver — точки переключения шагов разнесены
+   по модулям content/premod/edit-content, централизовать их дороже. */
+(function(){
+    const STEPS=['Список','Предпросмотр','Проверка совпадений','Заполнение'];
+    function currentStep(){
+        const vis=id=>{const el=document.getElementById(id);return el&&el.style.display!=='none'};
+        if(vis('content-step-premod'))return 2;
+        if(vis('content-step-preview'))return 1;
+        return 0;
+    }
+    function renderStepper(){
+        const box=document.getElementById('content-stepper');
+        if(!box)return;
+        const inWizard=document.getElementById('content-step-preview')?.style.display!=='none'
+            ||document.getElementById('content-step-premod')?.style.display!=='none';
+        if(!inWizard){box.style.display='none';return}
+        box.style.display='';
+        const cur=currentStep();
+        let html='<div class="stepper">';
+        STEPS.forEach((name,i)=>{
+            const cls=i<cur?'done':i===cur?'active':'';
+            const mark=i<cur?'&#10003;':(i+1);
+            html+=`<div class="stepper-step ${cls}"><div class="stepper-num">${mark}</div><span>${name}</span></div>`;
+            if(i<STEPS.length-1)html+='<div class="stepper-sep"></div>';
+        });
+        html+='</div>';
+        box.innerHTML=html;
+    }
+    document.addEventListener('DOMContentLoaded',function(){
+        const targets=['content-step-preview','content-step-premod','content-step-edit']
+            .map(id=>document.getElementById(id)).filter(Boolean);
+        if(!targets.length)return;
+        const obs=new MutationObserver(renderStepper);
+        targets.forEach(t=>obs.observe(t,{attributes:true,attributeFilter:['style']}));
+    });
+})();

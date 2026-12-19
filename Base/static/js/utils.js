@@ -10,9 +10,24 @@ function escHtml(s){if(typeof s!=='string')s=String(s||'');return s.replace(/&/g
 function stripAuthor(title){if(!title)return title;
     // Pattern 1: "Author Name — Title..." or "Author Name - Title..."
     let m=title.match(/^.+?\s[-–—]\s(.+)$/);if(m)return m[1];
-    // Pattern 2: "Фамилия Имя. Title..." or "Н.А. Фамилия. Title..."
-    m=title.match(/^(?:[А-ЯЁA-Z][а-яёa-z]+\.?\s+){1,3}(?:[А-ЯЁA-Z]\.\s*){0,2}\.\s*(.+)$/);if(m)return m[1];
+    // Pattern 2: "Фамилия Имя. Title..." / "Фамилия Имя Отчество. Title..."
+    // точка обязательна после последнего слова — иначе «Анна Каренина.»
+    // нельзя отличить от авторского префикса
+    m=title.match(/^(?:[А-ЯЁA-Z][а-яёa-z]+\s+){1,2}[А-ЯЁA-Z][а-яёa-z]+\.\s+(.+)$/);if(m)return m[1];
     // Pattern 3: "И.О. Фамилия. Title..."
     m=title.match(/^(?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+\.\s+(.+)$/);if(m)return m[1];
     return title;
+}
+
+/* ===== Confirm dialog (P1.4): единый диалог подтверждения destructive-операций ===== */
+let _confirmCb=null;
+function llcConfirm(text,yesLabel,cb){
+    document.getElementById('confirm-text').textContent=text;
+    document.getElementById('confirm-yes-btn').textContent=yesLabel||'Подтвердить';
+    _confirmCb=cb;
+    document.getElementById('confirm-dialog').classList.add('active');
+}
+function closeConfirmDialog(){
+    document.getElementById('confirm-dialog').classList.remove('active');
+    _confirmCb=null;
 }

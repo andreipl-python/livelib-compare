@@ -86,6 +86,16 @@ function populateVizFilters(){
     document.getElementById('viz-filter-coll').checked=false;
 }
 
+/* Взаимоисключающие фильтры: «скрыть антологии» и «антологии сверху»
+   не имеют смысла одновременно — включение одного снимает другой */
+function syncAnthologyFilters(changedId){
+    const hide=document.getElementById('viz-filter-anth-hide');
+    const top=document.getElementById('viz-filter-anth');
+    if(!hide||!top)return;
+    if(changedId==='viz-filter-anth-hide'&&hide.checked)top.checked=false;
+    if(changedId==='viz-filter-anth'&&top.checked)hide.checked=false;
+}
+
 function applyVizFilters(){
     const sort=document.getElementById('viz-sort').value;
     const pub=document.getElementById('viz-filter-publisher').value;

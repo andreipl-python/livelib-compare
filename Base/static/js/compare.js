@@ -180,22 +180,43 @@ function renderResults(){
     const largestKey=sorted.length?sorted[0][0]:null;
     let gn=0;
 
+    // многоизданные группы идут по одной, а все одиночные уникальные
+    // сливаются в общую секцию — иначе экран превращается в ленту
+    // заголовков «Уникальное содержание · 1 издание»
+    const multiGroups=[];
+    const singles=[];
     sorted.forEach(([key,eds])=>{
+        if(eds.length>1)multiGroups.push([key,eds]);
+        else singles.push(eds[0]);
+    });
+
+    // хинт один раз на экран, а не в каждой группе
+    body.insertAdjacentHTML('beforeend','<div class="u-dim" style="font-size:11px;margin-bottom:10px">Нажмите на карточку — подробности. Чекбокс — выбрать для сравнения.</div>');
+
+    let firstMulti=true;
+    multiGroups.forEach(([key,eds])=>{
         gn++;
         const isMajor=(key===largestKey&&eds.length>1);
         const type=isMajor?'same':'diff';
         const icon=isMajor?'&#10003;':'!';
-        const title=isMajor?'Одинаковое содержание':(eds.length>1?'Группа — одинаковое':'Уникальное содержание');
+        const title=isMajor?'Одинаковое содержание':'Группа — одинаковое';
         const sub=`${eds.length} ${ew(eds.length)} · ${eds[0].contents.length} произведений`;
-        body.insertAdjacentHTML('beforeend',groupHTML(gn,type,icon,title,sub,eds));
+        // раскрыта только главная группа — остальные свёрнуты для компактности
+        body.insertAdjacentHTML('beforeend',groupHTML(gn,type,icon,title,sub,eds,firstMulti));
+        firstMulti=false;
     });
-    if(empty.length){gn++;body.insertAdjacentHTML('beforeend',groupHTML(gn,'empty','&#10007;','Содержание не указано',`${empty.length} ${ew(empty.length)}`,empty))}
+    if(singles.length){
+        gn++;
+        const sub=`${singles.length} ${ew(singles.length)} — каждое со своим набором произведений`;
+        // секция одиночных раскрыта, если это единственный содержательный блок
+        body.insertAdjacentHTML('beforeend',groupHTML(gn,'diff','!','Различающееся содержание',sub,singles,!multiGroups.length));
+    }
+    if(empty.length){gn++;body.insertAdjacentHTML('beforeend',groupHTML(gn,'empty','&#10007;','Содержание не указано',`${empty.length} ${ew(empty.length)}`,empty,!multiGroups.length&&!singles.length))}
 
     document.querySelectorAll('.group-header').forEach(h=>h.addEventListener('click',()=>h.closest('.group-section').classList.toggle('open')));
-    document.querySelectorAll('.group-section').forEach(s=>s.classList.add('open'));
 }
 
-function groupHTML(num,type,icon,title,subtitle,editions){
+function groupHTML(num,type,icon,title,subtitle,editions,openDefault=false){
     const cardsHTML=editions.map(ed=>{
         const cover=ed.cover?`<img src="${ed.cover}" alt="${ed.title}" loading="lazy">`:`<div class="no-cover">\u{1F4DA}</div>`;
         const cnt=ed.contents&&ed.contents.length;
@@ -214,14 +235,13 @@ function groupHTML(num,type,icon,title,subtitle,editions){
         </div>`;
     }).join('');
 
-    return `<div class="group-section group-${type}">
+    return `<div class="group-section group-${type}${openDefault?' open':''}">
         <div class="group-header">
             <div class="group-icon">${icon}</div>
             <div class="group-info"><div class="group-title">${title}</div><div class="group-subtitle">${subtitle}</div></div>
             <div class="group-chevron">&#9654;</div>
         </div>
         <div class="group-body">
-            <div style="margin-bottom:8px;font-size:11px;color:var(--text-dim)">Нажмите на карточку — подробности. Чекбокс — выбрать для сравнения.</div>
             <div class="books-grid">${cardsHTML}</div>
         </div>
     </div>`;
@@ -307,7 +327,10 @@ function renderCompare(diffOnly){
                 const cls=freqClass(freq[w],total);
                 const orig=(ed.contents||[]).find(c=>c.toLowerCase()===w)||w;
                 const tag=total>2?` [${freq[w]}/${total}]`:'';
-                items+=`<div class="c-item ${cls}" data-row="${wi}" title="${orig}${tag}">${orig}</div>`;
+                // частота видна сразу, а не только в tooltip: для частичных
+                // совпадений это ключевая информация сравнения
+                const badge=(total>2&&freq[w]<total)?`<span class="c-freq">${freq[w]}/${total}</span>`:'';
+                items+=`<div class="c-item ${cls}" data-row="${wi}" title="${orig}${tag}">${badge}${orig}</div>`;
             }else{
                 items+=`<div class="c-item c-missing" data-row="${wi}">&mdash;</div>`;
             }

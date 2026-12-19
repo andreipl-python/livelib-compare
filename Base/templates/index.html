@@ -11,13 +11,15 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body>
-    <div class="header" data-action="go-back" title="На главную">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-        </svg>
-        <h1>LiveLib Compare</h1>
-        <span>Сравнение содержаний изданий</span>
+    <div class="header">
+        <div class="header-brand" data-action="go-back" title="На главную">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <h1>LiveLib Compare</h1>
+            <span>Сравнение содержаний изданий</span>
+        </div>
         <div class="header-progress" id="header-progress" data-action="show-terminal" title="Вернуться к терминалу">
             <div class="hp-dot"></div><span id="hp-text">Парсинг...</span>
         </div>
@@ -42,13 +44,27 @@
             </div>
             <div class="u-mb16">
                 <label class="u-label">Пароль LiveLib</label>
-                <input type="password" id="set-password" class="u-input" placeholder="Пароль">
+                <div style="display:flex;gap:6px">
+                    <input type="password" id="set-password" class="u-input" placeholder="Пароль" style="flex:1">
+                    <button type="button" data-action="toggle-password" class="u-btn-outline" title="Показать/скрыть пароль" style="flex-shrink:0;padding:0 10px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                </div>
             </div>
             <div style="margin-bottom:20px">
                 <label class="u-label">Telegram Chat ID</label>
-                <input type="text" id="set-tg-chat" class="u-input" placeholder="Числовой ID чата">
+                <input type="text" id="set-tg-chat" class="u-input" placeholder="Числовой ID чата" inputmode="numeric">
+                <div id="set-tg-chat-err" style="display:none;font-size:10px;color:var(--red);margin-top:3px">ID чата должен быть числом (может начинаться с минуса)</div>
                 <div class="u-note-xs">Уведомления после завершения процессов</div>
             </div>
+            <div style="margin-bottom:20px">
+                <label class="u-label">Масштаб интерфейса</label>
+                <select id="set-ui-scale" class="u-input" data-action-change="apply-ui-scale">
+                    <option value="1">100% — компактно</option>
+                    <option value="1.2">120% — стандартно</option>
+                    <option value="1.4">140% — крупно</option>
+                </select>
+            </div>
+            <details class="u-dev-details">
+                <summary>Для разработчика</summary>
             <div class="u-divider">
                 <label class="u-label-mb6">Логи приложения</label>
                 <div class="u-row">
@@ -66,6 +82,11 @@
                 </div>
                 <div class="u-note-xs">Архив без паролей и токенов для анализа проблем</div>
             </div>
+            </details>
+            <div class="u-divider" style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-dim)">
+                <span>LiveLib Compare v{{ version }}</span>
+                <span>Создано <a href="https://t.me/chk8_8" target="_blank" class="u-link">Чеширский Кот</a> &middot; <a href="https://pliats.dev" target="_blank" class="u-link">pliats.dev</a></span>
+            </div>
             <div style="display:flex;gap:8px;justify-content:flex-end">
                 <button data-action="close-settings" class="u-btn-outline-md">Отмена</button>
                 <button data-action="save-settings" class="u-btn-accent">Сохранить</button>
@@ -77,9 +98,6 @@
     <!-- INPUT -->
     <div id="screen-input" class="screen active">
         <div class="input-card">
-            <h2>LiveLib Compare</h2>
-            <p>Инструменты для работы с книгами на LiveLib</p>
-
             <div class="mode-tabs-wrap">
                 <div class="mode-tabs">
                     <button class="mode-tab active" data-action="switch-mode" data-arg="editions">Связка</button>
@@ -99,6 +117,7 @@
             <div id="mode-editions" class="mode-panel active">
                 <div class="input-group">
                     <input type="text" id="url-input" placeholder="https://www.livelib.ru/book/.../editions/..." value="">
+                    <button class="btn-icon" data-action="paste-into" data-target="url-input" title="Вставить из буфера обмена" style="align-self:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></button>
                     <button class="btn" id="btn-start" data-action="start-parsing">Сравнить</button>
                 </div>
                 <div class="u-hint">Сравнение содержаний всех изданий одной книги. Вставьте ссылку на вкладку «Издания» со страницы книги</div>
@@ -121,6 +140,7 @@
             <div id="mode-viz" class="mode-panel">
                 <div class="input-group">
                     <input type="text" id="viz-url-input" placeholder="https://www.livelib.ru/author/12345/latest/paper-..." value="">
+                    <button class="btn-icon" data-action="paste-into" data-target="viz-url-input" title="Вставить из буфера обмена" style="align-self:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></button>
                     <button class="btn" id="btn-start-viz" data-action="start-author-parsing">Собрать</button>
                 </div>
                 <div class="u-hint">Каталог всех книг автора с обложками, годами и издательствами.<br><b>/latest/</b> — все книги по дате (рекомендуется), <b>/top/</b> — только популярные</div>
@@ -133,17 +153,17 @@
                 <div id="content-widgets">
                     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:0">
                         <div class="cw-card" id="cw-card-autofill" data-action="select-content-widget" data-arg="autofill">
-                            <div class="u-icon-lg">&#128221;</div>
+                            <div class="u-icon-lg" style="color:var(--accent)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></div>
                             <div class="u-title-bold">Автозаполнение</div>
                             <div class="u-note-xs-lh">Подготовить список и заполнить содержание</div>
                         </div>
                         <div class="cw-card" id="cw-card-edit" data-action="select-content-widget" data-arg="edit">
-                            <div class="u-icon-lg">&#9998;</div>
+                            <div class="u-icon-lg" style="color:var(--accent)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div>
                             <div class="u-title-bold">Редактирование</div>
                             <div class="u-note-xs-lh">Загрузить и отредактировать содержание</div>
                         </div>
                         <div class="cw-card" id="cw-card-copy" data-action="select-content-widget" data-arg="copy">
-                            <div class="u-icon-lg">&#128203;</div>
+                            <div class="u-icon-lg" style="color:var(--accent)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></div>
                             <div class="u-title-bold">Копирование</div>
                             <div class="u-note-xs-lh">Скопировать содержание между книгами</div>
                         </div>
@@ -154,8 +174,8 @@
                             <input type="text" id="content-url-input" placeholder="https://www.livelib.ru/book/1234567890-название" value="">
                         </div>
                         <div class="u-hint">Вставьте ссылку на книгу и список произведений</div>
-                        <textarea id="content-works-input" placeholder="Николай Некрасов. Крестьянские дети (поэма)&#10;Николай Некрасов. Дедушка Мазай и зайцы (стихотворение)&#10;Учитель (из «Медвежьей охоты»)&#10;Последние песни&#10;..." class="u-textarea" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"></textarea>
-                        <div style="margin-top:4px;font-size:10px;color:var(--text-dim);text-align:left">Формат: «Автор. Название (жанр)» — жанр и пояснения удаляются автоматически</div>
+                        <textarea id="content-works-input" placeholder="Николай Некрасов. Крестьянские дети (поэма)&#10;Последние песни&#10;..." class="u-textarea" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='var(--border)'"></textarea>
+                        <div style="margin-top:4px;font-size:10px;color:var(--text-dim);text-align:left;display:flex;justify-content:space-between"><span>Формат: «Автор. Название (жанр)» — жанр и пояснения удаляются автоматически</span><span id="content-works-count"></span></div>
                         <button class="btn u-w100-mt10" id="btn-normalize-content" data-action="normalize-content">Подготовить список</button>
                     </div>
                     <div class="cw-form" id="cw-form-edit" style="display:none">
@@ -187,6 +207,8 @@
                         <div id="snapshot-restore-list" class="u-vlist"></div>
                     </div>
                 </div>
+                <!-- Stepper мастера автозаполнения -->
+                <div id="content-stepper" style="display:none"></div>
                 <!-- Step 2: Preview -->
                 <div id="content-step-preview" style="display:none">
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
@@ -195,8 +217,11 @@
                     </div>
                     <div id="content-preview-table" class="u-scroll-panel-400"></div>
                     <button class="btn u-btn-surface" data-action="insert-last-content-item">+ Добавить строку</button>
-                    <button class="btn u-btn-orange" data-action="start-content-search">Поиск и предпросмотр</button>
-                    <button class="btn u-w100-mt8" id="btn-start-content" data-action="confirm-content-fill">Заполнить без предпросмотра</button>
+                    <button class="btn u-w100-mt8" data-action="start-content-search">Поиск и предпросмотр</button>
+                    <div class="u-danger-zone">
+                        <button class="btn-danger-outline" id="btn-start-content" data-action="confirm-content-fill">Заполнить сразу, без предпросмотра</button>
+                        <div class="u-note-xs" style="margin-top:4px;text-align:center">Рекомендуется сначала проверить совпадения через поиск</div>
+                    </div>
                     <div class="u-warn-box">
                         ⚠️ Откроется окно браузера. Автоматически выполнится вход на LiveLib и заполнение содержания.
                     </div>
@@ -208,7 +233,8 @@
                         <span class="u-title">Результаты поиска (<span id="premod-count">0</span> пунктов)</span>
                         <button class="btn u-btn-amber" style="display:none" id="premod-batch-btn" data-action="premod-research-changed">Перепоиск изменённых</button>
                     </div>
-                    <div id="premod-table" class="u-scroll-panel"></div>
+                    <div id="premod-summary" style="margin-bottom:8px"></div>
+                                        <div id="premod-table" class="u-scroll-panel"></div>
                     <button class="btn u-w100-mt10" data-action="confirm-premod-fill">Подтвердить и заполнить</button>
                 </div>
                 <!-- Step 4: Edit existing content -->
@@ -236,12 +262,6 @@
             </div>
 
             <div class="error-msg" id="error-msg"></div>
-            <div style="margin-top:24px;color:var(--text-dim);font-size:12px;">
-                Создано <a href="https://t.me/chk8_8" target="_blank" style="color:var(--accent);text-decoration:none;font-weight:600;">Чеширский Кот</a> &middot;
-                <a href="https://t.me/chk8_8" target="_blank" class="u-link">@chk8_8</a> &middot;
-                <a href="https://pliats.dev" target="_blank" class="u-link">pliats.dev</a>
-            </div>
-            <div style="margin-top:12px;color:var(--border);font-size:11px;">v{{ version }}</div>
         </div>
     </div>
 
@@ -327,9 +347,9 @@
                     </select>
                     <input type="text" id="viz-filter-title" placeholder="Поиск по названию и году..." data-action-input="apply-viz-filters">
                     <div class="viz-view-btns">
-                        <button class="viz-view-btn active" data-action="set-viz-view" data-view="grid" title="Сетка">&#9638;</button>
-                        <button class="viz-view-btn" data-action="set-viz-view" data-view="large" title="Крупные">&#9632;</button>
-                        <button class="viz-view-btn" data-action="set-viz-view" data-view="list" title="Список">&#9776;</button>
+                        <button class="viz-view-btn active" data-action="set-viz-view" data-view="grid" title="Сетка"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+                        <button class="viz-view-btn" data-action="set-viz-view" data-view="large" title="Крупные"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="18" rx="1"/><rect x="13" y="3" width="8" height="18" rx="1"/></svg></button>
+                        <button class="viz-view-btn" data-action="set-viz-view" data-view="list" title="Список"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
                     </div>
                 </div>
                 <div class="viz-toolbar-row">
@@ -402,6 +422,18 @@
             <div class="save-dialog-btns">
                 <button class="btn-back" data-action="dismiss" data-target="save-dialog">Отмена</button>
                 <button class="btn" data-action="confirm-save">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CONFIRM DIALOG -->
+    <div class="save-dialog" id="confirm-dialog" data-action="overlay-self-close">
+        <div class="save-dialog-box">
+            <h3 id="confirm-title">Подтверждение</h3>
+            <div id="confirm-text" style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-bottom:6px;white-space:pre-line"></div>
+            <div class="save-dialog-btns">
+                <button class="btn-back" data-action="confirm-cancel">Отмена</button>
+                <button class="btn" id="confirm-yes-btn" data-action="confirm-yes">Подтвердить</button>
             </div>
         </div>
     </div>

@@ -60,6 +60,15 @@ R('close-settings',lazy(()=>closeSettings()));
 R('download-logs',lazy(()=>downloadLogs()));
 R('download-diagnostics',lazy(()=>downloadDiagnostics()));
 R('save-settings',lazy(()=>saveSettings()));
+R('toggle-password',lazy(()=>togglePasswordVisibility()));
+R('confirm-yes',()=>{const cb=_confirmCb;closeConfirmDialog();if(cb)cb();});
+R('confirm-cancel',lazy(()=>closeConfirmDialog()));
+R('apply-ui-scale',lazy(()=>applyUiScale()));
+R('paste-into',(e,el)=>{
+    const inp=document.getElementById(el.dataset.target);
+    if(!inp||!navigator.clipboard)return;
+    navigator.clipboard.readText().then(t=>{if(t){inp.value=t.trim();inp.focus();}}).catch(()=>{});
+});
 R('switch-mode',(e,el)=>switchMode(el.dataset.arg));
 R('show-favs-screen',lazy(()=>showFavsScreen()));
 // input flows
@@ -112,7 +121,7 @@ R('confirm-save',lazy(()=>confirmSave()));
 R('render-compare-diff',(e,el)=>renderCompare(el.checked));
 // фильтры — одинаковые функции на change и input
 R('apply-filters',lazy(()=>applyFilters()));
-R('apply-viz-filters',lazy(()=>applyVizFilters()));
+R('apply-viz-filters',(e,el)=>{if(typeof syncAnthologyFilters==='function')syncAnthologyFilters(el.id);applyVizFilters();});
 R('apply-fav-filters',lazy(()=>applyFavFilters()));
 // noop — замена чистого stopPropagation в динамической разметке
 R('noop',()=>{});
