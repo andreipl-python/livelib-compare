@@ -145,6 +145,41 @@ def _appwindow_profile_dir():
     )
 
 
+def close_app_window(title=WINDOW_TITLE):
+    """Мягко закрывает app-окно (WM_CLOSE). True, если окно найдено.
+
+    Нужно при автообновлении: иначе старое окно с мёртвым сервером остаётся
+    открытым, а новая версия при запуске активирует его (по совпадению
+    заголовка) вместо открытия свежего окна. Окно принадлежит отдельному
+    профилю браузера приложения — вкладки пользователя не затрагиваются.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    u32 = ctypes.windll.user32
+    found = []
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def callback(hwnd, lparam):
+        length = u32.GetWindowTextLengthW(hwnd)
+        if length:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            u32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value == title:
+                found.append(hwnd)
+                return False
+        return True
+
+    u32.EnumWindows(enum_proc(callback), 0)
+    if not found:
+        return False
+    WM_CLOSE = 0x0010
+    u32.PostMessageW(found[0], WM_CLOSE, 0, 0)
+    return True
+
+
 def open_app_window(url):
     """Открывает url в app-окне Chrome/Edge либо в браузере по умолчанию.
 

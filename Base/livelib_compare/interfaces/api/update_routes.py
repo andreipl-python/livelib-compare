@@ -47,6 +47,14 @@ def _shutdown_after_delay():
                 cancel_evt.set()
     except Exception:
         pass
+    try:
+        # закрыть окно интерфейса: иначе перезапущенная версия активирует
+        # старое мёртвое окно по совпадению заголовка вместо свежего
+        import appwindow
+
+        appwindow.close_app_window()
+    except Exception:
+        pass
     os._exit(0)
 
 
