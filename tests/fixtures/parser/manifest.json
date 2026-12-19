@@ -53,6 +53,10 @@
   "book_content_multiauthor.html": {
    "type": "book_content",
    "description": "Multi-author collection contents: author links wrapped in span.br after br, plus plain-text 'Автор: X' without link — regression fixture for lost per-item authors."
+  },
+  "book_page_classic_series.html": {
+   "type": "book_page_classic_series",
+   "description": "Classic server-rendered book page fragment: series links in bc-edition block with book number suffix in link text."
   }
  }
 }

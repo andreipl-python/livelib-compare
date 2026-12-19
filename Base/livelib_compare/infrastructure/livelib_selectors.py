@@ -190,6 +190,12 @@ REGISTRY = {
         risk='high',
         variants=_v([{"kind": "bs4", "methods": ["find", "find_all"], "value": "a,class_=book-item__title,href=True"}]),
     ),
+    'book_page.series_classic': SelectorEntry(
+        key='book_page.series_classic',
+        description='Ссылки на серии в классической серверной разметке страницы книги (блок bc-edition); при изменении вёрстки серии не извлекаются',
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "ul,class_=bc-edition"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('^/series/')"}]),
+    ),
     'common.author_link': SelectorEntry(
         key='common.author_link',
         description='общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода',

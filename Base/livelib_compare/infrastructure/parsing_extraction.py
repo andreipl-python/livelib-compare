@@ -433,29 +433,38 @@ def get_author_page_count(soup):
 def extract_series_from_book_html(html):
     """Лёгкое извлечение названий серий со страницы книги.
 
-    Серия живёт только в detailed-запросе dehydrated state современной
-    страницы (в списке автора LiveLib её больше не отдаёт). BeautifulSoup
-    здесь не нужен — данные серверно вшиты в initial HTML.
+    Поддерживает оба формата страниц LiveLib: современную (серия в
+    detailed-запросе dehydrated state) и классическую серверную разметку
+    (ссылки /series/ в блоке bc-edition). Номер книги в цикле
+    (", книга №N") в название серии не входит.
     """
     if not html:
         return ""
-    detailed = _extract_modern_art_edition_state(html).get("detailed")
-    if not isinstance(detailed, dict):
-        return ""
-    raw = detailed.get("series") or detailed.get("pubseries") or []
-    if isinstance(raw, dict):
-        raw = [raw]
     names = []
-    if isinstance(raw, list):
-        for item in raw:
-            if isinstance(item, dict):
-                name = (item.get("title") or item.get("name") or "").strip()
-            else:
-                name = str(item).strip()
+    # классическая серверная разметка: ссылки на серии внутри блока изданий
+    soup = BeautifulSoup(html, "html.parser")
+    edition_block = soup.find("ul", class_="bc-edition")
+    if edition_block:
+        for link in edition_block.find_all("a", href=re.compile(r"^/series/")):
+            name = re.sub(r",\s*книга\s*№\s*\d+\s*$", "", link.get_text(strip=True)).strip()
             if name:
                 names.append(name)
-    elif isinstance(raw, str) and raw.strip():
-        names.append(raw.strip())
+    # современный формат: detailed-запрос dehydrated state
+    detailed = _extract_modern_art_edition_state(html).get("detailed")
+    if isinstance(detailed, dict):
+        raw = detailed.get("series") or detailed.get("pubseries") or []
+        if isinstance(raw, dict):
+            raw = [raw]
+        if isinstance(raw, list):
+            for item in raw:
+                if isinstance(item, dict):
+                    name = (item.get("title") or item.get("name") or "").strip()
+                else:
+                    name = str(item).strip()
+                if name:
+                    names.append(name)
+        elif isinstance(raw, str) and raw.strip():
+            names.append(raw.strip())
     return ", ".join(dict.fromkeys(names))
 
 def _parse_edition_html(html, edition_url):

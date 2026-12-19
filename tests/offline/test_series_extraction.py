@@ -88,6 +88,40 @@ def test_parse_edition_html_series_from_detailed_query():
     assert ed["series"] == "Другая реальность"
 
 
+def test_extract_series_from_classic_markup():
+    """Классическая разметка книги: серии в блоке bc-edition со ссылками /series/."""
+    import os
+    fixture = os.path.join(
+        os.path.dirname(__file__), "..", "fixtures", "parser", "book_page_classic_series.html"
+    )
+    with open(fixture, encoding="utf-8") as f:
+        html = f.read()
+    # номер книги в цикле (", книга №1") в название серии не входит
+    assert extract_series_from_book_html(html) == "Волшаны"
+
+
+def test_extract_series_classic_multiple_series():
+    """Несколько серий в классической разметке собираются без дублей."""
+    html = """
+    <ul class="book-page__edition bc-edition">
+      <li class="bc-edition__item">
+        <span class="bc-edition__heading">Цикл:</span>
+        <ul class="bc-edition__links">
+          <li class="bc-edition__links-item"><a class="bc-edition__link" href="/series/1-a">Цикл А, книга №2</a></li>
+        </ul>
+      </li>
+      <li class="bc-edition__item">
+        <span class="bc-edition__heading">Серия:</span>
+        <ul class="bc-edition__links">
+          <li class="bc-edition__links-item"><a class="bc-edition__link" href="/series/2-b">Серия Б</a></li>
+          <li class="bc-edition__links-item"><a class="bc-edition__link" href="/series/2-b">Серия Б</a></li>
+        </ul>
+      </li>
+    </ul>
+    """
+    assert extract_series_from_book_html(html) == "Цикл А, Серия Б"
+
+
 # ── оркестрация догрузки в авторском режиме ──
 
 
