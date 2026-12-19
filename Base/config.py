@@ -15,7 +15,7 @@ def resource_path(relative_path):
     return os.path.join(os.path.abspath(os.path.dirname(__file__)), relative_path)
 
 
-APP_VERSION = "3.2.16"
+APP_VERSION = "3.2.18"
 BASE_URL = "https://www.livelib.ru"
 TASK_EXPIRY_SECONDS = 600
 MAX_PARALLEL_TABS = 4
