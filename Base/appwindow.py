@@ -173,11 +173,50 @@ def close_app_window(title=WINDOW_TITLE):
         return True
 
     u32.EnumWindows(enum_proc(callback), 0)
-    if not found:
+    closed = False
+    if found:
+        WM_CLOSE = 0x0010
+        u32.PostMessageW(found[0], WM_CLOSE, 0, 0)
+        closed = True
+    # гарантия закрытия независимо от заголовка окна: процессы браузера
+    # нашего отдельного профиля опознаются по командной строке. WM_CLOSE
+    # по заголовку ненадёжен — на части машин (другой браузер, новые
+    # версии Windows) заголовок app-окна отличается, и окно оставалось
+    # висеть мёртвым после обновления
+    killed = kill_app_browser_processes()
+    return closed or killed
+
+
+def kill_app_browser_processes():
+    """Завершает браузерные процессы app-профиля приложения. True, если был найден хотя бы один.
+
+    Окно запускается с уникальным --user-data-dir (appwindow_profile), поэтому
+    его процессы однозначно опознаются по командной строке — основной браузер
+    пользователя и его вкладки этот признак не содержат и не затрагиваются.
+    """
+    if sys.platform != "win32":
         return False
-    WM_CLOSE = 0x0010
-    u32.PostMessageW(found[0], WM_CLOSE, 0, 0)
-    return True
+    try:
+        ps = (
+            "Get-CimInstance Win32_Process"
+            " | Where-Object { $_.CommandLine -like '*appwindow_profile*' }"
+            " | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; 'killed' }"
+        )
+        result = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                ps,
+            ],
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return b"killed" in (result.stdout or b"")
+    except Exception:
+        return False
 
 
 def open_app_window(url):
