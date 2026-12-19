@@ -114,13 +114,18 @@ window.LLC = window.LLC || {};
             var line = document.createElement('div');
             line.className = 'line' + classifyLogLine(msg);
             line.textContent = msg;
+            // новые строки сразу подчиняются активному фильтру поиска
+            var fq = window.__llcTermFilter || '';
+            if (fq && msg.toLowerCase().indexOf(fq) === -1) line.style.display = 'none';
             terminal.appendChild(line);
             var cursors = terminal.querySelectorAll('.cursor-line');
             for (var i = 0; i < cursors.length; i++) {
                 cursors[i].classList.remove('cursor-line');
             }
             line.classList.add('cursor-line');
-            terminal.scrollTop = terminal.scrollHeight;
+            // пауза автопрокрутки: пользователь читает середину лога,
+            // пока процесс продолжает добавлять строки
+            if (!window.__llcTermPaused) terminal.scrollTop = terminal.scrollHeight;
         }
 
         function close() {
@@ -180,3 +185,35 @@ window.LLC = window.LLC || {};
         DONE_SENTINEL: DONE_SENTINEL,
     };
 })();
+
+/* ===== Контролы терминала: пауза автопрокрутки и поиск по логу ===== */
+function termTogglePause(){
+    window.__llcTermPaused=!window.__llcTermPaused;
+    const btn=document.getElementById('term-pause');
+    if(btn){
+        btn.classList.toggle('active',!!window.__llcTermPaused);
+        btn.setAttribute('aria-pressed',window.__llcTermPaused?'true':'false');
+        btn.title=window.__llcTermPaused?'Возобновить автопрокрутку':'Приостановить автопрокрутку';
+    }
+    if(!window.__llcTermPaused){
+        const t=document.getElementById('terminal');
+        if(t)t.scrollTop=t.scrollHeight;
+    }
+}
+function termApplyFilter(q){
+    const fq=(q||'').trim().toLowerCase();
+    window.__llcTermFilter=fq;
+    const t=document.getElementById('terminal');
+    if(t){
+        t.querySelectorAll('.line').forEach(line=>{
+            line.style.display=(!fq||line.textContent.toLowerCase().indexOf(fq)!==-1)?'':'none';
+        });
+    }
+    const clr=document.getElementById('term-clear-search');
+    if(clr)clr.style.display=fq?'':'none';
+}
+function termClearFilter(){
+    const inp=document.getElementById('term-search');
+    if(inp)inp.value='';
+    termApplyFilter('');
+}

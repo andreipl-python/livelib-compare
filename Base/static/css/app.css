@@ -126,6 +126,12 @@
         .terminal-header .dot{width:10px;height:10px;border-radius:50%}
         .dot-red{background:#ff5f57}.dot-yellow{background:#febc2e}.dot-green{background:#28c840}
         .terminal-header span{color:var(--text-dim);font-size:12px;margin-left:8px}
+        .term-controls{margin-left:auto;display:flex;align-items:center;gap:6px}
+        .term-controls input{background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:11px;padding:3px 8px;width:150px;outline:none;font-family:inherit}
+        .term-controls input:focus{border-color:var(--accent)}
+        .term-ctrl-btn{background:none;border:1px solid var(--border);border-radius:6px;color:var(--text-dim);cursor:pointer;font-size:11px;padding:2px 7px;line-height:1.4}
+        .term-ctrl-btn:hover{color:var(--text);border-color:var(--accent)}
+        .term-ctrl-btn.active{color:var(--accent);border-color:var(--accent)}
         .terminal{background:var(--terminal-bg);border:1px solid var(--border);border-radius:12px;padding:16px;flex:1;min-height:0;overflow-y:auto;font-family:'Cascadia Code','Fira Code','Consolas',monospace;font-size:12px;line-height:1.6;color:var(--terminal-green)}
         .terminal .line{opacity:0;animation:fadeIn .15s forwards}
         .terminal .cursor-line::after{content:'\25CA';animation:blink .8s infinite;color:var(--terminal-green)}

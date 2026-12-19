@@ -109,17 +109,23 @@ function renderPremodResults(){
         const changedMark=isChanged?'<span style="color:#f59e0b;font-size:9px;margin-right:2px" title="Изменено, нужен перепоиск">●</span>':'';
         let typeVal=isSep?'sep':isTxt?'text':'work';
         const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        const typeHtml=`<select onchange="premodChangeType(${i},this.value)" style="font-size:10px;padding:2px 3px;background:var(--surface);color:${typeColor};border:1px solid ${typeColor};border-radius:4px;cursor:pointer;font-weight:600">`
-            +`<option value="work"${typeVal==='work'?' selected':''}>Произведение</option>`
-            +`<option value="sep"${typeVal==='sep'?' selected':''}>Разделитель</option>`
-            +`<option value="text"${typeVal==='text'?' selected':''}>Текст</option></select>`;
+        // сегмент-контрол: все три состояния видны сразу, без раскрытия селекта
+        const seg=(val,label,title)=>{
+            const active=typeVal===val;
+            return `<button data-action="premod-set-type" data-arg="${i}" data-arg2="${val}" title="${title}" aria-label="${title}" aria-pressed="${active}" style="font-size:10px;padding:3px 7px;border:1px solid ${active?typeColor:'var(--border)'};background:${active?typeColor:'var(--surface)'};color:${active?'#fff':'var(--text-dim)'};border-radius:5px;cursor:pointer;font-weight:600">${label}</button>`;
+        };
+        const typeHtml=`<div style="display:flex;gap:3px;justify-content:center" role="group" aria-label="Тип пункта">`
+            +seg('work','Произв.','Произведение — ищется на LiveLib')
+            +seg('sep','Раздел','Разделитель — заголовок раздела')
+            +seg('text','Текст','Текст — вставляется как есть')
+            +'</div>';
         const rowBg=isChanged?'background:rgba(251,191,36,.12)':isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
         if(isSep||isTxt){
             const sepPencil='<span data-action="premod-edit-search" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
             let searchShow=isSep?'<span class="u-dim">\u2014\u2014\u2014'+searchDisp+'\u2014\u2014\u2014</span>':'<span class="u-dim">'+searchDisp+'</span>';
             const statusLabel=isSep?'Разделитель':'Текст (без поиска)';
             html+=`<tr style="${rowBg}" data-pi="${i}">`
-                +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">&#10495;</td>`
+                +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg></td>`
                 +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeColor}">${i+1}</td>`
                 +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
                 +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr}">${searchShow}${sepPencil}</td>`
@@ -127,8 +133,8 @@ function renderPremodResults(){
                 +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${statusLabel}</td>`
                 +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
                 +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
-                +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже">+</button>`
-                +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить">&times;</button>`
+                +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже" aria-label="Вставить строку ниже">+</button>`
+                +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить строку" aria-label="Удалить строку">&times;</button>`
                 +`</td></tr>`;
             return;
         }
@@ -137,20 +143,25 @@ function renderPremodResults(){
         const statusIcon=hasMatch?'':'<span style="color:var(--red);font-weight:700">✗</span> ';
         let resultHtml='';
         if(hasMatch&&r.options&&r.options.length>0){
-            // бейдж уверенности вместо сырых чисел скоринга: высокая/средняя/низкая,
-            // детальный разбор — во всплывающей подсказке бейджа
+            // компактная строка лучшего совпадения + бейдж уверенности;
+            // список альтернатив скрыт и раскрывается кнопкой «Изменить»
             const sc=best.score||0;
             const conf=sc>=1000?{label:'Высокая',fg:'#22c55e',bg:'rgba(34,197,94,.12)',bd:'rgba(34,197,94,.35)'}
                 :sc>=400?{label:'Средняя',fg:'#fbbf24',bg:'rgba(251,191,36,.12)',bd:'rgba(251,191,36,.35)'}
                 :{label:'Низкая',fg:'#ef4444',bg:'rgba(239,68,68,.12)',bd:'rgba(239,68,68,.35)'};
             const bdText=premodFmtBreakdown(best);
-            resultHtml+=`<select id="premod-sel-${i}" onchange="premodChangeOption(${i},this.value)" style="font-size:11px;width:100%;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px">`;
+            resultHtml+=`<div style="font-size:12px;line-height:1.3;word-break:break-word">${escHtml(best.text)}</div>`;
+            resultHtml+=`<div id="premod-bd-${i}" style="margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="display:inline-block;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:600;background:${conf.bg};color:${conf.fg};border:1px solid ${conf.bd}" title="Уверенность совпадения. Score ${sc}${bdText?': '+bdText:''}">${conf.label}</span>`;
+            if(r.options.length>1){
+                resultHtml+=`<button data-action="premod-toggle-options" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0" aria-label="Показать другие варианты">Другие варианты (${r.options.length-1})</button>`;
+            }
+            resultHtml+='</div>';
+            resultHtml+=`<select id="premod-sel-${i}" onchange="premodChangeOption(${i},this.value)" style="display:none;font-size:11px;width:100%;padding:3px 4px;margin-top:4px;background:var(--surface);color:var(--text);border:1px solid var(--accent);border-radius:4px">`;
             r.options.forEach((o,oi)=>{
                 const sel=best&&o.value===best.value?'selected':'';
                 resultHtml+=`<option value="${oi}" ${sel}>${escHtml(o.text.substring(0,120))}</option>`;
             });
             resultHtml+='</select>';
-            resultHtml+=`<div id="premod-bd-${i}" style="margin-top:3px"><span style="display:inline-block;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:600;background:${conf.bg};color:${conf.fg};border:1px solid ${conf.bd}" title="Уверенность совпадения. Score ${sc}${bdText?': '+bdText:''}">${conf.label}</span></div>`;
         }else if(isChanged||(!r.options||!r.options.length)&&!r.search_title){
             resultHtml='<span class="u-dim-11">Нужен перепоиск</span>';
         }else{
@@ -159,7 +170,7 @@ function renderPremodResults(){
         const pencil='<span data-action="premod-edit-search" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
         const trPencil='<span data-action="premod-edit-translator" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="'+(transDisp?'Редактировать':'Добавить переводчика')+'">&#9998;</span>';
         html+=`<tr style="${rowBg}" data-pi="${i}">`
-            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">&#10495;</td>`
+            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg></td>`
             +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${hasMatch?'var(--accent)':'#888'}">${changedMark}${i+1}</td>`
             +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
             +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr};font-weight:500;font-size:12px">${searchDisp}${pencil}</td>`
@@ -167,9 +178,9 @@ function renderPremodResults(){
             +`<td style="padding:6px 8px;${bdr};font-size:11px">${statusIcon} ${resultHtml}</td>`
             +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
             +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
-            +`<button data-action="premod-research-row" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск">&#128269;</button>`
-            +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже">+</button>`
-            +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить">&times;</button>`
+            +`<button data-action="premod-research-row" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск" aria-label="Повторный поиск">&#128269;</button>`
+            +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже" aria-label="Вставить строку ниже">+</button>`
+            +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить строку" aria-label="Удалить строку">&times;</button>`
             +`</td></tr>`;
     });
     html+='</tbody></table>';
@@ -270,6 +281,10 @@ function premodFmtBreakdown(o){
         const pts=b[1];
         return pts>0?nm+' +'+pts:(pts<0?nm+' '+pts:nm+' ±0');
     }).join(', ');
+}
+function premodToggleOptions(idx){
+    const sel=document.getElementById('premod-sel-'+idx);
+    if(sel)sel.style.display=sel.style.display==='none'?'':'none';
 }
 function premodChangeOption(idx,optIdx){
     const r=premodSearchResults[idx];
@@ -451,3 +466,5 @@ LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(pars
 LLC.bindings.register('premod-insert-row',(e,el)=>premodInsertRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-research-row',(e,el)=>premodResearchRow(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-toggle-options',(e,el)=>premodToggleOptions(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-set-type',(e,el)=>premodChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2));

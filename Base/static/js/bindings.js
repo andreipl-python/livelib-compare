@@ -63,6 +63,9 @@ R('save-settings',lazy(()=>saveSettings()));
 R('toggle-password',lazy(()=>togglePasswordVisibility()));
 R('confirm-yes',()=>{const cb=_confirmCb;closeConfirmDialog();if(cb)cb();});
 R('confirm-cancel',lazy(()=>closeConfirmDialog()));
+R('term-pause',lazy(()=>termTogglePause()));
+R('term-filter',(e,el)=>termApplyFilter(el.value));
+R('term-clear-filter',lazy(()=>termClearFilter()));
 R('apply-ui-scale',lazy(()=>applyUiScale()));
 R('paste-into',(e,el)=>{
     const inp=document.getElementById(el.dataset.target);

@@ -101,11 +101,14 @@ function renderEditContent(){
         const transPencil=isDel?'':`<span data-action="edit-edit-translator" data-arg="${i}" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>`;
         // Type display as dropdown with color coding
         let typeVal=isSep?'sep':isTxt?'text':'work';
-        const _erb=(v,l,c,sel)=>`<label style="display:inline-flex;align-items:center;gap:2px;cursor:pointer;font-size:10px;font-weight:${sel?700:400};color:${sel?c:'var(--text-dim)'};opacity:${sel?1:.6}"><input type="radio" name="etype-${i}" value="${v}" ${sel?'checked':''} ${isDel?'disabled':''} onchange="editChangeType(${i},'${v}')" style="accent-color:${c};width:12px;height:12px;margin:0">${l}</label>`;
-        let typeHtml=`<div style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">`
-            +_erb('work','Произв.','var(--accent)',typeVal==='work')
-            +_erb('sep','Раздел.','#e67e22',typeVal==='sep')
-            +_erb('text','Текст','#888',typeVal==='text')
+        const _seg=(v,l,c,title,sel)=>{
+            const dis=isDel?'disabled style2="opacity:.4"':'';
+            return `<button data-action="edit-set-type" data-arg="${i}" data-arg2="${v}" title="${title}" aria-label="${title}" aria-pressed="${sel}" ${isDel?'disabled':''} style="font-size:10px;padding:3px 7px;border:1px solid ${sel?c:'var(--border)'};background:${sel?c:'var(--surface)'};color:${sel?'#fff':'var(--text-dim)'};border-radius:5px;cursor:pointer;font-weight:600;${isDel?'opacity:.4;cursor:default':''}">${l}</button>`;
+        };
+        let typeHtml=`<div style="display:flex;gap:3px;justify-content:center" role="group" aria-label="Тип пункта">`
+            +_seg('work','Произв.','var(--accent)','Произведение — ищется на LiveLib',typeVal==='work')
+            +_seg('sep','Раздел','#e67e22','Разделитель — заголовок раздела',typeVal==='sep')
+            +_seg('text','Текст','#888','Текст — вставляется как есть',typeVal==='text')
             +`</div>`;
         // Result column content
         let resultHtml='';
@@ -156,7 +159,7 @@ function renderEditContent(){
         }
         const typeBorderColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
         html+=`<tr style="${rowBg};${isDel?'opacity:0.4;text-decoration:line-through':''}" data-ei="${i}">`
-            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить">${isDel?'':'&#10495;'}</td>`
+            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)">${isDel?'':'<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg>'}</td>`
             +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
             +(hasAnyFullText?`<td style="padding:6px 8px;${bdr};font-size:11px;color:var(--text-dim);word-break:break-word;line-height:1.4">${fullTextHtml}</td>`:'')
             +`<td id="edit-title-${i}" style="padding:6px 8px;${bdr};font-size:12px;word-break:break-word">${titleHtml}</td>`
@@ -478,6 +481,7 @@ LLC.bindings.register('edit-edit-title',(e,el)=>editEditTitle(parseInt(el.datase
 LLC.bindings.register('edit-edit-translator',(e,el)=>editEditTranslator(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-toggle-delete',(e,el)=>editToggleDelete(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-research-row',(e,el)=>editResearchRow(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('edit-set-type',(e,el)=>{if(!el.disabled)editChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2);});
 LLC.bindings.register('edit-insert-row',(e,el)=>editInsertRow(parseInt(el.dataset.arg,10)));
 
 /* ── Restore from snapshot (LLC-093) ── */
