@@ -277,6 +277,29 @@
    ]
   },
   {
+   "key": "author_books.edition_series_anchors",
+   "description": "ссылки серий в label/value строке «Серия» стандартного списка автора; может быть несколько серий через запятую",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      356
+     ]
+    }
+   ]
+  },
+  {
    "key": "author_listing.standard_edition_first_column",
    "description": "переключение и таблица стандартного списка автора; логическая DOM-зависимость текущего кода",
    "risk": "high",
@@ -629,6 +652,13 @@
     {
      "kind": "bs4",
      "methods": [
+      "find"
+     ],
+     "value": "a,href=RE_AUTHOR_HREF"
+    },
+    {
+     "kind": "bs4",
+     "methods": [
       "find_all"
      ],
      "value": "a,href=RE_AUTHOR_HREF"
@@ -712,7 +742,7 @@
      "methods": [
       "querySelector"
      ],
-     "value": "a[href^=\"/work/\"]"
+     "value": "a[href^=\"/work/\"], a[href^=\"/author/\"]"
     }
    ],
    "uses": [
@@ -1515,6 +1545,38 @@
      "lines": [
       460,
       462
+     ]
+    }
+   ]
+  },
+  {
+   "key": "edition_metadata.series_links",
+   "description": "серия издания: heading «Серия:» + ссылки bc-edition__link; разметка подтверждена реальным dump-файлом страницы книги",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "span,class_=bc-edition__heading"
+    },
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a,class_=bc-edition__link"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      497,
+      499,
+      505
      ]
     }
    ]

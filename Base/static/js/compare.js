@@ -155,7 +155,7 @@ function renderFlat(eds,highlight){
         body.insertAdjacentHTML('beforeend',`<div class="flat-card ${sel}" data-idx="${ed._idx}" data-action="flat-card-click" data-arg="${ed._idx}">
             <div class="card-checkbox" data-action="toggle-select" data-arg="${ed._idx}"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
             <div class="flat-card-cover">${cover}</div>
-            <div class="flat-card-info"><div class="flat-card-title">${escHtml(stripAuthor(ed.title))}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}</div>
+            <div class="flat-card-info"><div class="flat-card-title">${escHtml(stripAuthor(ed.title))}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}<a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a></div>
             ${badge}
         </div>`);
     });
@@ -209,6 +209,7 @@ function groupHTML(num,type,icon,title,subtitle,editions){
                 <div class="book-title">${stripAuthor(ed.title)}</div>
                 <div class="book-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}</div>
                 <span class="book-badge ${badgeCls}">${badgeTxt}</span>
+                <a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a>
             </div>
         </div>`;
     }).join('');

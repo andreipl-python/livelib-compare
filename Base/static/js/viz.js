@@ -66,6 +66,18 @@ function populateVizFilters(){
     const sel=document.getElementById('viz-filter-publisher');
     sel.innerHTML='<option value="">Все издательства</option>';
     [...ps].sort().forEach(p=>{sel.innerHTML+=`<option value="${escHtml(p)}">${escHtml(p)}</option>`});
+    // серии: книга может входить в несколько серий через запятую —
+    // фильтр предлагает каждую отдельно
+    const ss=new Set();
+    vizBooks.forEach(b=>{
+        if(!b.series)return;
+        b.series.split(',').forEach(s=>{const v=s.trim();if(v)ss.add(v)});
+    });
+    const selS=document.getElementById('viz-filter-series');
+    if(selS){
+        selS.innerHTML='<option value="">Все серии</option>';
+        [...ss].sort((a,b)=>a.localeCompare(b,'ru')).forEach(s=>{selS.innerHTML+=`<option value="${escHtml(s)}">${escHtml(s)}</option>`});
+    }
     document.getElementById('viz-sort').value='default';
     document.getElementById('viz-filter-title').value='';
     document.getElementById('viz-filter-vol').checked=false;
@@ -86,12 +98,22 @@ function applyVizFilters(){
     let eds=vizBooks.map((b,i)=>({...b,_vizIdx:i}));
     if(anthHide)eds=eds.filter(b=>!b.is_anthology);
     if(pub)eds=eds.filter(b=>b.publisher===pub);
+    const ser=document.getElementById('viz-filter-series')?.value||'';
+    // серия книги — список через запятую: точное совпадение одного из значений
+    if(ser)eds=eds.filter(b=>(b.series||'').split(',').map(s=>s.trim()).includes(ser));
     if(q)eds=eds.filter(b=>(b.title||'').toLowerCase().includes(q)||(b.year&&String(b.year).includes(q)));
     if(favOnly)eds=eds.filter(b=>isFavorite(b.url));
     const sortFn=sort==='year-asc'?(a,b)=>(+(a.year)||9999)-(+(b.year)||9999)
         :sort==='year-desc'?(a,b)=>(+(b.year)||0)-(+(a.year)||0)
         :sort==='title'?(a,b)=>(a.title||'').localeCompare(b.title||'','ru',{numeric:true})
         :sort==='publisher'?(a,b)=>(a.publisher||'').localeCompare(b.publisher||'','ru',{numeric:true})
+        // книги без серии — в конец при сортировке по серии
+        :sort==='series'?(a,b)=>{
+            const sa=a.series||'',sb=b.series||'';
+            if(sa&&!sb)return -1;
+            if(!sa&&sb)return 1;
+            return sa.localeCompare(sb,'ru',{numeric:true});
+        }
         :null;
     if(sortFn)eds.sort(sortFn);
     /* Group pinned categories on top (order: volumes, anthologies, collections, rest) */

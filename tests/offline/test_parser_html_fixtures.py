@@ -135,6 +135,7 @@ def test_parse_edition_html_extracts_metadata_cover_and_clean_contents():
         "year": "2020",
         "isbn": "978-5-12345-678-9",
         "publisher": "АСТ",
+        "series": "Библиотека всемирной литературы",
         "label": "Избранная лирика (2020)",
         "contents": ["В дороге", "Песня Ерёмушке", "Предисловие"],
         "cover": "https://s3.livelib.ru/boocover/10001234/cover.jpg",
@@ -182,6 +183,7 @@ def test_parse_edition_html_edge_fixture_has_safe_empty_defaults():
         "year": "",
         "isbn": "",
         "publisher": "",
+        "series": "",
         "label": "Без названия",
         "contents": [],
         "cover": "",
@@ -247,6 +249,7 @@ def test_parse_author_page_books_extracts_representative_books_and_ignores_inval
         "title": "Собрание сочинений. Том 1. Стихотворения",
         "year": "2019",
         "publisher": "Эксмо",
+        "series": "Библиотека всемирной литературы, Школьная библиотека",
         "cover": "https://s2.livelib.ru/boocover/3001/cover.jpg",
         "authors": ["Николай Некрасов"],
         "is_volume": True,
@@ -258,6 +261,7 @@ def test_parse_author_page_books_extracts_representative_books_and_ignores_inval
         "title": "Русский сборник прозы",
         "year": "1956",
         "publisher": "Гослитиздат",
+        "series": "",
         "cover": "",
         "authors": ["Николай Некрасов", "Иван Тургенев"],
         "is_volume": False,
@@ -491,6 +495,23 @@ def test_parse_source_content_fallback_stops_after_first_non_empty_content_secti
     items = parse_source_content(sess, "book-url", queue.Queue(), None)
 
     assert [item["title"] for item in items] == ["Первое"]
+
+
+def test_parse_source_content_fallback_extracts_authors_in_multiauthor_markup():
+    """Регрессия: авторы произведений многовторых сборников завёрнуты в span.br
+    после <br> — раньше sibling-поиск их не находил и автор терялся, что ломало
+    скоринг при копировании/заполнении содержания."""
+    sess = FakeParserSession(load_fixture("book_content_multiauthor.html"), evaluate_items=[])
+
+    items = parse_source_content(sess, "book-url", queue.Queue(), None)
+
+    by_title = {item["title"]: item for item in items}
+    assert by_title["Гарнизон «Рябины»"]["author"] == "Павел Шебунин"
+    assert by_title["Солдатская слава"]["author"] == ""
+    assert by_title["Гибель командарма"]["author"] == "Галина Николаева"
+    assert by_title["Русский характер"]["author"] == "Алексей Толстой"
+    # текстовый формат без ссылки на автора
+    assert by_title["Возвращение"]["author"] == "Борис Горбатов"
 
 
 def test_modern_book_dehydrated_state_extracts_metadata_and_comparison_contents():

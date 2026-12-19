@@ -207,6 +207,7 @@ def get_edition_contents(sess, edition_url, log_queue, cancel_event=None):
                     "year": "",
                     "isbn": "",
                     "publisher": "",
+                    "series": "",
                     "label": "Ошибка",
                     "contents": [],
                     "cover": "",
@@ -333,6 +334,7 @@ def parse_source_content(sess, url, log_queue, cancel_event):
                 const seen = new Set();
                 const sepRe = /^-{4,}.+-{4,}$/;
                 const transRe = /^(?:Перевод|пер\\.|п\\.)\\s*:\\s*(.+)/i;
+                const authorTextRe = /^(?:Автор(?:ы)?\\s*:\\s*)(.+)/i;
                 const genreRe = /^(?:,\\s*)?(?:рассказ|повесть|роман|пьеса|стихотворени|поэма|очерк|эссе|статья|сказка|новелла|микрорассказ|цикл|отрывок|пьеса)/i;
                 const garbageRe = /^(?:произведение|смотреть|развернуть|свернуть|содержание|isbn|страниц)/i;
                 const pagesRe = /(?:^|,\\s*)стр\\.\\s*(\\d+(?:\\s*[-–—]\\s*\\d+)?)/i;
@@ -381,6 +383,19 @@ def parse_source_content(sess, url, log_queue, cancel_event):
                         cur.meta.push(text);
                         const tm = text.match(transRe);
                         if (tm) { cur.translator = tm[1].trim(); return; }
+                        // 'Автор: X' строка внутри пункта произведения — типично для
+                        // многовторых сборников, где автор каждого произведения свой
+                        const amw = text.match(authorTextRe);
+                        if (amw) {
+                            let authorAndRest = amw[1].trim();
+                            const pmw = authorAndRest.match(pagesRe);
+                            if (pmw) {
+                                cur.pages = pmw[1].replace(/\\s+/g,'').replace(/[–—]/g,'-');
+                                authorAndRest = authorAndRest.replace(pagesRe, '').replace(/,\\s*$/,'').trim();
+                            }
+                            cur.author = authorAndRest;
+                            return;
+                        }
                         const pm = text.match(pagesRe);
                         if (pm) { cur.pages = pm[1].replace(/\\s+/g,'').replace(/[–—]/g,'-'); }
                         if (text.startsWith(',') || genreRe.test(text)) return;
@@ -389,7 +404,6 @@ def parse_source_content(sess, url, log_queue, cancel_event):
                     }
                     if (state === 'idle' && text.length > 1) {
                         // Merge 'Автор: ...' text with previous non-separator item
-                        const authorTextRe = /^(?:Автор(?:ы)?\\s*:\\s*)(.+)/i;
                         if (items.length > 0 && !items[items.length-1].is_separator && authorTextRe.test(text)) {
                             const prev = items[items.length-1];
                             const am = text.match(authorTextRe);
@@ -477,7 +491,10 @@ def parse_source_content(sess, url, log_queue, cancel_event):
                                     }
                                 }
                             } else {
-                                const hasWork = child.querySelector('a[href^="/work/"]');
+                                // Рекурсия и при авторских ссылках: в многовторых
+                                // сборниках 'Автор: <a href="/author/...">' завёрнут
+                                // в span — иначе автор произведения терялся
+                                const hasWork = child.querySelector('a[href^="/work/"], a[href^="/author/"]');
                                 if (hasWork) {
                                     walk(child);
                                 } else {
@@ -546,13 +563,30 @@ def parse_source_content(sess, url, log_queue, cancel_event):
                 href = wl.get("href", "")
                 wid_m = re.search(r"/work/(\d+)", href)
                 wid = wid_m.group(1) if wid_m else ""
-                # Extract author from adjacent /author/ link
+                # Extract author: ссылка /author/ может быть завёрнута в span
+                # внутри того же пункта (многовторые сборники) — ищем по всему
+                # родительскому контейнеру, а не только среди прямых siblings
                 author = ""
                 translator = ""
+                parent = wl.parent
+                # если родитель — весь контейнер содержания (нет <p>-обёрток),
+                # поиск по нему приписал бы чужого автора — пропускаем
+                if parent and "bc-info__content" in (parent.get("class") or []):
+                    parent = None
+                if parent:
+                    al = parent.find("a", href=RE_AUTHOR_HREF)
+                    if al:
+                        author = al.get_text(strip=True)
+                    else:
+                        am = re.search(
+                            r"Автор(?:ы)?\s*:\s*([^,;<]+)", parent.get_text()
+                        )
+                        if am:
+                            author = am.group(1).strip()
                 for sib in wl.next_siblings:
                     if hasattr(sib, "name") and sib.name == "a":
                         sib_href = sib.get("href", "")
-                        if RE_AUTHOR_HREF.match(sib_href):
+                        if RE_AUTHOR_HREF.match(sib_href) and not author:
                             author = sib.get_text(strip=True)
                         break
                     sib_text = sib.get_text() if hasattr(sib, "get_text") else str(sib)
@@ -885,6 +919,7 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
                         fb = raw_map.get(b["url"], {})
                         b["year"] = b["year"] or fb.get("year", "")
                         b["publisher"] = b["publisher"] or fb.get("publisher", "")
+                        b["series"] = b.get("series", "") or fb.get("series", "")
 
         log_queue.put(f"[1/{total_pages}] Страница 1 — {len(all_books)} книг")
         with_year = sum(1 for b in all_books if b.get("year"))

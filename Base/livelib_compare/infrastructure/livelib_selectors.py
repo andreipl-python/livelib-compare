@@ -118,6 +118,12 @@ REGISTRY = {
         risk='high',
         variants=_v([{"kind": "bs4", "methods": ["find"], "value": "a"}]),
     ),
+    'author_books.edition_series_anchors': SelectorEntry(
+        key='author_books.edition_series_anchors',
+        description='ссылки серий в label/value строке «Серия» стандартного списка автора; может быть несколько серий через запятую',
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "a"}]),
+    ),
     'author_listing.standard_edition_first_column': SelectorEntry(
         key='author_listing.standard_edition_first_column',
         description='переключение и таблица стандартного списка автора; логическая DOM-зависимость текущего кода',
@@ -188,7 +194,7 @@ REGISTRY = {
         key='common.author_link',
         description='общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода',
         risk='medium',
-        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "a,href=RE_AUTHOR_HREF"}]),
+        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "a,href=RE_AUTHOR_HREF"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=RE_AUTHOR_HREF"}]),
     ),
     'common.page_title': SelectorEntry(
         key='common.page_title',
@@ -200,7 +206,7 @@ REGISTRY = {
         key='common.work_link',
         description='общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода',
         risk='medium',
-        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "a,href=RE_WORK_LINK"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[href*=\"/work/\"]"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[href^=\"/work/\"]"}]),
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "a,href=RE_WORK_LINK"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[href*=\"/work/\"]"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[href^=\"/work/\"], a[href^=\"/author/\"]"}]),
     ),
     'content_edit.add_item_button': SelectorEntry(
         key='content_edit.add_item_button',
@@ -333,6 +339,12 @@ REGISTRY = {
         description='метаданные издания; логическая DOM-зависимость текущего кода',
         risk='high',
         variants=_v([{"kind": "bs4", "methods": ["find"], "value": "a,class_=bc-info__link,href=RE_PUBLISHER"}, {"kind": "bs4", "methods": ["find"], "value": "a,href=RE_PUBLISHER"}]),
+    ),
+    'edition_metadata.series_links': SelectorEntry(
+        key='edition_metadata.series_links',
+        description="серия издания: heading «Серия:» + ссылки bc-edition__link; разметка подтверждена реальным dump-файлом страницы книги",
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "span,class_=bc-edition__heading"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,class_=bc-edition__link"}]),
     ),
     'common.next_flight_script': SelectorEntry(
         key='common.next_flight_script',

@@ -334,6 +334,7 @@ def parse_author_page_books(soup):
 
         year = ""
         publisher = ""
+        series = ""
         for tr in li.find_all("tr"):
             col1 = tr.find("td", class_="book-item-edition__col1")
             if not col1:
@@ -349,6 +350,18 @@ def parse_author_page_books(soup):
             elif "издательство" in label:
                 pub_a = val_td.find("a")
                 publisher = (pub_a or val_td).get_text(strip=True)
+            elif "серия" in label:
+                # серия — такая же label/value строка в стандартном списке;
+                # может быть несколько ссылок — собираем все
+                series_links = val_td.find_all("a")
+                if series_links:
+                    series = ", ".join(
+                        dict.fromkeys(
+                            a.get_text(strip=True) for a in series_links if a.get_text(strip=True)
+                        )
+                    )
+                else:
+                    series = val_td.get_text(strip=True)
 
         is_volume = bool(RE_VOLUME_TAG.search(title) or RE_SET_TAG.search(title))
         is_collection = bool(RE_COLLECTION_TAG.search(title))
@@ -367,6 +380,7 @@ def parse_author_page_books(soup):
                 "title": title,
                 "year": year,
                 "publisher": publisher,
+                "series": series,
                 "cover": cover,
                 "authors": authors,
                 "is_volume": is_volume,
@@ -392,6 +406,7 @@ def merge_parsed_books(raw_html, dom_html):
                 fb = fb_map.get(b["url"], {})
                 b["year"] = b["year"] or fb.get("year", "")
                 b["publisher"] = b["publisher"] or fb.get("publisher", "")
+                b["series"] = b.get("series", "") or fb.get("series", "")
         return books_raw
     return books_dom
 
@@ -463,6 +478,36 @@ def _parse_edition_html(html, edition_url):
         if pub_match:
             publisher = pub_match.get_text(strip=True)
 
+    series = ""
+    detail_series = detail.get("series") or detail.get("pubseries") or []
+    series_names = []
+    if isinstance(detail_series, list):
+        for s_item in detail_series:
+            if isinstance(s_item, dict):
+                s_name = (s_item.get("title") or s_item.get("name") or "").strip()
+            else:
+                s_name = str(s_item).strip()
+            if s_name:
+                series_names.append(s_name)
+    elif isinstance(detail_series, str) and detail_series.strip():
+        series_names.append(detail_series.strip())
+    if series_names:
+        series = ", ".join(dict.fromkeys(series_names))
+    if not series:
+        # классическая разметка: <span class="bc-edition__heading">Серия:</span>
+        # затем ссылки a.bc-edition__link (подтверждено реальным dump'ом)
+        for heading in soup.find_all("span", class_="bc-edition__heading"):
+            if "серия" not in heading.get_text(strip=True).lower():
+                continue
+            item_li = heading.find_parent("li")
+            if not item_li:
+                continue
+            links = item_li.find_all("a", class_="bc-edition__link")
+            names = [a.get_text(strip=True) for a in links if a.get_text(strip=True)]
+            if names:
+                series = ", ".join(dict.fromkeys(names))
+                break
+
     cover = ""
     if detail.get("cover_url"):
         cover = str(detail["cover_url"]).strip()
@@ -519,6 +564,7 @@ def _parse_edition_html(html, edition_url):
         "year": year,
         "isbn": isbn,
         "publisher": publisher,
+        "series": series,
         "label": label,
         "contents": unique_contents,
         "cover": cover,
@@ -532,6 +578,7 @@ def _error_edition(url):
         "year": "",
         "isbn": "",
         "publisher": "",
+        "series": "",
         "label": "Ошибка",
         "contents": [],
         "cover": "",

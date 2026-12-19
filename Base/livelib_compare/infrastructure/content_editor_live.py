@@ -125,6 +125,7 @@ class ContentEditor:
         self.ctx = None
         self.page = None
         self.author_surname = ""
+        self.page_authors = []
         self._last_alert = [None]
 
     # ── Lifecycle ──
@@ -280,17 +281,35 @@ class ContentEditor:
         return True
 
     def _extract_author(self):
-        """Extract author surname from the current book page."""
+        """Extract author surname(s) from the current book page.
+
+        Авторы извлекаются только из шапки книги (.bc-header): на странице
+        множество посторонних /author/ ссылок из рекомендаций и подборок —
+        для безавторных книг первая такая ссылка давала чужую фамилию
+        в фильтр скоринга. Для многовторых сборников сохраняем всех авторов
+        в page_authors — fallback-фильтр используется только когда автор один.
+        """
         try:
             html_tmp = self.page.content()
             soup_tmp = BeautifulSoup(html_tmp, "html.parser")
-            for a in soup_tmp.find_all("a", href=RE_AUTHOR_HREF):
+            header = soup_tmp.select_one(".bc-header") or soup_tmp
+            authors = []
+            for a in header.find_all("a", href=RE_AUTHOR_HREF):
                 name = a.get_text(strip=True)
-                if name and len(name) > 2:
-                    parts = name.split()
-                    self.author_surname = parts[-1] if parts else ""
-                    self.log_queue.put(f"[+] Автор: {name}")
-                    return
+                if name and len(name) > 2 and name not in authors:
+                    authors.append(name)
+            self.page_authors = authors
+            if authors:
+                parts = authors[0].split()
+                self.author_surname = parts[-1] if parts else ""
+                if len(authors) == 1:
+                    self.log_queue.put(f"[+] Автор: {authors[0]}")
+                else:
+                    self.log_queue.put(
+                        f"[+] Соавторы ({len(authors)}): "
+                        f"{', '.join(authors[:5])}{'...' if len(authors) > 5 else ''}"
+                    )
+                return
         except Exception:
             pass
         if not self.author_surname:
@@ -495,8 +514,12 @@ class ContentEditor:
         If item_author is different, use item_author surname.
         """
         if not item_author:
-            # No explicit author → same as page author → use page author
-            return self.author_surname or ""
+            # Fallback на автора книги только когда он единственный: у многовторых
+            # сборников подстановка одного из соавторов давала ложный бонус
+            # произведениям одного автора и занижала корректные совпадения остальных
+            if len(self.page_authors) <= 1:
+                return self.author_surname or ""
+            return ""
         parts = item_author.split()
         surname = parts[-1] if parts else ""
         if surname and self.author_surname:
