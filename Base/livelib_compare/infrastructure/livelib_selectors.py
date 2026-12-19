@@ -192,9 +192,9 @@ REGISTRY = {
     ),
     'book_page.series_classic': SelectorEntry(
         key='book_page.series_classic',
-        description='Ссылки на серии в классической серверной разметке страницы книги (блок bc-edition); при изменении вёрстки серии не извлекаются',
+        description='Ссылки на авторские циклы (/series/) и издательские серии (/pubseries/) в классической серверной разметке страницы книги (блок bc-edition); при изменении вёрстки серии не извлекаются',
         risk='medium',
-        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "ul,class_=bc-edition"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('^/series/')"}]),
+        variants=_v([{"kind": "bs4", "methods": ["find"], "value": "ul,class_=bc-edition"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('^/(series|pubseries)/')"}]),
     ),
     'common.author_link': SelectorEntry(
         key='common.author_link',

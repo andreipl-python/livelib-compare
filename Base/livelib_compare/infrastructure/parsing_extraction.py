@@ -435,8 +435,9 @@ def extract_series_from_book_html(html):
 
     Поддерживает оба формата страниц LiveLib: современную (серия в
     detailed-запросе dehydrated state) и классическую серверную разметку
-    (ссылки /series/ в блоке bc-edition). Номер книги в цикле
-    (", книга №N") в название серии не входит.
+    (ссылки /series/ и /pubseries/ в блоке bc-edition — авторские циклы
+    и издательские серии). Номер книги в цикле (", книга №N") в название
+    серии не входит.
     """
     if not html:
         return ""
@@ -445,7 +446,7 @@ def extract_series_from_book_html(html):
     soup = BeautifulSoup(html, "html.parser")
     edition_block = soup.find("ul", class_="bc-edition")
     if edition_block:
-        for link in edition_block.find_all("a", href=re.compile(r"^/series/")):
+        for link in edition_block.find_all("a", href=re.compile(r"^/(series|pubseries)/")):
             name = re.sub(r",\s*книга\s*№\s*\d+\s*$", "", link.get_text(strip=True)).strip()
             if name:
                 names.append(name)

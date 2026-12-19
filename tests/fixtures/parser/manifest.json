@@ -57,6 +57,10 @@
   "book_page_classic_series.html": {
    "type": "book_page_classic_series",
    "description": "Classic server-rendered book page fragment: series links in bc-edition block with book number suffix in link text."
+  },
+  "book_page_classic_pubseries.html": {
+   "type": "book_page_classic_pubseries",
+   "description": "Classic server-rendered book page fragment: publisher series link (/pubseries/) in bc-edition block."
   }
  }
 }

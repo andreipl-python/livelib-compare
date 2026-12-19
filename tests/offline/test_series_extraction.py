@@ -100,6 +100,17 @@ def test_extract_series_from_classic_markup():
     assert extract_series_from_book_html(html) == "Волшаны"
 
 
+def test_extract_series_classic_pubseries():
+    """Издательская серия в классической разметке — ссылка /pubseries/."""
+    import os
+    fixture = os.path.join(
+        os.path.dirname(__file__), "..", "fixtures", "parser", "book_page_classic_pubseries.html"
+    )
+    with open(fixture, encoding="utf-8") as f:
+        html = f.read()
+    assert extract_series_from_book_html(html) == "Другая реальность"
+
+
 def test_extract_series_classic_multiple_series():
     """Несколько серий в классической разметке собираются без дублей."""
     html = """
