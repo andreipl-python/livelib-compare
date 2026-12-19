@@ -28,15 +28,29 @@ function startAuthorParsing(){
     const url=document.getElementById('viz-url-input').value.trim();
     const err=document.getElementById('error-msg');err.textContent='';
     if(!url||!url.includes('livelib.ru/author/')){err.textContent='Введите корректную ссылку на страницу автора LiveLib';return}
+    const seriesCb=document.getElementById('viz-with-series');
+    const withSeries=!seriesCb||seriesCb.checked;
+    try{localStorage.setItem('llc-viz-with-series',withSeries?'1':'0')}catch(e){}
     currentMode='viz';vizSaveId=null;
     disableInputs(true);
     resetTerminal();
-    LLC.api.parseAuthor({url})
+    LLC.api.parseAuthor({url,with_series:withSeries})
     .then(data=>{
         if(data.error){err.textContent=data.error;disableInputs(false);return}
         currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
     }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
 }
+
+/* Восстановление запомненного выбора «собирать серии» при загрузке */
+(function(){
+    try{
+        const saved=localStorage.getItem('llc-viz-with-series');
+        if(saved!==null){
+            const cb=document.getElementById('viz-with-series');
+            if(cb)cb.checked=saved==='1';
+        }
+    }catch(e){}
+})();
 
 function loadVizResults(taskId){
     LLC.api.taskResults(taskId).then(data=>{

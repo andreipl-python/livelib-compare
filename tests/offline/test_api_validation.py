@@ -221,3 +221,17 @@ def test_schemas_module_has_no_runtime_side_effects():
     )
     assert out.returncode == 0, out.stderr
     assert "ok" in out.stdout
+
+
+def test_parse_author_with_series_defaults_true_and_accepts_false(client):
+    """Флаг with_series опционален: по умолчанию серии собираются."""
+    from livelib_compare.interfaces.api.schemas import parse_parse_author_payload
+
+    payload = parse_parse_author_payload(
+        {"url": "https://www.livelib.ru/author/12345/latest/paper-x"}
+    )
+    assert payload.with_series is True
+    payload_off = parse_parse_author_payload(
+        {"url": "https://www.livelib.ru/author/12345/latest/paper-x", "with_series": False}
+    )
+    assert payload_off.with_series is False

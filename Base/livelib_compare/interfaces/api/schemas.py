@@ -54,6 +54,7 @@ class ParseBooksPayload:
 @dataclass
 class ParseAuthorPayload:
     url: str
+    with_series: bool = True
 
 
 @dataclass
@@ -136,7 +137,7 @@ def parse_parse_author_payload(body):
         raise ValidationError(
             "Некорректный URL автора. Формат: https://www.livelib.ru/author/12345/latest/paper-... или /top/paper-..."
         )
-    return ParseAuthorPayload(url=url)
+    return ParseAuthorPayload(url=url, with_series=bool(body.get("with_series", True)))
 
 
 def enrich_items_with_premod(items, premod_results):

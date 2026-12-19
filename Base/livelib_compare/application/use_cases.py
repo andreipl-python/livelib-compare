@@ -33,9 +33,9 @@ class LaunchParserTaskUseCase:
             "parse_books", self._workers.run_books_parser, (urls,)
         )
 
-    def launch_author(self, url):
+    def launch_author(self, url, with_series=True):
         return self._task_launcher.launch(
-            "parse_author", self._workers.run_author_parser, (url,)
+            "parse_author", self._workers.run_author_parser, (url, with_series)
         )
 
 

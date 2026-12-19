@@ -86,7 +86,7 @@ def test_parser_task_use_case_launches_correct_task_types_and_args():
         {
             "task_type": "parse_author",
             "worker": workers.run_author_parser,
-            "args": ("url-a",),
+            "args": ("url-a", True),
             "pass_task_id": False,
         },
     ]
@@ -180,3 +180,14 @@ def test_routes_do_not_create_tasks_or_browser_sessions_directly():
         assert "sync_playwright" not in imported, name
         assert "browser" not in imported, name
         assert "BrowserSession" not in imported, name
+
+
+def test_launch_author_with_series_flag_is_passed_through():
+    """with_series=False прокидывается в worker args (пропуск догрузки серий)."""
+    launcher = FakeLauncher()
+    workers = FakeParseWorkers()
+    use_case = LaunchParserTaskUseCase(launcher, workers)
+
+    use_case.launch_author("url-a", with_series=False)
+
+    assert launcher.calls[-1]["args"] == ("url-a", False)

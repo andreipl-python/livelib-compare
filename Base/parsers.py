@@ -955,8 +955,12 @@ def enrich_author_books_series(sess, all_books, log_queue, cancel_event):
         log_queue.put(f"[+] Серии догружены: найдено у {found} книг")
 
 
-def run_author_parser(url, log_queue, result_holder, cancel_event):
-    """Parse all books from an author listing page (with pagination)."""
+def run_author_parser(url, with_series, log_queue, result_holder, cancel_event):
+    """Parse all books from an author listing page (with pagination).
+
+    `with_series=False` пропускает догрузку серий со страниц книг —
+    сбор идёт в разы быстрее, но поле series остаётся пустым.
+    """
     sess = ManagedBrowserSession(log_queue)
     try:
         log_queue.put(f"[*] Открываю страницу автора...")
@@ -1095,7 +1099,7 @@ def run_author_parser(url, log_queue, result_holder, cancel_event):
 
         log_queue.put(f"\n[+] Всего найдено: {len(all_books)} книг")
 
-        if not cancel_event.is_set():
+        if with_series and not cancel_event.is_set():
             enrich_author_books_series(sess, all_books, log_queue, cancel_event)
 
         result_holder["books"] = all_books

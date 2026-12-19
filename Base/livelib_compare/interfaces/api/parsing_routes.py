@@ -29,5 +29,5 @@ def start_parse_books():
 @bp.route("/parse_author", methods=["POST"])
 def start_parse_author():
     payload = parse_parse_author_payload(request.json or {})
-    task_id = get_container().parser_tasks.launch_author(payload.url)
+    task_id = get_container().parser_tasks.launch_author(payload.url, payload.with_series)
     return jsonify({"task_id": task_id})
