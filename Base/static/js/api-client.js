@@ -118,6 +118,9 @@ window.LLC = window.LLC || {};
         updateApply() {
             return request('/api/update/apply', { method: 'POST' });
         },
+        openExternal(url) {
+            return request('/api/open-external', { method: 'POST', body: { url: url } });
+        },
 
         // ── parsing tasks ──
         parseEditions(url) {

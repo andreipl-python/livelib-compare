@@ -235,3 +235,19 @@ def test_parse_author_with_series_defaults_true_and_accepts_false(client):
         {"url": "https://www.livelib.ru/author/12345/latest/paper-x", "with_series": False}
     )
     assert payload_off.with_series is False
+
+
+def test_open_external_validates_scheme_and_calls_webbrowser(client, monkeypatch):
+    """http/https открываются системным браузером; прочее отклоняется."""
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url))
+
+    resp = client.post("/api/open-external", json={"url": "https://www.livelib.ru/book/1"})
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ok": True}
+    assert opened == ["https://www.livelib.ru/book/1"]
+
+    for bad in ("javascript:alert(1)", "file:///etc/passwd", "", None):
+        resp = client.post("/api/open-external", json={"url": bad})
+        assert resp.status_code == 400, bad
+    assert opened == ["https://www.livelib.ru/book/1"]

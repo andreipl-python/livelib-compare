@@ -41,6 +41,27 @@ document.addEventListener('click',dispatchAttr('data-action'));
 document.addEventListener('change',dispatchAttr('data-action-change'));
 document.addEventListener('input',dispatchAttr('data-action-input'));
 
+/* Внешние ссылки открываются в системном браузере пользователя, а не внутри
+   app-окна (у него отдельный профиль без сессий и вкладок пользователя).
+   Capture-фаза — перехват раньше любой навигации и делегированных handlers. */
+document.addEventListener('click',function(e){
+    if(e.defaultPrevented||e.button!==0)return;
+    const a=e.target.closest?e.target.closest('a[href]'):null;
+    if(!a)return;
+    const href=a.getAttribute('href')||'';
+    if(!/^https?:\/\//i.test(href))return;
+    try{
+        if(new URL(href).host===location.host)return; // внутренняя навигация
+    }catch(err){return}
+    e.preventDefault();
+    e.stopPropagation();
+    if(window.LLC&&LLC.api&&LLC.api.openExternal){
+        LLC.api.openExternal(href).catch(()=>{window.open(href,'_blank')});
+    }else{
+        window.open(href,'_blank');
+    }
+},true);
+
 // вспомогательное: числовой аргумент
 function intArg(el){return parseInt(el.dataset.arg,10);}
 

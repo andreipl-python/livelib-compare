@@ -1490,6 +1490,30 @@
         "409 если установщик не скачан; после ответа процесс завершается, Inno Setup заменяет файлы и перезапускает приложение"
       ],
       "discrepancies": []
+    },
+    {
+      "path": "/api/open-external",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string, http(s) URL"
+      },
+      "success_response_keys": {
+        "ok": "boolean"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "openExternal"
+      ],
+      "task_type": null,
+      "notes": [
+        "открывает внешнюю ссылку в системном браузере пользователя (webbrowser.open)"
+      ],
+      "discrepancies": []
     }
   ]
 }
