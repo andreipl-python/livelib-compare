@@ -111,7 +111,8 @@ function applyVizFilters(){
     const ser=document.getElementById('viz-filter-series')?.value||'';
     // серия книги — список через запятую: точное совпадение одного из значений
     if(ser)eds=eds.filter(b=>(b.series||'').split(',').map(s=>s.trim()).includes(ser));
-    if(q)eds=eds.filter(b=>(b.title||'').toLowerCase().includes(q)||(b.year&&String(b.year).includes(q)));
+    if(q)eds=eds.filter(b=>(b.title||'').toLowerCase().includes(q)||(b.year&&String(b.year).includes(q))
+        ||(b.authors||[]).some(a=>a.toLowerCase().includes(q)));
     if(favOnly)eds=eds.filter(b=>isFavorite(b.url));
     const sortFn=sort==='year-asc'?(a,b)=>(+(a.year)||9999)-(+(b.year)||9999)
         :sort==='year-desc'?(a,b)=>(+(b.year)||0)-(+(a.year)||0)
@@ -168,7 +169,7 @@ function renderVizCards(){
             <div class="viz-card-cover">${cover}</div>
             <div class="viz-card-body">
                 <div class="viz-card-title">${escHtml(stripAuthor(b.title))}</div>
-                ${(b.authors&&b.authors.length)?`<div class="viz-card-authors">${b.authors.map(a=>escHtml(a)).join(', ')}</div>`:''}
+                ${vizAuthorsHtml(b.authors,vizAuthorName)}
                 <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
                 ${badges}
                 <div class="viz-card-links"><a class="viz-card-link" href="${escHtml(b.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a><a class="viz-card-link" href="#" data-action="goto-content-url" data-arg="${escHtml(b.url)}" style="color:#e67e22" title="Заполнить содержание этой книги">Содержание &#9998;</a></div>
@@ -176,6 +177,23 @@ function renderVizCards(){
         </div>`);
     });
     initVizDragDrop();
+}
+
+/* Авторы книги на карточке отдельным списком в порядке LiveLib.
+   Собираемый автор (страница которого разбирается) из списка исключается —
+   он и так общий для всех карточек; остаются другие авторы сборника.
+   В списке книг автора LiveLib отдаёт всех авторов сборника в том же
+   порядке, что и на странице книги, — дозагрузка страниц книг не нужна. */
+function vizAuthorsHtml(authors,mainName){
+    const list=(authors||[]).filter(Boolean);
+    if(!list.length)return '';
+    const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+    const main=norm(mainName);
+    const others=main?list.filter(a=>norm(a)!==main):list;
+    if(!others.length)return '';
+    const label=others.length<list.length?'Другие авторы':(list.length>1?'Авторы':'Автор');
+    const count=others.length>2?` (${others.length})`:'';
+    return `<div class="viz-card-authors"><span class="viz-authors-label">${label}${count}:</span> ${others.map(a=>escHtml(a)).join(', ')}</div>`;
 }
 
 function setVizView(mode){

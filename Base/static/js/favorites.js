@@ -90,7 +90,7 @@ function renderFavCards(){
             <div class="viz-card-cover">${cover}</div>
             <div class="viz-card-body">
                 <div class="viz-card-title">${escHtml(stripAuthor(b.title))}</div>
-                ${(b.authors&&b.authors.length)?`<div class="viz-card-authors">${b.authors.map(a=>escHtml(a)).join(', ')}</div>`:''}
+                ${typeof vizAuthorsHtml==='function'?vizAuthorsHtml(b.authors,''):''}
                 <div class="viz-card-meta">${b.year||''}${b.publisher?' · '+escHtml(b.publisher):''}</div>
                 <div class="viz-card-links"><a class="viz-card-link" href="${escHtml(b.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a><a class="viz-card-link" href="#" data-action="goto-content-url" data-arg="${escHtml(b.url)}" style="color:#e67e22">Содержание &#9998;</a></div>
             </div>

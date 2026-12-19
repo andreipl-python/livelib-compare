@@ -340,6 +340,32 @@ def test_parse_author_page_books_duplicate_author_links_are_deduplicated_in_orde
     assert books[0]["is_anthology"] is True
 
 
+def test_parse_author_page_books_keeps_full_anthology_author_list_in_site_order():
+    """Сборник: все авторы из блока авторов в порядке LiveLib (как на странице книги)."""
+    names = ["Константин Симонов", "Михаил Алексеев", "Николай Атаров", "Борис Полевой",
+             "Александр Серафимович", "Борис Горбатов", "Борис Зубавин", "Алексей Толстой",
+             "Сергей Алексеев", "Галина Николаева", "Виктор Полторацкий", "Николай Терехов",
+             "Павел Шебунин", "Константин Новоспасский", "Михаил Лобачев",
+             "Константин Финогенов", "Василий Коротеев"]
+    links = "".join(
+        f'<a class="book-item__author author-item" href="/author/{1000 + i}-a{i}" title="{n}">{n}</a>'
+        for i, n in enumerate(names)
+    )
+    html = f"""
+    <ul><li class="book-item__item">
+      <a class="book-item__title" href="/book/1005646693-russkij-harakter">Русский характер (Рассказы, очерки, статьи) (сборник)</a>
+      <div class="book-card-tile__authors-block">{links}</div>
+      <div class="book-item-desc">В сборник включены рассказы А. Серафимовича, А. Толстого и других.</div>
+    </li></ul>
+    """
+
+    books = parse_author_page_books(BeautifulSoup(html, "html.parser"))
+
+    assert books[0]["authors"] == names
+    assert books[0]["is_anthology"] is True
+    assert books[0]["is_collection"] is True
+
+
 def test_get_author_page_count_prefers_explicit_last_page_link():
     assert get_author_page_count(_soup("author_page.html")) == 4
 
