@@ -144,16 +144,27 @@ runtime offline) → опционально portable ZIP (`--zip`).
 Автообновление и запуск (2025-12):
 
 - `Base/updater.py` — проверка GitHub Releases (`andreipl-python/livelib-compare`,
-  публичный repo, API без аутентификации) при старте и далее раз в час
-  (`CHECK_INTERVAL_SECONDS`); скачивание setup.exe в temp; `launch_installer()`
-  запускает Inno `/VERYSILENT`, после чего приложение завершается, а installer
-  дожидается освобождения mutex (`AppMutex=LiveLibCompareSingleInstance`,
-  CloseApplications) и перезапускает приложение (postinstall run);
+  публичный repo, API без аутентификации; IPv4-first и fallback через github.com
+  HTML — часть машин с битым IPv6 не достигает api.github.com из Python) при старте
+  и далее раз в час (`CHECK_INTERVAL_SECONDS`); скачивание setup.exe в temp;
+  `launch_installer()` запускает Inno `/VERYSILENT` не напрямую, а через
+  batch-посредник с задержкой 5с — Inno проверяет `AppMutex` в первые
+  миллисекунды старта и в тихом режиме молча прерывается, если приложение ещё
+  живо (подтверждено логами `/LOG`); задержка даёт приложению умереть и
+  освободить mutex. При применении обновления app-окно закрывается
+  (`appwindow.close_app_window`) — иначе перезапущенная версия активирует
+  старое мёртвое окно по совпадению заголовка; при свободном mutex тихая
+  установка проходит и postinstall перезапускает приложение даже в /VERYSILENT;
 - `Base/single_instance.py` — win32 named mutex: повторный запуск exe не создаёт
   второй сервер/иконку, а открывает окно уже работающего экземпляра;
 - `Base/appwindow.py` — интерфейс открывается в app-окне Chrome/Edge
   (`--app=url`): отдельное окно без вкладок со своей иконкой в панели задач
-  и Alt+Tab; fallback — браузер по умолчанию;
+  и Alt+Tab; fallback — браузер по умолчанию. Окно запускается с отдельным
+  `--user-data-dir` (`%LOCALAPPDATA%\LiveLibCompare\appwindow_profile`) и
+  `--force-dark-mode`: только в собственном экземпляре флаг применяется
+  (в уже запущенном браузере пользователя он игнорируется) — тёмная строка
+  заголовка независимо от темы Windows; плата — окно не разделяет сессии
+  основного браузера;
 - фирменная иконка `Base/static/icons/` (PNG + app.ico): exe, ярлыки, трей,
   favicon и PWA-manifest (`static/manifest.json`) — Chrome/Edge берут иконку
   app-окна из манифеста;
