@@ -1,0 +1,105 @@
+"""Tests единого MergePlan формата и dry-run/preview service (LLC-039)."""
+
+import pytest
+
+from livelib_compare.application.preview import (
+    available_policies,
+    build_merge_preview,
+)
+from livelib_compare.domain.content import (
+    ContentItem,
+    ExistingContentRow,
+    MergeActionType,
+    MergePlan,
+)
+from livelib_compare.domain.policies import plan_smart_merge, plan_update
+
+pytestmark = pytest.mark.offline
+
+
+def row(cid, title, is_section=False, work_id="", position=0):
+    return ExistingContentRow.from_dict(
+        {"content_id": cid, "title": title, "is_section": is_section,
+         "work_id": work_id, "position": position}
+    )
+
+
+def item(title, pages="", is_separator=False):
+    return ContentItem(search_title=title, pages=pages, is_separator=is_separator)
+
+
+def test_both_policies_share_one_plan_format():
+    for plan in (plan_smart_merge([], []), plan_update([], [])):
+        assert isinstance(plan, MergePlan)
+        data = plan.to_dict()
+        assert set(data) == {"policy", "actions", "summary", "destructive_counts"}
+        assert set(data["destructive_counts"]) == {"delete", "replace", "uncertain"}
+
+
+def test_destructive_counts_reflect_delete_replace_uncertain():
+    items = [item("Шквал", pages="5-31")]
+    rows = [
+        row("c1", "Шквал", position=0),
+        row("c2", "Постороннее", position=1),
+    ]
+    preview = build_merge_preview("update", items, rows)
+    counts = preview["destructive_counts"]
+    assert counts["delete"] == 1  # c2 ноль кандидатов
+    # replace в update не планируется
+    assert counts["replace"] == 0
+
+    preview = build_merge_preview("smart_merge", items, rows[:1])
+    assert preview["destructive_counts"]["replace"] == 1
+    assert preview["destructive_counts"]["delete"] == 0
+
+
+def test_preview_lines_are_human_readable_and_cover_actions():
+    preview = build_merge_preview(
+        "smart_merge", [item("Шквал"), item("Новое")], [row("c1", "Шквал")]
+    )
+    text = chr(10).join(preview["lines"])
+    assert "Оставить" in text and "Шквал" in text
+    assert "Добавить" in text and "Новое" in text
+    # reorder marker не порождает шумной строки
+    assert "Переупорядочить" not in text
+
+
+def test_uncertain_actions_require_review_and_are_marked():
+    preview = build_merge_preview(
+        "smart_merge", [item("Шквал", pages="5-31")], [row("c1", "Шквал море")]
+    )
+    assert preview["requires_review"] is True
+    assert any("[требует review]" in line for line in preview["lines"])
+
+
+def test_confident_plan_does_not_require_review():
+    preview = build_merge_preview("smart_merge", [item("Шквал")], [row("c1", "Шквал")])
+    assert preview["requires_review"] is False
+
+
+def test_preview_plan_is_serializable_for_diagnostics():
+    import json
+
+    preview = build_merge_preview("update", [item("Шквал")], [row("c1", "Шквал")])
+    # plan можно сохранить в diagnostics/report — strict JSON round-trip
+    encoded = json.dumps(preview, ensure_ascii=False)
+    decoded = json.loads(encoded)
+    assert decoded["plan"]["policy"] == "update"
+
+
+def test_unknown_policy_rejected_with_available_list():
+    with pytest.raises(ValueError) as exc:
+        build_merge_preview("unknown", [], [])
+    assert "smart_merge" in str(exc.value)
+
+
+def test_available_policies_match_planners():
+    assert available_policies() == ["smart_merge", "update"]
+
+
+def test_domain_plan_has_no_ui_strings():
+    """Не смешиваем UI текст с domain model: русские labels живут только
+    в application preview service, domain reasons — технические пояснения."""
+    plan = plan_smart_merge([item("Шквал")], [row("c1", "Шквал")])
+    for action in plan.actions:
+        assert not action.reason.startswith(("Оставить", "Добавить", "Удалить"))

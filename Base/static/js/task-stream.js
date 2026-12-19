@@ -1,0 +1,182 @@
+/*
+ * Модуль task stream/state (LLC-067).
+ *
+ * Инкапсулирует инфраструктуру SSE задач, чтобы features не дублировали
+ * stream handling:
+ * - EventSource lifecycle (open/close/cancel);
+ * - compatibility parser строковой формы SSE (`__DONE__`, `[n/m]`, log lines);
+ * - terminal rendering (lines, cursor-line, scroll) и progress state;
+ * - reconnect — нативный EventSource: backend event-sourced (LLC-026),
+ *   браузер автоматически шлёт Last-Event-ID, дублей/потерь нет.
+ *
+ * Mode-specific result loading НЕ находится здесь: controller вызывает
+ * explicit `onDone` handler, который предоставляет feature caller.
+ *
+ * Загружается после api-client.js и до app.js.
+ */
+window.LLC = window.LLC || {};
+
+(function () {
+    'use strict';
+
+    var DONE_SENTINEL = '__DONE__';
+
+    /**
+     * Compatibility parser строковой формы SSE.
+     * Возвращает {kind: 'done'|'progress'|'log', parsed, total, text}.
+     */
+    function parseMessage(msg) {
+        if (msg === DONE_SENTINEL) {
+            return { kind: 'done', text: msg };
+        }
+        var phaseMatch = msg.match(/^\[phase:([a-z_]+)\]\s*(.*)$/);
+        if (phaseMatch) {
+            return { kind: 'phase', phase: phaseMatch[1], phaseText: phaseMatch[2], text: msg };
+        }
+        var match = msg.match(/^\[(\d+)\/(\d+)\]/);
+        if (match) {
+            return {
+                kind: 'progress',
+                parsed: parseInt(match[1], 10),
+                total: parseInt(match[2], 10),
+                text: msg,
+            };
+        }
+        return { kind: 'log', text: msg };
+    }
+
+    /** CSS-класс log line по legacy маркерам сообщения. */
+    function classifyLogLine(msg) {
+        if (msg.indexOf('[!]') !== -1) return ' log-error';
+        if (msg.indexOf('[+]') !== -1 || msg.indexOf('Готово') !== -1) return ' log-info';
+        if (msg.indexOf('  ') === 0) return ' log-dim';
+        return '';
+    }
+
+    /** Русские имена фаз для structured progress (LLC-095). */
+    var PHASE_LABELS = {
+        delete: 'Удаление',
+        add: 'Добавление',
+        reorder: 'Перестановка',
+        search: 'Поиск',
+        read: 'Чтение содержания',
+    };
+
+    /** Mode-specific progress label — прежняя строковая форма сохранена. */
+    function progressLabel(mode, parsed, total) {
+        if (mode === 'content') return 'Добавляю ' + parsed + ' из ' + total + '...';
+        if (mode === 'content_search') return 'Поиск ' + parsed + ' из ' + total + '...';
+        if (mode === 'edit_load') return 'Загрузка ' + parsed + ' из ' + total + '...';
+        if (mode === 'viz') return 'Страница ' + parsed + ' из ' + total;
+        return 'Обрабатываю ' + parsed + ' из ' + total + '...';
+    }
+
+    /**
+     * Создаёт controller stream задачи.
+     *
+     * options:
+     * - taskId: string;
+     * - terminal: DOM element для log lines;
+     * - mode: текущий режим (для progress labels);
+     * - onDone(taskId, controller): explicit mode-specific result loading;
+     *   вызывается ПОСЛЕ закрытия stream. Отмена определяется handler'ом
+     *   по содержимому terminal (legacy contract);
+     * - onProgress(parsed, total): optional hook после стандартного update.
+     *
+     * DOM contract: обновляет #progress-bar/#progress-text/#hp-text,
+     * если они существуют (defensive — для будущих terminal variants).
+     *
+     * Возвращает {close(), cancel(), isClosed(), taskId}.
+     */
+    function createController(options) {
+        var taskId = options.taskId;
+        var terminal = options.terminal;
+        var mode = options.mode || '';
+        var onDone = options.onDone || function () {};
+        var onProgress = options.onProgress || null;
+        var closed = false;
+        var currentPhase = '';
+
+        var evtSource = LLC.api.createTaskStream(taskId);
+
+        function setText(id, text) {
+            var el = document.getElementById(id);
+            if (el) el.textContent = text;
+        }
+
+        function setWidth(id, width) {
+            var el = document.getElementById(id);
+            if (el) el.style.width = width;
+        }
+
+        function appendLine(msg) {
+            if (!terminal) return;
+            var line = document.createElement('div');
+            line.className = 'line' + classifyLogLine(msg);
+            line.textContent = msg;
+            terminal.appendChild(line);
+            var cursors = terminal.querySelectorAll('.cursor-line');
+            for (var i = 0; i < cursors.length; i++) {
+                cursors[i].classList.remove('cursor-line');
+            }
+            line.classList.add('cursor-line');
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        function close() {
+            if (closed) return;
+            closed = true;
+            evtSource.close();
+        }
+
+        evtSource.onmessage = function (event) {
+            var parsed = parseMessage(event.data);
+            if (parsed.kind === 'done') {
+                close();
+                onDone(taskId, controller);
+                return;
+            }
+            if (parsed.kind === 'phase') {
+                currentPhase = parsed.phase;
+                // фазовый маркер — визуальный разделитель в терминале
+                appendLine('── ' + (parsed.phaseText || parsed.phase) + ' ──');
+                return;
+            }
+            if (parsed.kind === 'progress') {
+                var pct = ((parsed.parsed / parsed.total) * 100).toFixed(0);
+                setWidth('progress-bar', pct + '%');
+                var phaseName = PHASE_LABELS[currentPhase] || '';
+                var label = phaseName
+                    ? phaseName + ' — ' + parsed.parsed + ' из ' + parsed.total + '...'
+                    : progressLabel(mode, parsed.parsed, parsed.total);
+                setText('progress-text', label);
+                setText('hp-text', parsed.parsed + '/' + parsed.total);
+                if (onProgress) onProgress(parsed.parsed, parsed.total);
+            }
+            appendLine(parsed.text);
+        };
+
+        var controller = {
+            taskId: taskId,
+            close: close,
+            isClosed: function () { return closed; },
+            /** Отмена задачи: POST cancel + close stream. */
+            cancel: function () {
+                close();
+                return LLC.api.cancelTask(taskId).catch(function () {
+                    // cancel best-effort: worker остановится на границе даже
+                    // при transient network failure запроса
+                });
+            },
+        };
+        return controller;
+    }
+
+    LLC.taskStream = {
+        parseMessage: parseMessage,
+        classifyLogLine: classifyLogLine,
+        progressLabel: progressLabel,
+        createController: createController,
+        DONE_SENTINEL: DONE_SENTINEL,
+    };
+})();

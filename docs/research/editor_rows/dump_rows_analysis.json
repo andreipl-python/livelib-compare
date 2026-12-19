@@ -1,0 +1,254 @@
+[
+  {
+    "content_id": "3640045",
+    "has_work_link": false,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Стихотворения",
+      "",
+      "редактировать удалить"
+    ],
+    "title_links": [],
+    "actions": [
+      "get_content(3640045, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640084",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Тройка Николай Некрасов",
+      "стихотворение",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1001952024",
+        "Тройка"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640084, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640168",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "«Блажен незлобивый поэт...» Николай Некрасов",
+      "стихотворение",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1002084178",
+        "«Блажен незлобивый поэт...»"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640168, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640210",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Поэт и гражданин Николай Некрасов",
+      "стихотворение",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1002560389",
+        "Поэт и гражданин"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640210, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640252",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Размышления у парадного подъезда Николай Некрасов",
+      "стихотворение",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1002082028",
+        "Размышления у парадного подъезда"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640252, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640294",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Крестьянские дети Николай Некрасов",
+      "поэма",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1000952785",
+        "Крестьянские дети"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640294, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640336",
+    "has_work_link": false,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Поэмы",
+      "",
+      "редактировать удалить"
+    ],
+    "title_links": [],
+    "actions": [
+      "get_content(3640336, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640339",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Железная дорога Николай Некрасов",
+      "стихотворение",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1000321206",
+        "Железная дорога"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640339, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  },
+  {
+    "content_id": "3640381",
+    "has_work_link": true,
+    "cell_classes": [
+      "center middle content-actionbar",
+      "p",
+      "p small",
+      "p"
+    ],
+    "cell_texts": [
+      "",
+      "Кому на Руси жить хорошо Николай Некрасов",
+      "поэма",
+      "редактировать удалить"
+    ],
+    "title_links": [
+      [
+        "https://www.livelib.ru/work/1000965989",
+        "Кому на Руси жить хорошо"
+      ],
+      [
+        "/author/22269-nikolaj-nekrasov",
+        "Николай Некрасов"
+      ]
+    ],
+    "actions": [
+      "get_content(3640381, 1008368740);",
+      "if (confirm('Вы действительно хотите удалить запись?')) location.href = '/conten"
+    ]
+  }
+]

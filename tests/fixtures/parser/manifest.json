@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "purpose": "Offline sanitized HTML fixtures for parser extraction tests. Fixtures are synthetic representative fragments, not authenticated session captures.",
+  "fixtures": {
+    "editions_list.html": {
+      "type": "editions_list",
+      "description": "Standard editions list with book-item__title links, duplicate URL and query/fragment cleanup case."
+    },
+    "editions_list_fallback.html": {
+      "type": "editions_list",
+      "description": "Fallback markup without book-item__title classes; generic book links must still be found."
+    },
+    "edition_book.html": {
+      "type": "edition_book",
+      "description": "Book/edition metadata page with title, year, ISBN, publisher, cover and duplicated/garbage work links."
+    },
+    "edition_book_edge.html": {
+      "type": "edition_book_edge",
+      "description": "Edition page with missing h1/metadata/cover and no linked works."
+    },
+    "author_page.html": {
+      "type": "author_page",
+      "description": "Standard author list with metadata rows, title attribute expansion, volume/collection/anthology flags, invalid row and pagination."
+    },
+    "author_page_raw_compact.html": {
+      "type": "author_page_raw",
+      "description": "Compact/raw author list variant without edition metadata, used to test DOM fallback merge."
+    },
+    "book_content.html": {
+      "type": "book_content",
+      "description": "Book content section with linked works, author and translator for fallback content extraction."
+    },
+    "book_content_edge.html": {
+      "type": "book_content_edge",
+      "description": "Book content edge cases: duplicated work link, garbage link and too-short title."
+    },
+    "modern_book_page.html": {
+      "type": "modern_book_page",
+      "description": "Modern public book/edition page with Next.js React Query dehydrated detail/contents/sections state."
+    },
+    "modern_editions_list.html": {
+      "type": "modern_editions_list",
+      "description": "Modern editions list page with dehydrated arts/editions detailed payload and no pagination."
+    },
+    "modern_editions_list_page1.html": {
+      "type": "modern_editions_list_page",
+      "description": "Modern editions list first page with next_page marker for public /~2 pagination."
+    },
+    "modern_editions_list_page2.html": {
+      "type": "modern_editions_list_page",
+      "description": "Modern editions list second page without next_page."
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# LiveLib Compare development/build dependencies
+# Includes the locked runtime environment.
+# Install from the project root:
+#   .\venv312\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+-r requirements.txt
+
+# Direct test/build dependencies
+pytest==8.3.4
+pyinstaller==6.18.0
+
+# Locked transitive test/build dependencies
+iniconfig==2.3.1
+pluggy==1.7.0
+packaging==26.0
+colorama==0.4.6; sys_platform == "win32"
+altgraph==0.17.5
+pefile==2024.8.26; sys_platform == "win32"
+pyinstaller-hooks-contrib==2026.0
+pywin32-ctypes==0.2.3; sys_platform == "win32"

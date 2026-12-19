@@ -12,6 +12,7 @@ import datetime
 from logging.handlers import RotatingFileHandler
 
 from config import APP_VERSION
+from diagnostics_sanitizer import sanitize_text, sanitize_value
 
 LOG_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
@@ -24,6 +25,21 @@ LOG_FILE = os.path.join(LOG_DIR, "livelib_compare.log")
 MAX_LOG_SIZE = 5 * 1024 * 1024  # 5 MB
 BACKUP_COUNT = 2
 
+class _SanitizingFormatter(logging.Formatter):
+    """Очищает финальную строку лога, включая rendered traceback."""
+
+    def format(self, record):
+        return sanitize_text(super().format(record))
+
+
+def _safe_log_value(value):
+    """Очищает значение для лога, не допуская падения logging из-за данных."""
+    try:
+        return sanitize_value(value)
+    except Exception:
+        return "<unserializable>"
+
+
 # ── Logger setup ──
 
 _logger = logging.getLogger("LiveLibCompare")
@@ -33,7 +49,7 @@ _handler = RotatingFileHandler(
     LOG_FILE, maxBytes=MAX_LOG_SIZE, backupCount=BACKUP_COUNT, encoding="utf-8"
 )
 _handler.setLevel(logging.DEBUG)
-_formatter = logging.Formatter("%(asctime)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+_formatter = _SanitizingFormatter("%(asctime)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 _handler.setFormatter(_formatter)
 _logger.addHandler(_handler)
 
@@ -53,12 +69,13 @@ def log_startup():
 
 def log_task_start(task_id, task_type, params=None):
     """Log the start of a background task."""
-    _logger.info(f"[TASK {task_id}] START {task_type}" + (f" | {params}" if params else ""))
+    safe_params = _safe_log_value(params) if params else None
+    _logger.info(f"[TASK {task_id}] START {task_type}" + (f" | {safe_params}" if safe_params else ""))
 
 
 def log_task_message(task_id, message):
     """Log a single task log message (from log_queue)."""
-    _logger.info(f"[TASK {task_id}] {message}")
+    _logger.info(f"[TASK {task_id}] {_safe_log_value(message)}")
 
 
 def log_task_end(task_id, task_type=""):
@@ -68,17 +85,17 @@ def log_task_end(task_id, task_type=""):
 
 def log_error(context, error):
     """Log an error."""
-    _logger.error(f"[ERROR] {context}: {error}")
+    _logger.error(f"[ERROR] {_safe_log_value(context)}: {_safe_log_value(error)}")
 
 
 def log_info(message):
     """Log a general info message."""
-    _logger.info(message)
+    _logger.info(_safe_log_value(message))
 
 
 def log_debug(message):
     """Log a debug message."""
-    _logger.debug(message)
+    _logger.debug(_safe_log_value(message))
 
 
 def get_log_file_path():

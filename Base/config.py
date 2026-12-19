@@ -15,7 +15,7 @@ def resource_path(relative_path):
     return os.path.join(os.path.abspath(os.path.dirname(__file__)), relative_path)
 
 
-APP_VERSION = "3.1.9"
+APP_VERSION = "3.2.5"
 BASE_URL = "https://www.livelib.ru"
 TASK_EXPIRY_SECONDS = 600
 MAX_PARALLEL_TABS = 4
@@ -25,14 +25,12 @@ MAX_PARALLEL_TABS = 4
 SAVED_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "LiveLibCompare", "saved"
 )
-os.makedirs(SAVED_DIR, exist_ok=True)
 
 VIZ_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
     "LiveLibCompare",
     "viz",
 )
-os.makedirs(VIZ_DIR, exist_ok=True)
 
 PW_PROFILE_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
@@ -43,8 +41,19 @@ PW_PROFILE_DIR = os.path.join(
 BROWSERS_PATH = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "ms-playwright"
 )
-# Force Playwright to use system AppData, not _MEIPASS
-os.environ["PLAYWRIGHT_BROWSERS_PATH"] = BROWSERS_PATH
+
+
+def init_runtime_paths():
+    """Явно инициализирует runtime directories и Playwright environment.
+
+    Вызывается из application factory/startup и перед прямым запуском браузера.
+    Идемпотентна: повторные вызовы безопасны. До вызова этой функции импорт
+    модуля не создаёт каталоги и не мутирует `os.environ`.
+    """
+    os.makedirs(SAVED_DIR, exist_ok=True)
+    os.makedirs(VIZ_DIR, exist_ok=True)
+    # Force Playwright to use system AppData, not _MEIPASS
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = BROWSERS_PATH
 
 SETTINGS_FILE = os.path.join(
     os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
@@ -52,7 +61,10 @@ SETTINGS_FILE = os.path.join(
     "settings.json",
 )
 
-_DEFAULT_TELEGRAM_BOT_TOKEN = "8615485194:AAGBqf4qtaKLpkMJcLqpYIuG6eBr0s0Zyyw"
+# LLC-061: hardcoded bot token удалён из исходного кода — встроенный токен
+# считается скомпрометированным (присутствовал в git-истории). Уведомления
+# работают только с явно настроенным пользователем token в settings.
+_DEFAULT_TELEGRAM_BOT_TOKEN = ""
 
 # ── Pre-compiled regex patterns ──
 
@@ -70,7 +82,7 @@ RE_VOLUME_TAG = re.compile(
 )
 RE_SET_TAG = re.compile(r"\bкомплект\b", re.IGNORECASE)
 RE_COLLECTION_TAG = re.compile(r"\bсборник\b", re.IGNORECASE)
-RE_AUTHOR_HREF = re.compile(r"^/author/\d+")
+RE_AUTHOR_HREF = re.compile(r"^(?:https?://(?:www\.)?livelib\.ru)?/author/\d+")
 
 # Content normalization patterns
 # Base genre stems — matching uses \w* suffix to catch plural/case forms
@@ -173,31 +185,26 @@ BLOCKED_DOMAINS = (
 
 
 # ── Settings management ──
+# LLC-059: файл настроек читается/пишется только через Settings Service;
+# эти функции — compatibility delegates с preserved legacy semantics
+# (default telegram_bot_token из встроенного значения).
+
+
+def _settings_service():
+    """Production Settings Service singleton (schema legacy-compatible)."""
+    from livelib_compare.application.settings_service import get_settings_service
+
+    return get_settings_service()
 
 
 def load_settings():
-    """Load settings from JSON file."""
-    defaults = {
-        "livelib_login": "",
-        "livelib_password": "",
-        "telegram_chat_id": "",
-        "telegram_bot_token": _DEFAULT_TELEGRAM_BOT_TOKEN,
-    }
-    try:
-        if os.path.exists(SETTINGS_FILE):
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            defaults.update(data)
-    except Exception:
-        pass
-    return defaults
+    """Load settings from JSON file (delegate Settings Service)."""
+    return _settings_service().load()
 
 
 def save_settings(data):
-    """Save settings to JSON file."""
-    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    """Save settings to JSON file (delegate Settings Service)."""
+    _settings_service().save(data)
 
 
 def get_credentials():

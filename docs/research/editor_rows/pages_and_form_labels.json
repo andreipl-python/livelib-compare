@@ -1,0 +1,62 @@
+{
+  "rows": [
+    {
+      "rowId": "content-tr4173902",
+      "titleCellHtml": " <a href=\"https://www.livelib.ru/work/1010805545\">Шквал</a><br> <a class=\"small\" href=\"/author/15795-boris-zhitkov\" title=\"Борис Житков\">Борис Житков</a> ",
+      "pagesText": "рассказ",
+      "pagesCellInnerRaw": "\n                    рассказ<br>            "
+    },
+    {
+      "rowId": "content-tr4173905",
+      "titleCellHtml": " <a href=\"https://www.livelib.ru/work/1000934780\">Николай Исаич Пушкин</a><br> <a class=\"small\" href=\"/author/15795-boris-zhitkov\" title=\"Борис Житков\">Борис Житков</a> ",
+      "pagesText": "рассказ",
+      "pagesCellInnerRaw": "\n                    рассказ<br>            "
+    },
+    {
+      "rowId": "content-tr4173908",
+      "titleCellHtml": " <a href=\"https://www.livelib.ru/work/1000934784\">Механик Салерно</a><br> <a class=\"small\" href=\"/author/15795-boris-zhitkov\" title=\"Борис Житков\">Борис Житков</a> ",
+      "pagesText": "рассказ",
+      "pagesCellInnerRaw": "\n                    рассказ<br>            "
+    },
+    {
+      "rowId": "content-tr4173911",
+      "titleCellHtml": " <a href=\"https://www.livelib.ru/work/1000934779\">«Мария» и «Мэри»</a><br> <a class=\"small\" href=\"/author/15795-boris-zhitkov\" title=\"Борис Житков\">Борис Житков</a> ",
+      "pagesText": "рассказ",
+      "pagesCellInnerRaw": "\n                    рассказ<br>            "
+    }
+  ],
+  "editForm": {
+    "radios": [
+      {
+        "value": "1",
+        "id": "content[is_section_yes]",
+        "checked": false,
+        "label": "Не произведение (название раздела книги, темы, части и т.д.)"
+      },
+      {
+        "value": "0",
+        "id": "content[is_work_new]",
+        "checked": false,
+        "label": "Существуюшее произведение"
+      },
+      {
+        "value": "2",
+        "id": "content[is_work_isset]",
+        "checked": false,
+        "label": "Новое произведение, добавить на сайт"
+      },
+      {
+        "value": "3",
+        "id": "",
+        "checked": true,
+        "label": ""
+      }
+    ],
+    "h3": "Редактирование пункта содержания",
+    "pagesLabel": "Страницы: например, 120-150",
+    "commentsLabel": "Комментарии:",
+    "saveOnclick": "<input type=\"button\" class=\"btn100\" name=\"btn_save\" onclick=\"save_content(4173902);\" value=\"Сохранить\">"
+  },
+  "mutations": [],
+  "blocked": []
+}

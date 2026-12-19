@@ -1,0 +1,1605 @@
+{
+ "schema_version": 1,
+ "purpose": "Статическая карта хрупких DOM-зависимостей активного кода. Она фиксирует текущее состояние и не подтверждает актуальность селекторов на реальных страницах LiveLib.",
+ "scope": {
+  "files": [
+   "Base/browser.py",
+   "Base/parsers.py",
+   "Base/livelib_compare/infrastructure/content_editor_live.py",
+   "Base/livelib_compare/application/content_workflows.py",
+   "Base/livelib_compare/infrastructure/parsing_extraction.py"
+  ],
+  "included_dependency_kinds": [
+   "строковые аргументы Playwright locator/get_by_text",
+   "DOM-селекторы внутри page.evaluate через querySelector/querySelectorAll/getElementById",
+   "структурные HTML-запросы BeautifulSoup find/find_all, включая class_, href, title и regex constants"
+  ],
+  "excluded": [
+   "Base/browser.py не содержит DOM-селекторов LiveLib; evaluate(\"1+1\") является технической проверкой страницы",
+   "аргументы fill/click/check у уже созданного locator не являются селекторами",
+   "регулярные выражения текста, ISBN, года, жанров и фильтрации служебных строк не являются DOM-селекторами"
+  ]
+ },
+ "entries": [
+  {
+   "key": "auth.email_login_text_fallback",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "get_by_text"
+     ],
+     "value": "Войти по почте или логину"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      223
+     ]
+    }
+   ]
+  },
+  {
+   "key": "auth.email_login_trigger",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "button:has-text('Войти по почте'), a:has-text('Войти по почте')"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      219
+     ]
+    }
+   ]
+  },
+  {
+   "key": "auth.login_input",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[type='text'], input[type='email']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      229
+     ]
+    }
+   ]
+  },
+  {
+   "key": "auth.login_state_control",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a:has-text('Войти'), button:has-text('Войти')"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      201,
+      252,
+      268
+     ]
+    }
+   ]
+  },
+  {
+   "key": "auth.password_input",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[type='password']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      227
+     ]
+    }
+   ]
+  },
+  {
+   "key": "auth.submit_button",
+   "description": "форма входа LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "button[type='submit']:has-text('Войти'), button:has-text('Войти')"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_login",
+     "lines": [
+      242
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_books.book_item",
+   "description": "карточки книг на странице автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "li,class_=book-item__item"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      305
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_books.cover_image",
+   "description": "карточки книг на странице автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "img"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      319
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_books.edition_label_cell",
+   "description": "карточки книг на странице автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "td,class_=book-item-edition__col1"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      338
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_books.edition_metadata_row",
+   "description": "карточки книг на странице автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "tr"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      337
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_books.edition_publisher_anchor",
+   "description": "карточки книг на странице автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "a"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      350
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_listing.standard_edition_first_column",
+   "description": "переключение и таблица стандартного списка автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "td.book-item-edition__col1"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "switch_to_standard_list",
+     "lines": [
+      241,
+      260,
+      266
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_listing.standard_editions_table",
+   "description": "переключение и таблица стандартного списка автора; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "table.book-item-edition"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "switch_to_standard_list",
+     "lines": [
+      242,
+      267
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_listing.standard_list_toggle",
+   "description": "переключение и таблица стандартного списка автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a.lists__toggle--large"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelector"
+     ],
+     "value": "a.lists__toggle--large"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "switch_to_standard_list",
+     "lines": [
+      246,
+      255
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_pagination.last_page_link",
+   "description": "пагинация страницы автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "a,class_=pagination__page,title=Последняя страница"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "get_author_page_count",
+     "lines": [
+      400
+     ]
+    }
+   ]
+  },
+  {
+   "key": "author_pagination.page_links",
+   "description": "пагинация страницы автора; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a,class_=pagination__page"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "get_author_page_count",
+     "lines": [
+      405
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_content.closed_details",
+   "description": "содержание книги и аккордеон информации; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "li.bc-info__item_with_sections details:not([open])"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "_collect_tab_html",
+     "lines": [
+      648
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_contents",
+     "lines": [
+      185
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      289
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_content.details_summary",
+   "description": "содержание книги и аккордеон информации; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "summary"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "_collect_tab_html",
+     "lines": [
+      650
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_contents",
+     "lines": [
+      189
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      291
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_content.section_content",
+   "description": "содержание книги и аккордеон информации; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "div,class_=bc-info__content"
+    },
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "li.bc-info__item_with_sections .bc-info__content"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelectorAll"
+     ],
+     "value": "li.bc-info__item_with_sections .bc-info__content"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      488
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "_collect_tab_html",
+     "lines": [
+      651
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_contents",
+     "lines": [
+      190
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      300,
+      313,
+      324,
+      534
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_content.section_header",
+   "description": "содержание книги и аккордеон информации; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "li.bc-info__item_with_sections .bc-info__header"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      298
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_content.section_item",
+   "description": "содержание книги и аккордеон информации; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "li,class_=bc-info__item_with_sections"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      487
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      533
+     ]
+    }
+   ]
+  },
+  {
+   "key": "book_listing.title_link",
+   "description": "элемент списка книг или изданий; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find",
+      "find_all"
+     ],
+     "value": "a,class_=book-item__title,href=True"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      306
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_links",
+     "lines": [
+      161
+     ]
+    }
+   ]
+  },
+  {
+   "key": "common.author_link",
+   "description": "общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a,href=RE_AUTHOR_HREF"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_extract_author",
+     "lines": [
+      283
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "parse_author_page_books",
+     "lines": [
+      357
+     ]
+    }
+   ]
+  },
+  {
+   "key": "common.page_title",
+   "description": "общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "h1"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      420
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_links",
+     "lines": [
+      133
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "run_author_parser",
+     "lines": [
+      861
+     ]
+    }
+   ]
+  },
+  {
+   "key": "common.work_link",
+   "description": "общий элемент или ссылка LiveLib; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a,href=RE_WORK_LINK"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelector"
+     ],
+     "value": "a[href*=\"/work/\"]"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelector"
+     ],
+     "value": "a[href^=\"/work/\"]"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "read_existing_rows",
+     "lines": [
+      772
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      491,
+      493
+     ]
+    },
+    {
+     "file": "Base/parsers.py",
+     "function": "parse_source_content",
+     "lines": [
+      324,
+      537
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.add_item_button",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#content-add"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "_smart_merge_content",
+     "lines": [
+      193,
+      256,
+      269,
+      284,
+      308,
+      321,
+      352,
+      365
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_content_filler",
+     "lines": [
+      771,
+      789,
+      818,
+      862,
+      921
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1369,
+      1431
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_one_search",
+     "lines": [
+      627
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_wait_page_ready",
+     "lines": [
+      371
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      431
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "search_work",
+     "lines": [
+      462
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.edit_page_link",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "li.bc-info__item_with_sections a[href*='contents']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "open_edit_page",
+     "lines": [
+      318
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.page_ready_marker",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a:has-text('Добавить новый пункт'), span:has-text('Добавить новый пункт')"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_check",
+     "lines": [
+      305
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.pages_input",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content[pages]'], input[name='pages'], #content-pages"
+    },
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[pages\\]'], input[name='pages'], #content-pages"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      401
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "click_option_and_save",
+     "lines": [
+      572
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "select_option_by_index",
+     "lines": [
+      745
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.popup_close_link",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a.a-close"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "close_popup",
+     "lines": [
+      349
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.popup_container",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "getElementById"
+     ],
+     "value": "content0"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "close_popup",
+     "lines": [
+      357
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.popup_overlay_cleanup",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelectorAll"
+     ],
+     "value": ".fancybox-overlay, .fancybox-wrap, .fancybox-opened"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "close_popup",
+     "lines": [
+      357
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.row_delete_candidates",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a[href*='delete_content'], a:has-text('удалить'), a.content-delete, a[onclick*='delete']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_content_filler",
+     "lines": [
+      702
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.row_drag_handle",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#content-tr{dynamic} .handle-drag-content"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "_smart_merge_content",
+     "lines": [
+      498,
+      502
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1638,
+      1642
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.row_title_cell",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelectorAll"
+     ],
+     "value": "td.p"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "read_existing_rows",
+     "lines": [
+      772
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.rows_js",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelectorAll"
+     ],
+     "value": "#content-table tr[name=\"drag_content\"]"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "read_current_cids",
+     "lines": [
+      793
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "read_existing_rows",
+     "lines": [
+      772
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.save_button",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='btn_save']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      415
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "click_option_and_save",
+     "lines": [
+      586
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "select_option_by_index",
+     "lines": [
+      759
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.section_author_input",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[author\\]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      390
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.section_name_input",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[name\\]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      384
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.section_type_radio",
+   "description": "страница или popup редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[is_section\\]'][value='1']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_as_text",
+     "lines": [
+      379
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.current_selection",
+   "description": "поиск произведения внутри редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "div.current-select-work"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "click_option_and_save",
+     "lines": [
+      563
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "select_option_by_index",
+     "lines": [
+      736
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.query_input",
+   "description": "поиск произведения внутри редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#search-work"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "_smart_merge_content",
+     "lines": [
+      290
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_content_filler",
+     "lines": [
+      824
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1486
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_do_search_only",
+     "lines": [
+      490
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_one_search",
+     "lines": [
+      638
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "search_work",
+     "lines": [
+      473
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.result_options",
+   "description": "поиск произведения внутри редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#result-work-holder span.select-option[data-value]:not([data-value='0'])"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1499,
+      1504
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_do_search_only",
+     "lines": [
+      499
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_one_search",
+     "lines": [
+      647,
+      656
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "click_option_and_save",
+     "lines": [
+      547
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "collect_options",
+     "lines": [
+      510,
+      515
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "find_by_work_id",
+     "lines": [
+      717
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "search_work",
+     "lines": [
+      481
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "select_option_by_index",
+     "lines": [
+      730
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.submit_button",
+   "description": "поиск произведения внутри редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#searchbtn"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "_smart_merge_content",
+     "lines": [
+      295
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_content_filler",
+     "lines": [
+      829
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1491
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_do_search_only",
+     "lines": [
+      497
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_one_search",
+     "lines": [
+      645
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "search_work",
+     "lines": [
+      479
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.work_type_radio",
+   "description": "поиск произведения внутри редактирования содержания; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[is_section\\]'][value='0']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "_smart_merge_content",
+     "lines": [
+      286
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_content_filler",
+     "lines": [
+      820
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/application/content_workflows.py",
+     "function": "run_update_content",
+     "lines": [
+      1481
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_one_search",
+     "lines": [
+      629,
+      634
+     ]
+    },
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "search_work",
+     "lines": [
+      464,
+      470
+     ]
+    }
+   ]
+  },
+  {
+   "key": "edition_list.book_link_fallback",
+   "description": "элемент страницы списка изданий; логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "a,href=True"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/parsers.py",
+     "function": "get_edition_links",
+     "lines": [
+      167
+     ]
+    }
+   ]
+  },
+  {
+   "key": "edition_metadata.publisher_link",
+   "description": "метаданные издания; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "a,class_=bc-info__link,href=RE_PUBLISHER"
+    },
+    {
+     "kind": "bs4",
+     "methods": [
+      "find"
+     ],
+     "value": "a,href=RE_PUBLISHER"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_parse_edition_html",
+     "lines": [
+      460,
+      462
+     ]
+    }
+   ]
+  },
+  {
+   "key": "common.next_flight_script",
+   "description": "современные script-теги Next.js/React Query с dehydrated state; логическая DOM-зависимость текущего кода",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "bs4",
+     "methods": [
+      "find_all"
+     ],
+     "value": "script"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/parsing_extraction.py",
+     "function": "_iter_next_flight_payloads",
+     "lines": [
+      36
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.section_type_radio_generic",
+   "description": "popup редактирования содержания; presence check для переиспользования popup (ensure_add_popup) — логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[is_section\\]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "is_add_popup_open/ensure_add_popup",
+     "lines": [
+      382,
+      400
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_search.result_holder_element",
+   "description": "контейнер результатов поиска; очистка stale-результатов при переиспользовании popup — логическая DOM-зависимость текущего кода",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "getElementById"
+     ],
+     "value": "result-work-holder"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "_clear_search_results",
+     "lines": [
+      529
+     ]
+    }
+   ]
+  }
+ ],
+ "known_issues": [
+  "XPath-селекторы в активном коде не обнаружены.",
+  "CSS/DOM-зависимости встречаются в трёх слоях: Playwright locator, встроенный JavaScript и BeautifulSoup.",
+  "#content-add используется более чем в двадцати местах из-за нескольких параллельных сценариев; это главная зона дублирования.",
+  "#result-work-holder span.select-option[data-value]:not([data-value='0']) повторяется в большинстве сценариев поиска и является центральной хрупкой зависимостью поиска произведения.",
+  "Поле страниц записано двумя текстово разными, но семантически эквивалентными вариантами: с экранированными скобками content\\[pages\\] и с кавычками content[pages].",
+  "Многие селекторы входа и редактирования зависят от точной русской локализации интерфейса LiveLib.",
+  "Кандидаты удаления строк при очистке содержания намеренно широкие и потенциально опасны удалением; они не связаны с ранее прочитанными content_id.",
+  "Встроенный JavaScript использует getElementById/querySelector напрямую и может обойти будущий selector registry, если отдельно не учитывать эти вызовы.",
+  "Инвентарь является статической картой кода и не заменяет проверки реального сайта только для чтения.",
+  "Современные публичные страницы LiveLib дополнительно зависят от script-тегов Next.js/React Query dehydrated state; это не CSS-селекторы элементов списка, но критичная DOM-зависимость extraction."
+ ]
+}

@@ -1,0 +1,151 @@
+{
+  "ids": {
+    "cid": "4173902",
+    "book": "1008005947"
+  },
+  "form": {
+    "formId": "form-content4173902",
+    "formAction": "https://www.livelib.ru/book/1008005947/contents",
+    "fields": [
+      {
+        "tag": "input",
+        "type": "text",
+        "name": "search[text]",
+        "id": "search-work",
+        "hasValue": false,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "submit",
+        "name": "",
+        "id": "searchbtn",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "select",
+        "type": "select-one",
+        "name": "content[search_work_id]",
+        "id": "result-work",
+        "hasValue": true,
+        "readonly": null,
+        "checked": null
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "name": "content[is_section]",
+        "id": "content[is_section_yes]",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "name": "content[is_section]",
+        "id": "content[is_work_new]",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "name": "content[is_section]",
+        "id": "content[is_work_isset]",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "radio",
+        "name": "content[is_section]",
+        "id": "",
+        "hasValue": true,
+        "readonly": false,
+        "checked": true
+      },
+      {
+        "tag": "input",
+        "type": "hidden",
+        "name": "content[work_id]",
+        "id": "work-id",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "text",
+        "name": "content[pages]",
+        "id": "",
+        "hasValue": false,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "textarea",
+        "type": "textarea",
+        "name": "content[comments]",
+        "id": "",
+        "hasValue": false,
+        "readonly": false,
+        "checked": null
+      },
+      {
+        "tag": "input",
+        "type": "hidden",
+        "name": "content[edition_id]",
+        "id": "content-edition-id",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "hidden",
+        "name": "content[content_id]",
+        "id": "",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "hidden",
+        "name": "content[author_id]",
+        "id": "",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      },
+      {
+        "tag": "input",
+        "type": "button",
+        "name": "btn_save",
+        "id": "",
+        "hasValue": true,
+        "readonly": false,
+        "checked": false
+      }
+    ],
+    "buttons": [
+      {
+        "tag": "input",
+        "classes": "btn100",
+        "onclickName": "searchwork_content"
+      },
+      {
+        "tag": "input",
+        "classes": "btn100",
+        "onclickName": "save_content"
+      }
+    ],
+    "htmlLen": 4285
+  }
+}

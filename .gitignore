@@ -1,5 +1,11 @@
 /venv312
-Base/__pycache__
+.pytest_cache/
+__pycache__/
+*.py[cod]
 Base/build
 Base/dist
-
+/build
+/dist
+tests/artifacts/
+tests/live/artifacts/
+*.env

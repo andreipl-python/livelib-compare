@@ -1,1 +1,0 @@
-function(e){var t=$(e).data("value")||0,o=$("#result-work-holder .select-option");if(!o.length)return!1;o.removeClass("active"),$(e).addClass("active"),$("#result-work-input-visible").html($(e).html()),$("#result-work-holder").hide(),$("#result-work-input").val(t),$("#content\\[is_work_new\\]").prop("checked",!0),select_work(0)}

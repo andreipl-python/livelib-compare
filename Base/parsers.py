@@ -2,13 +2,15 @@
 Parsers: edition parsing, author page parsing, content parsing from book pages.
 """
 
+import json
 import re
 import time
 from collections import defaultdict
 
 from bs4 import BeautifulSoup
 
-from browser import BrowserSession, fetch_page
+from browser import fetch_page
+from livelib_compare.infrastructure.browser_adapter import ManagedBrowserSession
 from config import (
     BASE_URL,
     GARBAGE_WORDS,
@@ -26,6 +28,98 @@ from config import (
     RE_YEAR,
 )
 
+# Pure extraction functions перенесены в infrastructure layer (LLC-045);
+# имена ре-экспортируются для совместимости consumers и test seams.
+from livelib_compare.infrastructure.parsing_extraction import (
+    _canonical_editions_base_url,
+    _error_edition,
+    _extract_dehydrated_queries,
+    _extract_json_array_at,
+    _extract_modern_art_edition_state,
+    _extract_modern_editions_page,
+    _iter_next_flight_payloads,
+    _modern_content_items,
+    _modern_edition_links_from_payload,
+    _normalize_book_href,
+    _parse_edition_html,
+    _query_payload,
+    classify_editions,
+    get_author_page_count,
+    merge_parsed_books,
+    parse_author_page_books,
+)
+
+
+# ── Извлечение dehydrated state современного LiveLib ──
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def _collect_modern_edition_links(sess, first_html, first_url, cancel_event=None):
+    """Собирает современные ссылки изданий из embedded state, проходя страницы ``/~N``."""
+    parsed = _extract_modern_editions_page(first_html)
+    if parsed is None:
+        return None
+
+    payload, page_number = parsed
+    links = []
+    seen = set()
+    visited_pages = {page_number}
+
+    def add_current(current_payload):
+        added = 0
+        for link in _modern_edition_links_from_payload(current_payload):
+            if link not in seen:
+                seen.add(link)
+                links.append(link)
+                added += 1
+        return added
+
+    add_current(payload)
+
+    # ``next_page`` во embedded state является внутренним API path. Публичная
+    # навигация использует /editions/~2, /editions/~3, поэтому значение API
+    # применяется только как boolean-признак наличия следующей страницы.
+    while (payload.get("pagination") or {}).get("next_page"):
+        next_page = page_number + 1
+        if next_page in visited_pages or next_page > 100:
+            break
+        next_url = f"{_canonical_editions_base_url(first_url)}/~{next_page}"
+        try:
+            next_html = sess.fetch(next_url, cancel_event=cancel_event)
+        except Exception:
+            break
+        parsed_next = _extract_modern_editions_page(next_html)
+        if parsed_next is None:
+            break
+        payload, actual_page = parsed_next
+        if actual_page in visited_pages:
+            break
+        visited_pages.add(actual_page)
+        page_number = actual_page
+        if add_current(payload) == 0:
+            break
+
+    return links
+
+
+
 
 # ── Edition parsing ──
 
@@ -40,20 +134,40 @@ def get_edition_links(sess, url, log_queue, cancel_event=None):
     if h1:
         page_title = h1.get_text(strip=True)
 
+    # Современный LiveLib предоставляет полный список изданий через dehydrated
+    # React Query state. Публичную страницу издания сначала нужно разрешить в
+    # art id и затем перейти на /book/<art_id>/editions.
+    modern_links = _collect_modern_edition_links(
+        sess, html, url, cancel_event=cancel_event
+    )
+    if modern_links is None:
+        art_state = _extract_modern_art_edition_state(html)
+        detail = art_state.get("detail") or {}
+        art_id = detail.get("art_id")
+        if art_id:
+            editions_url = f"{BASE_URL}/book/{art_id}/editions"
+            log_queue.put(f"[*] Открываю современный список изданий: {editions_url}")
+            editions_html = sess.fetch(editions_url, cancel_event=cancel_event)
+            modern_links = _collect_modern_edition_links(
+                sess, editions_html, editions_url, cancel_event=cancel_event
+            )
+
+    if modern_links is not None:
+        links = set(modern_links)
+        log_queue.put(f"[+] Найдено {len(links)} изданий")
+        return sorted(links), page_title
+
     links = set()
     for a in soup.find_all("a", class_="book-item__title", href=True):
-        href = a["href"]
-        if not RE_BOOK_LINK.match(href):
-            continue
-        if href.startswith("/"):
-            href = BASE_URL + href
-        links.add(href.split("?")[0].split("#")[0])
+        normalized = _normalize_book_href(a["href"])
+        if normalized:
+            links.add(normalized)
 
     if not links:
         for a in soup.find_all("a", href=True):
-            href = a["href"]
-            if RE_BOOK_LINK.match(href):
-                links.add(BASE_URL + href.split("?")[0].split("#")[0])
+            normalized = _normalize_book_href(a["href"])
+            if normalized:
+                links.add(normalized)
 
     log_queue.put(f"[+] Найдено {len(links)} изданий")
     return sorted(links), page_title
@@ -98,229 +212,22 @@ def get_edition_contents(sess, edition_url, log_queue, cancel_event=None):
                     "cover": "",
                 }
 
-    soup = BeautifulSoup(html, "html.parser")
-    page_text = html
-
-    title = "Без названия"
-    h1 = soup.find("h1")
-    if h1:
-        title = h1.get_text(strip=True)
-
-    year = ""
-    isbn = ""
-    year_match = RE_YEAR.search(page_text)
-    if year_match:
-        year = year_match.group(1)
-    isbn_match = RE_ISBN.search(page_text)
-    if isbn_match:
-        isbn = isbn_match.group(1)
-
-    publisher = ""
-    pub_match = soup.find("a", class_="bc-info__link", href=RE_PUBLISHER)
-    if not pub_match:
-        pub_match = soup.find("a", href=RE_PUBLISHER)
-    if pub_match:
-        publisher = pub_match.get_text(strip=True)
-
-    cover = ""
-    cover_match = RE_COVER_URL.search(page_text)
-    if cover_match:
-        cover = cover_match.group(1)
-
-    def _collect_work_titles(container):
-        if not container:
-            return []
-        out = []
-        for wl in container.find_all("a", href=RE_WORK_LINK):
-            text = wl.get_text(strip=True)
-            if text and len(text) > 1:
-                out.append(text)
-        return out
-
-    contents = []
-    for info_item in soup.find_all("li", class_="bc-info__item_with_sections"):
-        info_content = info_item.find("div", class_="bc-info__content")
-        if not info_content:
-            continue
-        work_links = info_content.find_all("a", href=RE_WORK_LINK)
-        if len(work_links) >= 1:
-            contents = _collect_work_titles(info_content)
-            if contents:
-                break
-
-    seen = set()
-    unique_contents = []
-    for item in contents:
-        normalized = item.strip().lower()
-        if any(normalized.startswith(g) for g in GARBAGE_WORDS):
-            continue
-        if RE_GARBAGE_LOOK.match(normalized):
-            continue
-        if normalized not in seen and len(normalized) > 1:
-            seen.add(normalized)
-            unique_contents.append(item.strip())
-
-    label = title
-    if year:
-        label += f" ({year})"
-
-    log_queue.put(f"    [{label}]: {len(unique_contents)} произведений")
-
-    return {
-        "url": edition_url,
-        "title": title,
-        "year": year,
-        "isbn": isbn,
-        "publisher": publisher,
-        "label": label,
-        "contents": unique_contents,
-        "cover": cover,
-    }
+    parsed = _parse_edition_html(html, edition_url)
+    log_queue.put(
+        f"    [{parsed['label']}]: {len(parsed['contents'])} произведений"
+    )
+    return parsed
 
 
-def classify_editions(editions):
-    """Classify editions: same / different / empty."""
-    groups = defaultdict(list)
-    for ed in editions:
-        if ed["contents"]:
-            key = tuple(sorted([c.lower() for c in ed["contents"]]))
-            groups[key].append(ed)
-
-    if not groups:
-        for ed in editions:
-            ed["status"] = "empty"
-        return editions, groups
-
-    largest_group_key = max(groups, key=lambda k: len(groups[k]))
-
-    for key, group_editions in groups.items():
-        status = "same" if key == largest_group_key else "different"
-        for ed in group_editions:
-            ed["status"] = status
-            ed["group_key"] = key
-
-    for ed in editions:
-        if not ed["contents"]:
-            ed["status"] = "empty"
-
-    return editions, groups
 
 
 # ── Author page parsing ──
 
 
-def parse_author_page_books(soup):
-    """Extract book metadata from a single author listing page."""
-    books = []
-    for li in soup.find_all("li", class_="book-item__item"):
-        title_a = li.find("a", class_="book-item__title", href=True)
-        if not title_a:
-            continue
-        href = title_a["href"]
-        if not RE_BOOK_LINK.match(href):
-            continue
-        title = title_a.get_text(strip=True)
-        title_attr = (title_a.get("title") or "").strip()
-        if title_attr and len(title_attr) > len(title):
-            title = title_attr
-        url = BASE_URL + href.split("?")[0].split("#")[0]
-
-        cover = ""
-        img = li.find("img")
-        if img:
-            cover = (
-                img.get("data-pagespeed-lazy-src")
-                or img.get("data-src")
-                or img.get("data-lazy-src")
-                or img.get("src")
-                or ""
-            )
-            if cover and (
-                "pagespeed_static" in cover
-                or "blank.gif" in cover
-                or cover.startswith("data:")
-            ):
-                cover = ""
-
-        year = ""
-        publisher = ""
-        for tr in li.find_all("tr"):
-            col1 = tr.find("td", class_="book-item-edition__col1")
-            if not col1:
-                continue
-            label = col1.get_text(strip=True).lower()
-            val_td = col1.find_next_sibling("td")
-            if not val_td:
-                continue
-            if "год" in label:
-                m = re.search(r"\d{4}", val_td.get_text())
-                if m:
-                    year = m.group()
-            elif "издательство" in label:
-                pub_a = val_td.find("a")
-                publisher = (pub_a or val_td).get_text(strip=True)
-
-        is_volume = bool(RE_VOLUME_TAG.search(title) or RE_SET_TAG.search(title))
-        is_collection = bool(RE_COLLECTION_TAG.search(title))
-
-        authors_seen = {}
-        for a_tag in li.find_all("a", href=RE_AUTHOR_HREF):
-            ahref = a_tag["href"].split("?")[0].split("#")[0]
-            if ahref not in authors_seen:
-                authors_seen[ahref] = a_tag.get_text(strip=True)
-        authors = list(authors_seen.values())
-        is_anthology = len(authors_seen) > 1
-
-        books.append(
-            {
-                "url": url,
-                "title": title,
-                "year": year,
-                "publisher": publisher,
-                "cover": cover,
-                "authors": authors,
-                "is_volume": is_volume,
-                "is_anthology": is_anthology,
-                "is_collection": is_collection,
-            }
-        )
-    return books
 
 
-def merge_parsed_books(raw_html, dom_html):
-    """Parse books from both raw server HTML and DOM HTML, merge year/publisher."""
-    books_raw = (
-        parse_author_page_books(BeautifulSoup(raw_html, "html.parser"))
-        if raw_html
-        else []
-    )
-    books_dom = parse_author_page_books(BeautifulSoup(dom_html, "html.parser"))
-
-    if books_raw:
-        fb_map = {b["url"]: b for b in books_dom}
-        for b in books_raw:
-            if not b["year"] or not b["publisher"]:
-                fb = fb_map.get(b["url"], {})
-                b["year"] = b["year"] or fb.get("year", "")
-                b["publisher"] = b["publisher"] or fb.get("publisher", "")
-        return books_raw
-    return books_dom
 
 
-def get_author_page_count(soup):
-    """Detect total pages from pagination block."""
-    last = soup.find("a", class_="pagination__page", title="Последняя страница")
-    if last and last.get("href"):
-        m = re.search(r"~(\d+)", last["href"])
-        if m:
-            return int(m.group(1))
-    pages = soup.find_all("a", class_="pagination__page")
-    nums = []
-    for p in pages:
-        m = re.search(r"~(\d+)", p.get("href", ""))
-        if m:
-            nums.append(int(m.group(1)))
-    return max(nums) if nums else 1
 
 
 def switch_to_standard_list(page, log_queue):
@@ -330,20 +237,35 @@ def switch_to_standard_list(page, log_queue):
     """
     try:
         # Already in standard list mode? Check for standard-list table cells
-        already = page.locator("td.book-item-edition__col1")
-        if already.count() > 0:
+        if (
+            page.locator("td.book-item-edition__col1").count() > 0
+            or page.locator("table.book-item-edition").count() > 0
+        ):
             return True
 
         toggle = page.locator("a.lists__toggle--large")
-        if toggle.count() > 0 and toggle.first.is_visible(timeout=2000):
-            toggle.first.click()
+        if toggle.count() > 0:
+            # Icon-only link: its clickable area comes from CSS background,
+            # which is blocked by resource-blocking (setup_page). That makes
+            # is_visible() return False, so use force=True to click anyway.
+            try:
+                toggle.first.click(force=True, timeout=5000)
+            except Exception:
+                # Fallback: trigger the onclick handler directly
+                page.evaluate(
+                    "() => { const a = document.querySelector("
+                    "'a.lists__toggle--large'); if (a) a.click(); }"
+                )
             try:
                 page.locator("td.book-item-edition__col1").first.wait_for(
                     state="attached", timeout=8000
                 )
             except Exception:
                 page.wait_for_timeout(2000)
-            return True
+            return (
+                page.locator("td.book-item-edition__col1").count() > 0
+                or page.locator("table.book-item-edition").count() > 0
+            )
     except Exception:
         pass
     return False
@@ -355,6 +277,11 @@ def switch_to_standard_list(page, log_queue):
 def parse_source_content(sess, url, log_queue, cancel_event):
     """Parse active content items from a book page for copying."""
     html = sess.fetch(url, cancel_event=cancel_event)
+
+    modern_items = _modern_content_items(html)
+    if modern_items:
+        return modern_items
+
     pw_page = sess.page
 
     # Expand content accordion if collapsed
@@ -659,90 +586,11 @@ def parse_source_content(sess, url, log_queue, cancel_event):
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def _parse_edition_html(html, edition_url):
-    """Parse edition metadata + contents from raw HTML (no browser needed)."""
-    soup = BeautifulSoup(html, "html.parser")
-
-    title = "Без названия"
-    h1 = soup.find("h1")
-    if h1:
-        title = h1.get_text(strip=True)
-
-    year = ""
-    isbn = ""
-    year_match = RE_YEAR.search(html)
-    if year_match:
-        year = year_match.group(1)
-    isbn_match = RE_ISBN.search(html)
-    if isbn_match:
-        isbn = isbn_match.group(1)
-
-    publisher = ""
-    pub_match = soup.find("a", class_="bc-info__link", href=RE_PUBLISHER)
-    if not pub_match:
-        pub_match = soup.find("a", href=RE_PUBLISHER)
-    if pub_match:
-        publisher = pub_match.get_text(strip=True)
-
-    cover = ""
-    cover_match = RE_COVER_URL.search(html)
-    if cover_match:
-        cover = cover_match.group(1)
-
-    contents = []
-    for info_item in soup.find_all("li", class_="bc-info__item_with_sections"):
-        info_content = info_item.find("div", class_="bc-info__content")
-        if not info_content:
-            continue
-        work_links = info_content.find_all("a", href=RE_WORK_LINK)
-        if len(work_links) >= 1:
-            for wl in info_content.find_all("a", href=RE_WORK_LINK):
-                text = wl.get_text(strip=True)
-                if text and len(text) > 1:
-                    contents.append(text)
-            if contents:
-                break
-
-    seen = set()
-    unique_contents = []
-    for item in contents:
-        normalized = item.strip().lower()
-        if any(normalized.startswith(g) for g in GARBAGE_WORDS):
-            continue
-        if RE_GARBAGE_LOOK.match(normalized):
-            continue
-        if normalized not in seen and len(normalized) > 1:
-            seen.add(normalized)
-            unique_contents.append(item.strip())
-
-    label = title
-    if year:
-        label += f" ({year})"
-
-    return {
-        "url": edition_url,
-        "title": title,
-        "year": year,
-        "isbn": isbn,
-        "publisher": publisher,
-        "label": label,
-        "contents": unique_contents,
-        "cover": cover,
-    }
 
 
-def _error_edition(url):
-    """Return a stub edition dict for failed fetches."""
-    return {
-        "url": url,
-        "title": "Ошибка загрузки",
-        "year": "",
-        "isbn": "",
-        "publisher": "",
-        "label": "Ошибка",
-        "contents": [],
-        "cover": "",
-    }
+
+
+from browser import _is_redirect_page, _is_blocked_html
 
 
 def _collect_tab_html(tab, url, log_queue):
@@ -750,11 +598,34 @@ def _collect_tab_html(tab, url, log_queue):
     try:
         tab.wait_for_load_state("domcontentloaded", timeout=30000)
         tab.wait_for_timeout(500)
-        html = tab.content()
+        html = ""
+        for _ct in range(5):
+            try:
+                html = tab.content()
+                break
+            except Exception:
+                try:
+                    tab.wait_for_load_state("domcontentloaded", timeout=10000)
+                except Exception:
+                    pass
+                tab.wait_for_timeout(1500)
+
+        # LiveLib JS redirect page ("Пожалуйста, подождите...")
+        if _is_redirect_page(html):
+            for _ in range(10):
+                try:
+                    tab.wait_for_load_state("networkidle", timeout=5000)
+                except Exception:
+                    pass
+                tab.wait_for_timeout(1500)
+                try:
+                    html = tab.content()
+                except Exception:
+                    continue
+                if not _is_redirect_page(html):
+                    break
 
         # DDoS-Guard check (shared cookies should prevent this, but just in case)
-        from browser import _is_blocked_html
-
         if _is_blocked_html(html):
             log_queue.put("[*] DDoS-Guard на вкладке, жду...")
             for _ in range(3):
@@ -763,7 +634,10 @@ def _collect_tab_html(tab, url, log_queue):
                 except Exception:
                     pass
                 tab.wait_for_timeout(3000)
-                html = tab.content()
+                try:
+                    html = tab.content()
+                except Exception:
+                    continue
                 if not _is_blocked_html(html):
                     break
                 tab.reload(wait_until="domcontentloaded", timeout=30000)
@@ -890,9 +764,9 @@ def _parallel_fetch_editions(sess, urls, log_queue, cancel_event):
 
 def run_parser(url, log_queue, result_holder, cancel_event):
     """Parse editions in a background thread."""
-    sess = BrowserSession(log_queue)
+    sess = ManagedBrowserSession(log_queue)
     try:
-        sess.start(interactive=False)
+        sess.start(visible=True)
         edition_links, page_title = get_edition_links(
             sess, url, log_queue, cancel_event=cancel_event
         )
@@ -937,9 +811,9 @@ def run_parser(url, log_queue, result_holder, cancel_event):
 
 def run_books_parser(urls, log_queue, result_holder, cancel_event):
     """Parse individual books and compare."""
-    sess = BrowserSession(log_queue)
+    sess = ManagedBrowserSession(log_queue)
     try:
-        sess.start(interactive=False)
+        sess.start(visible=True)
 
         total = len(urls)
         log_queue.put(f"\n[*] Парсинг {total} книг...\n")
@@ -975,10 +849,10 @@ def run_books_parser(urls, log_queue, result_holder, cancel_event):
 
 def run_author_parser(url, log_queue, result_holder, cancel_event):
     """Parse all books from an author listing page (with pagination)."""
-    sess = BrowserSession(log_queue)
+    sess = ManagedBrowserSession(log_queue)
     try:
         log_queue.put(f"[*] Открываю страницу автора...")
-        sess.start(interactive=False)
+        sess.start(visible=True)
         html = sess.fetch(url, cancel_event=cancel_event)
         raw = sess.get_raw_html(url)
         soup = BeautifulSoup(raw or html, "html.parser")

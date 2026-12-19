@@ -1,0 +1,1838 @@
+"""Content workflows application layer (LLC-058).
+
+Workers fill/update/copy/research/search/preview перенесены из монолитного
+`content_editor.py` без изменения поведения. Browser interaction — через
+`livelib_compare.infrastructure.content_editor_live.ContentEditor`; facade
+`Base/content_editor.py` сохранён для compatibility imports.
+
+Test seams: monkeypatch `ContentEditor`/`send_telegram_notification` как
+module globals этого модуля — workers разрешают их здесь.
+"""
+
+import re
+
+from browser import BrowserSession
+from config import send_telegram_notification
+from logging_system import log_info
+from parsers import parse_source_content
+from text_processing import score_content_option
+
+from livelib_compare.infrastructure.content_editor_live import (
+    ContentEditor,
+    _clean_search_query,
+    _normalize_title_for_match,
+    _is_substr_match,
+    _is_prefix_match,
+    _word_overlap_match,
+)
+
+def _smart_merge_content(
+    editor, works, existing_rows, log_queue, cancel_event, result_holder
+):
+    """Smart merge: compare source items with existing content, apply minimal changes.
+
+    1. Fuzzy-match source items to existing rows by normalized title.
+    2. KEEP items that match and source has no pages.
+    3. REPLACE items that match but source has pages (delete old, add new with pages).
+    4. ADD items not found in existing.
+    5. DELETE existing items not matched by any source item.
+    6. Reorder via drag-and-drop to match source order exactly.
+    """
+    # LLC-057: snapshot ДО destructive replace/delete actions smart merge
+    smart_merge_report = {
+        "workflow": "smart_merge_fill",
+        "snapshot_path": None,
+        "cancelled": False,
+        "error": "",
+        "phases": {
+            "delete": {"executed": [], "failed": []},
+            "add": {"executed_count": 0},
+        },
+    }
+    try:
+        from livelib_compare.infrastructure.snapshot_store import get_snapshot_store
+
+        book_url = getattr(editor, "book_url", "") or ""
+        smart_merge_report["snapshot_path"] = get_snapshot_store().save_snapshot(
+            book_url, existing_rows, "smart_merge_fill"
+        )
+        log_queue.put("[+] Snapshot текущего содержания сохранён")
+    except Exception as snap_err:
+        log_queue.put(f"[!] Не удалось сохранить snapshot: {snap_err}")
+
+    def _persist_report():
+        """Partial report при любом выходе — cancellation не скрывает выполненное."""
+        smart_merge_report["cancelled"] = cancel_event.is_set()
+        try:
+            from livelib_compare.infrastructure.snapshot_store import (
+                get_snapshot_store,
+            )
+
+            get_snapshot_store().save_report(
+                getattr(editor, "book_url", "") or "",
+                smart_merge_report,
+                "smart_merge_fill",
+            )
+        except Exception:
+            pass  # report persistence не должен ломать worker
+    log_queue.put(f"[*] На странице уже {len(existing_rows)} пунктов, сравниваю...")
+    for er in existing_rows:
+        tag = "Р" if er["is_section"] else "П"
+        log_queue.put(f"  [{tag}] {er['title'][:60]} (cid={er['content_id']})")
+
+    # ── PHASE 1: Match source items to existing rows ──
+    # Decisions делегированы pure planner Smart Merge (LLC-051): объяснимый
+    # MergePlan с reasons/confidence вместо inline matching. Browser execution
+    # phases ниже не изменены и читают те же (action, item, row) tuples.
+    from livelib_compare.domain.policies import plan_smart_merge
+    from livelib_compare.domain.content import MergeActionType
+
+    merge_plan = plan_smart_merge(works, existing_rows)
+    row_by_cid = {er["content_id"]: er for er in existing_rows}
+
+    used_cids = set()
+    actions = []  # list of (action, source_item, matched_existing_row_or_None)
+    _plan_reasons = {}  # src_idx → объяснение решения planner
+
+    # planner выдаёт actions в порядке source items (target_position=index)
+    plan_by_index = {a.target_position: a for a in merge_plan.actions}
+
+    for src_idx, item in enumerate(works):
+        if isinstance(item, dict):
+            src_title = item.get("search_title", "").strip()
+        else:
+            src_title = str(item).strip()
+
+        planned = plan_by_index.get(src_idx)
+        if planned is None or planned.action is MergeActionType.ADD:
+            if planned is not None and planned.reason:
+                _plan_reasons[src_idx] = planned.reason
+            log_queue.put(f"  [?] Не найдено: «{src_title[:50]}»")
+            actions.append(("add", item, None))
+            continue
+
+        matched = row_by_cid.get(planned.row.content_id) if planned.row else None
+        if matched is None:
+            # defense: план ссылается на строку вне existing — не исполняем
+            log_queue.put(f"  [?] Не найдено: «{src_title[:50]}»")
+            actions.append(("add", item, None))
+            continue
+
+        used_cids.add(matched["content_id"])
+        # explainability: reason решения сохраняется для merge_report (LLC-051)
+        _plan_reasons[src_idx] = planned.reason
+        confidence_note = (
+            f" ({planned.reason})" if planned.reason else ""
+        )
+        log_queue.put(
+            f"  [=] «{src_title[:40]}» ↔ «{matched['title'][:40]}»{confidence_note}"
+        )
+        if planned.action is MergeActionType.REPLACE:
+            actions.append(("replace", item, matched))
+        else:
+            # KEEP — confirmed или uncertain conservative: строка не трогается
+            actions.append(("keep", item, matched))
+
+    extra_items = [er for er in existing_rows if er["content_id"] not in used_cids]
+    if extra_items:
+        for er in extra_items:
+            log_queue.put(f"  [i] Не в исходнике (останется): «{er['title'][:50]}»")
+
+    kept = sum(1 for a, _, _ in actions if a == "keep")
+    to_replace = sum(1 for a, _, _ in actions if a == "replace")
+    to_add = sum(1 for a, _, _ in actions if a == "add")
+    log_queue.put(
+        f"\n[+] Результат сравнения: без изменений={kept}, "
+        f"обновить(стр.)={to_replace}, добавить={to_add}, "
+        f"не в исходнике={len(extra_items)}"
+    )
+
+    added_works = 0
+    added_text = 0
+    failed = 0
+
+    if to_replace == 0 and to_add == 0:
+        log_queue.put("[+] Содержание полностью совпадает, проверяю порядок...")
+        # Skip to reorder phase
+    else:
+        # ── PHASE 2: Delete only items being replaced (need re-add with pages) ──
+        replace_delete = [er for a, _, er in actions if a == "replace"]
+        if replace_delete:
+            log_queue.put(
+                f"\n[*] Удаляю {len(replace_delete)} пунктов для обновления страниц..."
+            )
+            deleted = 0
+            for er in replace_delete:
+                if cancel_event.is_set():
+                    log_queue.put("[!] Отменено")
+                    _persist_report()
+                    log_queue.put("__DONE__")
+                    return
+                try:
+                    del_url = (
+                        f"https://www.livelib.ru/content/delete/{er['content_id']}"
+                    )
+                    log_queue.put(f"  [-] {er['title'][:60]}")
+                    editor.page.goto(
+                        del_url, timeout=30000, wait_until="domcontentloaded"
+                    )
+                    editor.page.wait_for_timeout(1500)
+                    deleted += 1
+                    smart_merge_report["phases"]["delete"]["executed"].append(
+                        {"content_id": str(er["content_id"]), "title": er["title"][:120]}
+                    )
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка удаления {er['content_id']}: {e}")
+                    smart_merge_report["phases"]["delete"]["failed"].append(
+                        {"content_id": str(er["content_id"]), "error": str(e)[:200]}
+                    )
+            log_queue.put(f"[+] Удалено {deleted} пунктов")
+
+            # Return to edit page
+            try:
+                if not editor.page.locator("#content-add").is_visible(timeout=3000):
+                    edit_url = editor.book_url.rstrip("/") + "/contents"
+                    editor.page.goto(
+                        edit_url, timeout=30000, wait_until="domcontentloaded"
+                    )
+                    editor.page.wait_for_timeout(2000)
+            except Exception:
+                edit_url = editor.book_url.rstrip("/") + "/contents"
+                editor.page.goto(edit_url, timeout=30000, wait_until="domcontentloaded")
+                editor.page.wait_for_timeout(2000)
+
+        # ── PHASE 3: Add new + replaced items ──
+        items_to_add = [
+            (i, item)
+            for i, (action, item, _) in enumerate(actions)
+            if action in ("add", "replace")
+        ]
+
+        added_works = 0
+        added_text = 0
+        failed = 0
+
+        if items_to_add:
+            log_queue.put(f"\n[*] Добавляю {len(items_to_add)} пунктов...")
+            log_queue.put(f"[phase:add] Добавление — {len(items_to_add)} пунктов")
+
+        for add_i, (_pos, item) in enumerate(items_to_add, 1):
+            if cancel_event.is_set():
+                log_queue.put("[!] Отменено")
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                is_separator = item.get("is_separator", False)
+                is_work = item.get("is_work", True)
+                is_text = item.get("is_text", False)
+                item_work_id = item.get("work_id", "")
+                item_pages = item.get("pages", "")
+                score_title = item.get("score_title", search_title).strip()
+                search_alt = item.get("search_alt", "").strip()
+            else:
+                search_title = str(item).strip()
+                item_author = ""
+                item_translator = ""
+                is_separator = False
+                is_work = True
+                is_text = False
+                item_work_id = ""
+                item_pages = ""
+                score_title = search_title
+                search_alt = ""
+
+            if not search_title:
+                continue
+
+            log_queue.put(f"[{add_i}/{len(items_to_add)}] {search_title[:60]}")
+
+            try:
+                if is_separator:
+                    editor.ensure_add_popup()
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    try:
+                        editor.add_as_text(sep_name, pages=item_pages)
+                        added_text += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        editor.close_popup()
+                    continue
+
+                if not is_work or is_text:
+                    editor.ensure_add_popup()
+                    try:
+                        if editor.add_as_text(
+                            search_title, pages=item_pages, author=item_author
+                        ):
+                            added_text += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        editor.close_popup()
+                    continue
+
+                if item_work_id:
+                    # Direct add by work_id — open popup here
+                    editor.ensure_add_popup()
+                    editor.page.locator(
+                        "input[name='content\\[is_section\\]'][value='0']"
+                    ).check()
+                    editor.page.wait_for_timeout(500)
+                    editor._clear_search_results()
+                    search_inp = editor.page.locator("#search-work")
+                    search_inp.wait_for(state="visible", timeout=5000)
+                    search_inp.click()
+                    search_inp.fill(_clean_search_query(search_title))
+                    editor.page.wait_for_timeout(300)
+                    editor.page.locator("#searchbtn").click()
+                    try:
+                        editor.page.locator(
+                            "#result-work-holder span.select-option[data-value]"
+                            ":not([data-value='0'])"
+                        ).first.wait_for(state="attached", timeout=5000)
+                    except Exception:
+                        editor.page.wait_for_timeout(1500)
+
+                    wid_idx = editor.find_by_work_id(item_work_id)
+                    if wid_idx is not None:
+                        ok = editor.click_option_and_save(
+                            item_work_id, pages=item_pages
+                        )
+                        if ok is True:
+                            added_works += 1
+                        else:
+                            # duplicate or not found — add as text, в том же popup
+                            try:
+                                editor.add_as_text(
+                                    search_title, pages=item_pages, author=item_author
+                                )
+                                added_text += 1
+                            except Exception as e2:
+                                log_queue.put(f"  [!] Ошибка: {e2}")
+                                failed += 1
+                                editor.close_popup()
+                    else:
+                        editor.ensure_add_popup()
+                        try:
+                            editor.add_as_text(
+                                search_title, pages=item_pages, author=item_author
+                            )
+                            added_text += 1
+                        except Exception as e2:
+                            log_queue.put(f"  [!] Ошибка: {e2}")
+                            failed += 1
+                            editor.close_popup()
+                else:
+                    # Search + score — popup left open if best found
+                    filter_author = editor.get_filter_author(item_author)
+                    options_list, best, win_q = editor.search_and_score(
+                        search_title,
+                        score_title,
+                        filter_author,
+                        translator=item_translator,
+                        search_alt=search_alt,
+                        strict_author=bool(item_author),
+                    )
+                    if best:
+                        # Popup is already open with results — click directly
+                        ok = editor.click_option_and_save(
+                            best["value"], pages=item_pages
+                        )
+                        if ok is True:
+                            added_works += 1
+                        else:
+                            # duplicate or not found — add as text, в том же popup
+                            try:
+                                editor.add_as_text(
+                                    search_title, pages=item_pages, author=item_author
+                                )
+                                added_text += 1
+                            except Exception as e2:
+                                log_queue.put(f"  [!] Ошибка: {e2}")
+                                failed += 1
+                                editor.close_popup()
+                    else:
+                        # No matching work found — add as text
+                        editor.ensure_add_popup()
+                        try:
+                            editor.add_as_text(
+                                search_title, pages=item_pages, author=item_author
+                            )
+                            added_text += 1
+                        except Exception as e2:
+                            log_queue.put(f"  [!] Ошибка: {e2}")
+                            failed += 1
+                            editor.close_popup()
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                failed += 1
+                try:
+                    editor.close_popup()
+                except Exception:
+                    pass
+
+    # ── PHASE 4: Reorder via drag-and-drop ──
+    if not cancel_event.is_set():
+        log_queue.put("\n[*] Проверяю порядок строк...")
+        log_queue.put("[phase:reorder] Перестановка в нужном порядке")
+        current_rows = editor.read_existing_rows()
+
+        # Build desired order: map each source item to a current content_id
+        current_wid_map = {}
+        current_title_map = {}
+        for cr in current_rows:
+            if cr["work_id"]:
+                current_wid_map[cr["work_id"]] = cr["content_id"]
+            norm_t = _normalize_title_for_match(cr["title"])
+            if norm_t and norm_t not in current_title_map:
+                current_title_map[norm_t] = cr["content_id"]
+
+        current_cids_set = {cr["content_id"] for cr in current_rows}
+        desired_cids = []
+        used_reorder_cids = set()
+        for action, item, matched_er in actions:
+            if isinstance(item, dict):
+                wid = item.get("work_id", "")
+                stitle = item.get("search_title", "").strip()
+                is_sep = item.get("is_separator", False)
+            else:
+                wid = ""
+                stitle = str(item).strip()
+                is_sep = False
+
+            cid = None
+            if action == "keep" and matched_er:
+                cid = matched_er["content_id"]
+                if cid not in current_cids_set:
+                    cid = None
+
+            if cid is None:
+                if wid and wid in current_wid_map:
+                    cid = current_wid_map[wid]
+                if cid is None and stitle:
+                    src_norm = _normalize_title_for_match(stitle)
+                    # Exact match
+                    if src_norm in current_title_map:
+                        cid = current_title_map[src_norm]
+                    # Separator with padding (old ---- and new ——— formats)
+                    if cid is None and is_sep:
+                        padded = _normalize_title_for_match(f"----{stitle}----")
+                        if padded in current_title_map:
+                            cid = current_title_map[padded]
+                        else:
+                            padded2 = _normalize_title_for_match(
+                                f"\u2014\u2014\u2014{stitle}\u2014\u2014\u2014"
+                            )
+                            if padded2 in current_title_map:
+                                cid = current_title_map[padded2]
+                    # Fuzzy fallback: substr, prefix, word overlap
+                    if cid is None and src_norm and len(src_norm) >= 3:
+                        for ct_norm, ct_cid in current_title_map.items():
+                            if ct_cid in used_reorder_cids:
+                                continue
+                            if _is_substr_match(src_norm, ct_norm):
+                                cid = ct_cid
+                                break
+                            if _is_prefix_match(src_norm, ct_norm):
+                                cid = ct_cid
+                                break
+                            if _word_overlap_match(src_norm, ct_norm):
+                                cid = ct_cid
+                                break
+
+            if cid and cid not in used_reorder_cids:
+                desired_cids.append(cid)
+                used_reorder_cids.add(cid)
+
+        # Insert extra items at their original relative positions
+        # so they don't get pushed around during drag operations
+        extra_cids = {er["content_id"] for er in extra_items}
+        current_cids_list = [cr["content_id"] for cr in current_rows]
+        for ecid in current_cids_list:
+            if ecid not in extra_cids or ecid not in current_cids_set:
+                continue
+            # Find the last source cid that was before this extra item originally
+            orig_pos = current_cids_list.index(ecid)
+            insert_after = -1
+            for p in range(orig_pos - 1, -1, -1):
+                prev_cid = current_cids_list[p]
+                if prev_cid in used_reorder_cids:
+                    try:
+                        insert_after = desired_cids.index(prev_cid)
+                    except ValueError:
+                        pass
+                    break
+            desired_cids.insert(insert_after + 1, ecid)
+            used_reorder_cids.add(ecid)
+
+        current_cids = [cr["content_id"] for cr in current_rows]
+
+        if desired_cids == current_cids[: len(desired_cids)]:
+            log_queue.put("[+] Порядок строк уже правильный")
+        else:
+            log_queue.put("[*] Переставляю строки в нужном порядке...")
+            reorder_count = 0
+            for target_pos, desired_cid in enumerate(desired_cids):
+                if cancel_event.is_set():
+                    break
+                cur_cids = editor.read_current_cids()
+                if target_pos >= len(cur_cids):
+                    break
+                if cur_cids[target_pos] == desired_cid:
+                    continue
+                try:
+                    cur_pos = cur_cids.index(desired_cid)
+                except ValueError:
+                    continue
+                try:
+                    source = editor.page.locator(
+                        f"#content-tr{desired_cid} .handle-drag-content"
+                    )
+                    target_cid = cur_cids[target_pos]
+                    target = editor.page.locator(
+                        f"#content-tr{target_cid} .handle-drag-content"
+                    )
+                    source.drag_to(target)
+                    editor.page.wait_for_timeout(1000)
+                    reorder_count += 1
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка перемещения: {e}")
+
+            if reorder_count:
+                log_queue.put(f"[+] Перемещено {reorder_count} строк")
+            else:
+                log_queue.put("[+] Перестановка не потребовалась")
+
+    log_queue.put(f"\n[+] Умное обновление завершено!")
+    log_queue.put(f"    Без изменений: {kept}")
+    if to_replace:
+        log_queue.put(f"    Обновлено (страницы): {to_replace}")
+    if to_add:
+        log_queue.put(f"    Добавлено: {to_add}")
+    if extra_items:
+        log_queue.put(f"    Не в исходнике (осталось): {len(extra_items)}")
+
+    # Build merge report for UI visualization (line-by-line: source ↔ result)
+    # Interleave extra items at their original positions relative to matched items
+    extra_cids_set = {er["content_id"] for er in extra_items}
+    extra_by_cid = {er["content_id"]: er for er in extra_items}
+    orig_cid_order = [er["content_id"] for er in existing_rows]
+
+    # Build map: matched_cid → list of extra cids that were between prev match and this
+    # Walk original order, collect extras between matched items
+    matched_cid_to_action_idx = {}
+    for ai, (action, item, matched_er) in enumerate(actions):
+        if matched_er:
+            matched_cid_to_action_idx[matched_er["content_id"]] = ai
+
+    # For each pair of consecutive matched items in original order,
+    # collect extra items between them
+    # LLC-088: trailing extras НЕ выделяются отдельно — walk уже привязывает
+    # их к последней matched row, отдельный путь дублировал их в report rows
+    extras_before_action = {}  # action_index -> list of extra ers
+    last_matched_ai = -1
+    for cid in orig_cid_order:
+        if cid in matched_cid_to_action_idx:
+            last_matched_ai = matched_cid_to_action_idx[cid]
+        elif cid in extra_cids_set:
+            if last_matched_ai >= 0:
+                extras_before_action.setdefault(last_matched_ai, []).append(
+                    extra_by_cid[cid]
+                )
+            else:
+                # Extra before any matched item — prepend
+                extras_before_action.setdefault(-1, []).append(extra_by_cid[cid])
+
+    def _extra_row(er):
+        return {
+            "original": "",
+            "site_title": er["title"],
+            "action": "extra",
+            "is_separator": er["is_section"],
+            "is_text": False,
+            "pages": "",
+        }
+
+    report_rows = []
+    # Extras before any matched item
+    for er in extras_before_action.get(-1, []):
+        report_rows.append(_extra_row(er))
+
+    for ai, (action, item, matched_er) in enumerate(actions):
+        if isinstance(item, dict):
+            original = item.get("original", "").strip()
+            search_title = item.get("search_title", "").strip()
+            is_sep = item.get("is_separator", False)
+            is_text = item.get("is_text", False)
+            pages = item.get("pages", "")
+        else:
+            original = str(item).strip()
+            search_title = original
+            is_sep = False
+            is_text = False
+            pages = ""
+        if action in ("keep", "replace") and matched_er:
+            site_title = matched_er["title"]
+        else:
+            site_title = search_title
+        report_rows.append(
+            {
+                "original": original,
+                "site_title": site_title,
+                "action": action,
+                "is_separator": is_sep,
+                "is_text": is_text,
+                "pages": pages,
+                "reason": _plan_reasons.get(ai, ""),
+            }
+        )
+        # Insert extras that were after this matched item in original order
+        for er in extras_before_action.get(ai, []):
+            report_rows.append(_extra_row(er))
+
+    result_holder["added_works"] = added_works
+    result_holder["added_text"] = added_text
+    result_holder["skipped"] = kept
+    result_holder["failed"] = failed
+    result_holder["merge_report"] = {
+        "rows": report_rows,
+        "kept": kept,
+        "replaced": to_replace,
+        "added": to_add,
+        "extra": len(extra_items),
+    }
+    # LLC-057: execution report smart merge — merge_report включён в финальный report
+    smart_merge_report["merge_report"] = result_holder.get("merge_report")
+    _persist_report()
+    send_telegram_notification(
+        f"✅ Умное обновление завершено\n"
+        f"Без изменений: {kept}, обновлено: {to_replace}, "
+        f"добавлено: {to_add}, не в исходнике: {len(extra_items)}"
+    )
+    log_queue.put("__DONE__")
+
+
+def run_content_filler(
+    book_url, works, log_queue, result_holder, cancel_event, clear_existing=False
+):
+    """Automate filling book contents on LiveLib via visible browser."""
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    # LLC-057: destructive clear path протоколируется — report пишется в finally
+    fill_report = {
+        "workflow": "fill_content",
+        "book_url": book_url,
+        "clear_existing": bool(clear_existing),
+        "snapshot_path": None,
+        "cancelled": False,
+        "error": "",
+        "phases": {
+            "clear": {"executed_count": 0},
+            "add": {"planned": len(works) if isinstance(works, list) else 0},
+        },
+    }
+    try:
+        if not editor.start():
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            log_queue.put("__DONE__")
+            return
+
+        # ── SMART MERGE: compare source with existing content ──
+        if not clear_existing:
+            existing_rows = editor.read_existing_rows()
+            if existing_rows:
+                _smart_merge_content(
+                    editor, works, existing_rows, log_queue, cancel_event, result_holder
+                )
+                editor.close()
+                return
+
+        # Clear existing content if requested
+        if clear_existing:
+            # LLC-057: snapshot ДО destructive deletion (copy workflow использует
+            # этот путь с clear_existing=True)
+            try:
+                from livelib_compare.infrastructure.snapshot_store import (
+                    get_snapshot_store,
+                )
+
+                pre_clear_rows = editor.read_existing_rows()
+                if pre_clear_rows:
+                    fill_report["snapshot_path"] = get_snapshot_store().save_snapshot(
+                        book_url, pre_clear_rows, "fill_clear_existing"
+                    )
+                    log_queue.put("[+] Snapshot текущего содержания сохранён")
+            except Exception as snap_err:
+                log_queue.put(f"[!] Не удалось сохранить snapshot: {snap_err}")
+            log_queue.put("[*] Удаляю существующие пункты содержания...")
+            cleared = 0
+            for _attempt in range(200):
+                if cancel_event.is_set():
+                    break
+                del_links = editor.page.locator(
+                    "a[href*='delete_content'], "
+                    "a:has-text('удалить'), "
+                    "a.content-delete, "
+                    "a[onclick*='delete']"
+                )
+                count = del_links.count()
+                if count == 0:
+                    break
+                editor._last_alert[0] = None
+                try:
+                    del_links.first.click(timeout=3000)
+                    editor.page.wait_for_timeout(2000)
+                    cleared += 1
+                except Exception:
+                    try:
+                        editor.page.reload(timeout=10000)
+                        editor.page.wait_for_timeout(2000)
+                    except Exception:
+                        break
+            fill_report["phases"]["clear"]["executed_count"] = cleared
+            if cleared:
+                log_queue.put(f"[+] Удалено {cleared} пунктов")
+
+        log_queue.put(f"[*] Начинаю добавление {len(works)} пунктов...\n")
+        log_queue.put(f"[phase:add] Добавление — {len(works)} пунктов")
+
+        added_works = 0
+        added_text = 0
+        skipped = 0
+        failed = 0
+        total = len(works)
+
+        for idx, item in enumerate(works, 1):
+            if cancel_event.is_set():
+                log_queue.put("\n[!] Отменено пользователем")
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                display_title = item.get("title", search_title).strip()
+                score_title = item.get("score_title", search_title).strip()
+                search_alt = item.get("search_alt", "").strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                is_separator = item.get("is_separator", False)
+                is_work = item.get("is_work", True)
+                is_text = item.get("is_text", False)
+                item_work_id = item.get("work_id", "")
+                item_pages = item.get("pages", "")
+            else:
+                search_title = str(item).strip()
+                display_title = search_title
+                score_title = search_title
+                search_alt = ""
+                item_author = ""
+                item_translator = ""
+                is_separator = False
+                is_work = True
+                is_text = False
+                item_work_id = ""
+                item_pages = ""
+
+            if not search_title and not display_title:
+                continue
+
+            log_queue.put(f"[{idx}/{total}] {search_title}")
+
+            try:
+                if is_separator:
+                    editor.ensure_add_popup()
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    try:
+                        if editor.add_as_text(sep_name, pages=item_pages):
+                            added_text += 1
+                        else:
+                            skipped += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+                if not is_work or is_text:
+                    editor.ensure_add_popup()
+                    try:
+                        if editor.add_as_text(
+                            search_title, pages=item_pages, author=item_author
+                        ):
+                            added_text += 1
+                            pages_info = f" стр.{item_pages}" if item_pages else ""
+                            author_info = f" ({item_author})" if item_author else ""
+                            log_queue.put(
+                                f"  [T] {search_title[:70]}{author_info}{pages_info}"
+                            )
+                        else:
+                            skipped += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+                found_work = False
+                item_skipped = False
+
+                if item_work_id:
+                    # ── Direct add by work_id (copy scenario) ──
+                    try:
+                        editor.ensure_add_popup()
+                        editor.page.locator(
+                            "input[name='content\\[is_section\\]'][value='0']"
+                        ).check()
+                        editor.page.wait_for_timeout(500)
+                        editor._clear_search_results()
+                        search_inp = editor.page.locator("#search-work")
+                        search_inp.wait_for(state="visible", timeout=5000)
+                        search_inp.click()
+                        search_inp.fill(_clean_search_query(search_title))
+                        editor.page.wait_for_timeout(300)
+                        editor.page.locator("#searchbtn").click()
+                        try:
+                            editor.page.locator(
+                                "#result-work-holder span.select-option[data-value]"
+                                ":not([data-value='0'])"
+                            ).first.wait_for(state="attached", timeout=5000)
+                        except Exception:
+                            editor.page.wait_for_timeout(1500)
+
+                        wid_idx = editor.find_by_work_id(item_work_id)
+                        if wid_idx is not None:
+                            ok = editor.click_option_and_save(
+                                item_work_id, pages=item_pages
+                            )
+                            if ok is True:
+                                found_work = True
+                                added_works += 1
+                                pages_info = f" стр.{item_pages}" if item_pages else ""
+                                log_queue.put(
+                                    f"  [+] work/{item_work_id} {search_title[:60]}{pages_info}"
+                                )
+                            else:
+                                # duplicate or not found — fall through to add_as_text
+                                pass
+                        else:
+                            log_queue.put(
+                                f"  [-] work/{item_work_id} не найден в результатах"
+                            )
+                    except Exception as e:
+                        log_queue.put(f"  [!] Ошибка: {e}")
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+
+                    # Fallback: add as text if work_id not found
+                    if not found_work and not item_skipped:
+                        try:
+                            editor.ensure_add_popup()
+                            if editor.add_as_text(
+                                search_title, pages=item_pages, author=item_author
+                            ):
+                                added_text += 1
+                                log_queue.put(f"  [T] {search_title[:80]}")
+                            else:
+                                skipped += 1
+                        except Exception as e2:
+                            log_queue.put(f"  [!] Ошибка: {e2}")
+                            failed += 1
+                            try:
+                                editor.close_popup()
+                            except Exception:
+                                pass
+                else:
+                    # ── Search + score (autofill scenario, no work_id) ──
+                    filter_author = editor.get_filter_author(item_author)
+
+                    try:
+                        options_list, best, win_q = editor.search_and_score(
+                            search_title,
+                            score_title,
+                            filter_author,
+                            translator=item_translator,
+                            search_alt=search_alt,
+                            work_id=item_work_id,
+                            strict_author=bool(item_author),
+                        )
+
+                        if best:
+                            # Popup is already open with results — click directly
+                            ok = editor.click_option_and_save(
+                                best["value"], pages=item_pages
+                            )
+                            if ok is True:
+                                found_work = True
+                                added_works += 1
+                                pages_info = f" стр.{item_pages}" if item_pages else ""
+                                log_queue.put(f"  [+] {best['text'][:80]}{pages_info}")
+                            else:
+                                # duplicate or not found — fall through to add_as_text
+                                pass
+                        elif options_list:
+                            log_queue.put(
+                                f"  [-] {len(options_list)} вариантов, но нет совпадения"
+                            )
+                        else:
+                            log_queue.put(f"  [-] Ничего не найдено")
+
+                    except Exception as e:
+                        log_queue.put(f"  [!] Ошибка поиска: {e}")
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+
+                    if not found_work and not item_skipped:
+                        try:
+                            editor.ensure_add_popup()
+                            if editor.add_as_text(
+                                search_title, pages=item_pages, author=item_author
+                            ):
+                                added_text += 1
+                            else:
+                                skipped += 1
+                        except Exception as e2:
+                            log_queue.put(f"  [!] Ошибка: {e2}")
+                            failed += 1
+                            try:
+                                editor.close_popup()
+                            except Exception:
+                                pass
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                failed += 1
+                try:
+                    editor.close_popup()
+                except Exception:
+                    pass
+
+        log_queue.put(f"\n[+] Готово!")
+        log_queue.put(f"    Произведений добавлено: {added_works}")
+        log_queue.put(f"    Как текст: {added_text}")
+        if skipped:
+            log_queue.put(f"    Пропущено (уже были): {skipped}")
+        if failed:
+            log_queue.put(f"    Ошибок: {failed}")
+
+        result_holder["added_works"] = added_works
+        result_holder["added_text"] = added_text
+        result_holder["skipped"] = skipped
+        result_holder["failed"] = failed
+        send_telegram_notification(
+            f"✅ Заполнение завершено\n"
+            f"Произведений: {added_works}, текст: {added_text}, пропущено: {skipped}, ошибок: {failed}"
+        )
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        fill_report["error"] = str(e)[:300]
+        send_telegram_notification(f"❌ Ошибка заполнения: {e}")
+        log_queue.put("__DONE__")
+    finally:
+        # LLC-057: report destructive clear path — partial при cancellation/error
+        if clear_existing:
+            fill_report["cancelled"] = cancel_event.is_set()
+            try:
+                from livelib_compare.infrastructure.snapshot_store import (
+                    get_snapshot_store,
+                )
+
+                path = get_snapshot_store().save_report(
+                    book_url, fill_report, "fill_clear_existing"
+                )
+                result_holder["execution_report_path"] = path
+            except Exception:
+                pass  # report persistence не должен ломать worker
+        editor.close()
+
+
+def run_content_search(
+    book_url, works, log_queue, result_holder, cancel_event, task_id=None
+):
+    """Search all items on LiveLib without filling — for pre-moderation.
+
+    Единый use case (LLC-048): весь browser/search/scoring orchestration
+    выполняется через `ContentEditor` — без отдельной устаревшей копии
+    search/scoring logic. Result keys и thresholds сохранены.
+    """
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    try:
+        if not editor.start():
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put(f"[*] Поиск {len(works)} пунктов...\n")
+        log_queue.put(f"[phase:search] Поиск — {len(works)} пунктов")
+
+        search_results = []
+        total = len(works)
+
+        for idx, item in enumerate(works, 1):
+            if cancel_event.is_set():
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                score_title = item.get("score_title", search_title).strip()
+                search_alt = item.get("search_alt", "").strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                work_id = str(item.get("work_id", "") or "")
+                is_separator = item.get("is_separator", False)
+                is_text = item.get("is_text", False)
+            else:
+                search_title = str(item).strip()
+                score_title = search_title
+                search_alt = ""
+                item_author = ""
+                item_translator = ""
+                work_id = ""
+                is_separator = False
+                is_text = False
+
+            if is_separator or is_text or not search_title:
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": is_separator,
+                        "is_text": is_text,
+                        "options": [],
+                        "best_match": None,
+                        "searched": False,
+                    }
+                )
+                continue
+
+            log_queue.put(f"[{idx}/{total}] {search_title}")
+
+            filter_author = editor.get_filter_author(item_author)
+            if filter_author:
+                log_queue.put(f"  [debug] filter_author={filter_author}")
+
+            try:
+                options_list, best, _winning_query = editor.search_and_score(
+                    search_title,
+                    score_title,
+                    filter_author,
+                    translator=item_translator,
+                    search_alt=search_alt,
+                    work_id=work_id,
+                    strict_author=bool(item_author),
+                )
+                # premoderation не заполняет: popup остаётся открытым и
+                # переиспользуется следующим пунктом — нет save/reload циклов
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": False,
+                        "options": options_list[:5],
+                        "best_match": best,
+                        "searched": True,
+                    }
+                )
+
+                if best:
+                    log_queue.put(
+                        f"  [+] {len(options_list)} вариантов, лучший: {best['text'][:60]}"
+                    )
+                elif options_list:
+                    log_queue.put(
+                        f"  [-] {len(options_list)} вариантов, но нет совпадения по автору"
+                    )
+                else:
+                    log_queue.put(f"  [-] Ничего не найдено")
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                search_results.append(
+                    {
+                        "idx": idx - 1,
+                        "search_title": search_title,
+                        "is_separator": False,
+                        "options": [],
+                        "best_match": None,
+                        "searched": True,
+                    }
+                )
+                try:
+                    editor.close_popup()
+                except Exception:
+                    pass
+
+        result_holder["search_results"] = search_results
+        log_queue.put(f"\n[+] Поиск завершён: {len(search_results)} пунктов")
+        send_telegram_notification(
+            f"✅ Премодерация завершена: {len(search_results)} пунктов"
+        )
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        send_telegram_notification(f"❌ Ошибка премодерации: {e}")
+        log_queue.put("__DONE__")
+    finally:
+        editor.close()
+
+
+def run_update_preview(book_url, items, log_queue, result_holder, cancel_event):
+    """Построение Update preview plan БЕЗ execution (LLC-052).
+
+    Read-only: worker только открывает editor, читает existing rows и строит
+    план через pure planner. Не выполняет save/delete/reorder — structural
+    guarantee: в коде worker'а нет вызовов write primitives.
+    """
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    try:
+        if not editor.start():
+            result_holder["update_preview"] = {"error": "не удалось открыть сессию"}
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            result_holder["update_preview"] = {"error": "не удалось открыть редактор"}
+            log_queue.put("__DONE__")
+            return
+
+        if cancel_event.is_set():
+            log_queue.put("[!] Отменено пользователем.")
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put("[*] Читаю текущее содержание на сайте...")
+        existing_rows = editor.read_existing_rows()
+        log_queue.put(f"[+] На сайте {len(existing_rows)} пунктов")
+
+        from livelib_compare.application.preview import build_merge_preview
+
+        preview = build_merge_preview("update", items, existing_rows)
+        warnings = []
+        destructive = preview.get("destructive_counts", {})
+        if destructive.get("delete"):
+            warnings.append(
+                f"План содержит {destructive['delete']} удалений — они необратимы"
+            )
+        if destructive.get("uncertain"):
+            warnings.append(
+                f"{destructive['uncertain']} действий требуют review из-за uncertain matching"
+            )
+        preview["warnings"] = warnings
+        preview["existing_count"] = len(existing_rows)
+        # fingerprint состояния для stale-plan protection при execution (LLC-053)
+        preview["state_fingerprint"] = [
+            {"content_id": er["content_id"], "title": er["title"], "work_id": er.get("work_id", "")}
+            for er in existing_rows
+        ]
+
+        result_holder["update_preview"] = preview
+        log_queue.put(f"[+] План построен: {len(preview.get('lines', []))} действий")
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка построения плана: {e}")
+        result_holder["update_preview"] = {"error": str(e)}
+        log_queue.put("__DONE__")
+    finally:
+        editor.close()
+
+
+def run_update_content(
+    book_url, items, log_queue, result_holder, cancel_event, confirmed_plan=None
+):
+    """Update content with diff: keep unchanged, delete removed, add new, reorder."""
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    # LLC-057: execution report инициализируется до любых write operations;
+    # finally пишет partial report даже при cancellation/error — выполненные
+    # irreversible действия никогда не скрываются
+    execution_report = {
+        "workflow": "update_content",
+        "book_url": book_url,
+        "snapshot_path": None,
+        "cancelled": False,
+        "error": "",
+        "phases": {
+            "delete": {"planned": 0, "executed": [], "failed": []},
+            "add": {"planned": 0, "executed": [], "failed": []},
+            "reorder": {"planned": False, "executed_count": 0},
+        },
+    }
+    try:
+        if not editor.start():
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            log_queue.put("__DONE__")
+            return
+
+        # PHASE 1: Read existing rows
+        log_queue.put("[*] Читаю текущее содержание на сайте...")
+        existing_rows = editor.read_existing_rows()
+        log_queue.put(f"[+] На сайте {len(existing_rows)} пунктов")
+        for er in existing_rows:
+            tag = "Р" if er["is_section"] else "П"
+            log_queue.put(
+                f"  [{tag}] {er['title'][:60]} (cid={er['content_id']}, wid={er['work_id']})"
+            )
+
+        # LLC-057: snapshot состояния ДО любых write operations
+        try:
+            from livelib_compare.infrastructure.snapshot_store import get_snapshot_store
+
+            execution_report["snapshot_path"] = get_snapshot_store().save_snapshot(
+                book_url, existing_rows, "update_content"
+            )
+            log_queue.put("[+] Snapshot текущего содержания сохранён")
+        except Exception as snap_err:
+            log_queue.put(f"[!] Не удалось сохранить snapshot: {snap_err}")
+
+        # -- Confirmed plan protection (LLC-053) --
+        # destructive actions only when site state matches plan fingerprint;
+        # mismatch = stale plan / concurrent external edit -> stop.
+        confirmed_delete_cids = None
+        if confirmed_plan:
+            def _fp(rows):
+                return [
+                    (str(er["content_id"]), er["title"], str(er.get("work_id", "") or ""))
+                    for er in rows
+                ]
+
+            plan_fp = [
+                (str(entry.get("content_id", "")), entry.get("title", ""), str(entry.get("work_id", "") or ""))
+                for entry in confirmed_plan.get("state_fingerprint", [])
+            ]
+            current_fp = _fp(existing_rows)
+            if plan_fp != current_fp:
+                log_queue.put(
+                    "[!] Состояние сайта изменилось после построения плана — "
+                    "execution остановлен до пересмотра"
+                )
+                result_holder["stale_plan"] = True
+                result_holder["update_error"] = "stale_plan"
+                log_queue.put("__DONE__")
+                return
+            log_queue.put("[+] Состояние сайта совпадает с подтверждённым планом")
+            confirmed_delete_cids = {
+                str(a.get("content_id"))
+                for a in confirmed_plan.get("plan", {}).get("actions", [])
+                if a.get("action") == "delete" and a.get("content_id")
+            }
+
+        # PHASE 2: Match
+        log_queue.put("[*] Сравниваю с желаемым содержанием...")
+
+        wid_to_existing = {}
+        for er in existing_rows:
+            if er["work_id"]:
+                wid_to_existing[er["work_id"]] = er
+
+        title_to_existing = {}
+        for er in existing_rows:
+            if er["is_section"]:
+                norm = er["title"].strip().strip("-").strip()
+                title_to_existing[norm.lower()] = er
+
+        matched_content_ids = set()
+        final_actions = []
+
+        for item in items:
+            if isinstance(item, dict):
+                wid = item.get("work_id", "")
+                is_sep = item.get("is_separator", False)
+                is_txt = item.get("is_text", False)
+                search_title = item.get("search_title", "").strip()
+            else:
+                wid = ""
+                is_sep = False
+                is_txt = False
+                search_title = str(item).strip()
+
+            item_wants_nonwork = is_sep or is_txt
+            matched = None
+
+            if wid and not item_wants_nonwork and wid in wid_to_existing:
+                er = wid_to_existing[wid]
+                if er["content_id"] not in matched_content_ids:
+                    matched = er
+                    matched_content_ids.add(er["content_id"])
+
+            if matched is None and item_wants_nonwork and search_title:
+                norm = search_title.strip().strip("-").strip().lower()
+                if norm in title_to_existing:
+                    er = title_to_existing[norm]
+                    if er["content_id"] not in matched_content_ids:
+                        matched = er
+                        matched_content_ids.add(er["content_id"])
+
+            if matched:
+                final_actions.append(("keep", item, matched))
+            else:
+                final_actions.append(("add", item, None))
+
+        to_delete = [
+            er for er in existing_rows if er["content_id"] not in matched_content_ids
+        ]
+        if confirmed_delete_cids is not None:
+            # confirmed plan: удаляются только явно подтверждённые rows (LLC-053)
+            skipped = [
+                er for er in to_delete if str(er["content_id"]) not in confirmed_delete_cids
+            ]
+            for er in skipped:
+                log_queue.put(
+                    f"  [~] Пропущено (не в плане): «{er['title'][:50]}»"
+                )
+            to_delete = [
+                er for er in to_delete if str(er["content_id"]) in confirmed_delete_cids
+            ]
+
+
+        kept = sum(1 for a, _, _ in final_actions if a == "keep")
+        to_add_count = sum(1 for a, _, _ in final_actions if a == "add")
+        log_queue.put(
+            f"[+] Без изменений: {kept}, добавить: {to_add_count}, удалить: {len(to_delete)}"
+        )
+
+        # PHASE 3: Delete
+        deleted = 0
+        execution_report["phases"]["delete"]["planned"] = len(to_delete)
+        if to_delete:
+            log_queue.put(f"[*] Удаляю {len(to_delete)} пунктов...")
+            log_queue.put(f"[phase:delete] Удаление — {len(to_delete)} пунктов")
+            for del_i, er in enumerate(to_delete, 1):
+                if cancel_event.is_set():
+                    log_queue.put("\n[!] Отменено")
+                    log_queue.put("__DONE__")
+                    return
+                try:
+                    del_url = (
+                        f"https://www.livelib.ru/content/delete/{er['content_id']}"
+                    )
+                    log_queue.put(f"[{del_i}/{len(to_delete)}] Удаляю: {er['title'][:60]}")
+                    editor.page.goto(
+                        del_url, timeout=30000, wait_until="domcontentloaded"
+                    )
+                    editor.page.wait_for_timeout(1500)
+                    deleted += 1
+                    execution_report["phases"]["delete"]["executed"].append(
+                        {"content_id": str(er["content_id"]), "title": er["title"][:120]}
+                    )
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка удаления {er['content_id']}: {e}")
+                    execution_report["phases"]["delete"]["failed"].append(
+                        {"content_id": str(er["content_id"]), "error": str(e)[:200]}
+                    )
+
+            log_queue.put(f"[+] Удалено {deleted} пунктов")
+
+            # Return to edit page
+            try:
+                if not editor.page.locator("#content-add").is_visible(timeout=3000):
+                    edit_url = book_url.rstrip("/") + "/contents"
+                    editor.page.goto(
+                        edit_url, timeout=30000, wait_until="domcontentloaded"
+                    )
+                    editor.page.wait_for_timeout(2000)
+            except Exception:
+                edit_url = book_url.rstrip("/") + "/contents"
+                editor.page.goto(edit_url, timeout=30000, wait_until="domcontentloaded")
+                editor.page.wait_for_timeout(2000)
+
+        # PHASE 4: Add new items
+        items_to_add = [
+            (i, item)
+            for i, (action, item, _) in enumerate(final_actions)
+            if action == "add"
+        ]
+        execution_report["phases"]["add"]["planned"] = len(items_to_add)
+
+        added_works = 0
+        added_text = 0
+        failed = 0
+
+        if items_to_add:
+            log_queue.put(f"\n[*] Добавляю {len(items_to_add)} новых пунктов...")
+            log_queue.put(f"[phase:add] Добавление — {len(items_to_add)} пунктов")
+
+        add_i = 0
+        for final_pos, item in items_to_add:
+            add_i += 1
+            if cancel_event.is_set():
+                log_queue.put("\n[!] Отменено")
+                break
+
+            if isinstance(item, dict):
+                search_title = item.get("search_title", "").strip()
+                display_title = item.get("title", search_title).strip()
+                score_title = item.get("score_title", search_title).strip()
+                item_author = item.get("author", "")
+                item_translator = item.get("translator", "")
+                is_separator = item.get("is_separator", False)
+                is_text = item.get("is_text", False)
+                premod_value = item.get("_premod_value", "")
+                force_text = item.get("_force_text", False)
+                item_work_id = item.get("work_id", "")
+                item_pages = item.get("pages", "")
+            else:
+                search_title = str(item).strip()
+                display_title = search_title
+                score_title = search_title
+                item_author = ""
+                item_translator = ""
+                is_separator = False
+                is_text = False
+                premod_value = ""
+                force_text = False
+                item_work_id = ""
+                item_pages = ""
+
+            if not search_title and not display_title:
+                continue
+
+            log_queue.put(f"[{add_i}/{len(items_to_add)}] Добавляю: {search_title[:60]}")
+
+            try:
+                editor.ensure_add_popup()
+
+                if is_separator:
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    try:
+                        editor.add_as_text(sep_name, pages=item_pages)
+                        added_text += 1
+                        execution_report["phases"]["add"]["executed"].append(
+                            {"title": search_title[:120], "as": "separator"}
+                        )
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        execution_report["phases"]["add"]["failed"].append(
+                            {"title": search_title[:120], "error": str(e2)[:200]}
+                        )
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+                if is_text or force_text:
+                    try:
+                        editor.add_as_text(
+                            search_title, pages=item_pages, author=item_author
+                        )
+                        added_text += 1
+                        log_queue.put(f"  [T] {search_title[:80]}")
+                        execution_report["phases"]["add"]["executed"].append(
+                            {"title": search_title[:120], "as": "text"}
+                        )
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        execution_report["phases"]["add"]["failed"].append(
+                            {"title": search_title[:120], "error": str(e2)[:200]}
+                        )
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+                # Search for work
+                editor.page.locator(
+                    "input[name='content\\[is_section\\]'][value='0']"
+                ).check()
+                editor.page.wait_for_timeout(1000)
+
+                editor._clear_search_results()
+                search_inp = editor.page.locator("#search-work")
+                search_inp.wait_for(state="visible", timeout=5000)
+                search_inp.click()
+                search_inp.fill(_clean_search_query(search_title))
+                editor.page.wait_for_timeout(300)
+                editor.page.locator("#searchbtn").click()
+                try:
+                    editor.page.locator(
+                        "#result-work-holder span.select-option[data-value]"
+                        ":not([data-value='0'])"
+                    ).first.wait_for(state="attached", timeout=5000)
+                except Exception:
+                    editor.page.wait_for_timeout(1500)
+
+                filter_author = editor.get_filter_author(item_author)
+                found_work = False
+                item_skipped = False
+
+                try:
+                    editor.page.locator(
+                        "#result-work-holder span.select-option[data-value]"
+                        ":not([data-value='0'])"
+                    ).first.wait_for(state="attached", timeout=5000)
+
+                    options = editor.page.locator(
+                        "#result-work-holder span.select-option[data-value]"
+                        ":not([data-value='0'])"
+                    )
+                    opt_count = options.count()
+
+                    if opt_count > 0:
+                        best_idx = None
+                        target_wid = premod_value or item_work_id
+                        if target_wid:
+                            best_idx = editor.find_by_work_id(target_wid)
+
+                        if best_idx is None:
+                            scores = []
+                            for oi in range(opt_count):
+                                txt = options.nth(oi).text_content() or ""
+                                sc = score_content_option(
+                                    txt, score_title, filter_author, item_translator,
+                                    strict_author=bool(item_author),
+                                )
+                                scores.append((sc, oi, txt))
+                            scores.sort(key=lambda x: -x[0])
+                            bs, bi, bt = scores[0]
+                            if filter_author and item_author and bs < 1000:
+                                best_idx = None
+                            elif bs < 0:
+                                best_idx = None
+                            else:
+                                best_idx = bi
+
+                        if best_idx is not None:
+                            ok, sel_text = editor.select_option_by_index(
+                                best_idx, pages=item_pages
+                            )
+                            if ok:
+                                found_work = True
+                                added_works += 1
+                                log_queue.put(f"  [+] {sel_text[:80]}")
+                                execution_report["phases"]["add"]["executed"].append(
+                                    {"title": search_title[:120], "as": "work"}
+                                )
+                            else:
+                                item_skipped = True
+
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка результатов: {e}")
+
+                if not found_work and not item_skipped:
+                    try:
+                        editor.add_as_text(
+                            search_title, pages=item_pages, author=item_author
+                        )
+                        added_text += 1
+                        execution_report["phases"]["add"]["executed"].append(
+                            {"title": search_title[:120], "as": "text"}
+                        )
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка: {e2}")
+                        failed += 1
+                        execution_report["phases"]["add"]["failed"].append(
+                            {"title": search_title[:120], "error": str(e2)[:200]}
+                        )
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+
+            except Exception as e:
+                log_queue.put(f"  [!] Ошибка: {e}")
+                failed += 1
+                try:
+                    editor.close_popup()
+                except Exception:
+                    pass
+
+        # PHASE 5: Reorder
+        execution_report["phases"]["reorder"]["planned"] = True
+        if (kept > 0 or added_works + added_text > 0) and not cancel_event.is_set():
+            log_queue.put("\n[*] Проверяю порядок строк...")
+            log_queue.put("[phase:reorder] Перестановка в нужном порядке")
+
+            current_rows = editor.read_existing_rows()
+
+            desired_cids = []
+            current_wid_map = {}
+            current_title_map = {}
+            for cr in current_rows:
+                if cr["work_id"]:
+                    current_wid_map[cr["work_id"]] = cr["content_id"]
+                norm_t = cr["title"].strip().strip("-").strip().lower()
+                if norm_t:
+                    current_title_map[norm_t] = cr["content_id"]
+
+            for action, item, matched_er in final_actions:
+                if action == "keep" and matched_er:
+                    desired_cids.append(matched_er["content_id"])
+                elif action == "add":
+                    wid = ""
+                    if isinstance(item, dict):
+                        wid = item.get("work_id", "") or item.get("_premod_value", "")
+                        stitle = item.get("search_title", "").strip()
+                    else:
+                        stitle = str(item).strip()
+
+                    cid = None
+                    if wid and wid in current_wid_map:
+                        cid = current_wid_map[wid]
+                    if cid is None and stitle:
+                        norm = stitle.strip().strip("-").strip().lower()
+                        for try_key in [norm, f"----{norm}----"]:
+                            if try_key in current_title_map:
+                                cid = current_title_map[try_key]
+                                break
+                    if cid:
+                        desired_cids.append(cid)
+
+            current_cids = [cr["content_id"] for cr in current_rows]
+
+            if desired_cids == current_cids[: len(desired_cids)]:
+                log_queue.put("[+] Порядок строк уже правильный")
+            else:
+                log_queue.put("[*] Переставляю строки в нужном порядке...")
+                reorder_count = 0
+                for target_pos, desired_cid in enumerate(desired_cids):
+                    if cancel_event.is_set():
+                        break
+                    cur_cids = editor.read_current_cids()
+                    if target_pos >= len(cur_cids):
+                        break
+                    if cur_cids[target_pos] == desired_cid:
+                        continue
+                    try:
+                        cur_pos = cur_cids.index(desired_cid)
+                    except ValueError:
+                        continue
+                    try:
+                        source = editor.page.locator(
+                            f"#content-tr{desired_cid} .handle-drag-content"
+                        )
+                        target_cid = cur_cids[target_pos]
+                        target = editor.page.locator(
+                            f"#content-tr{target_cid} .handle-drag-content"
+                        )
+                        source.drag_to(target)
+                        editor.page.wait_for_timeout(1000)
+                        reorder_count += 1
+                    except Exception as e:
+                        log_queue.put(f"  [!] Ошибка перемещения: {e}")
+
+                execution_report["phases"]["reorder"]["executed_count"] = reorder_count
+                if reorder_count:
+                    log_queue.put(f"[+] Перемещено {reorder_count} строк")
+                else:
+                    log_queue.put("[+] Перестановка не потребовалась")
+
+        log_queue.put(f"\n[+] Обновление завершено!")
+        log_queue.put(f"    Без изменений: {kept}")
+        log_queue.put(f"    Удалено: {deleted}")
+        log_queue.put(f"    Добавлено произведений: {added_works}")
+        log_queue.put(f"    Добавлено как текст: {added_text}")
+        if failed:
+            log_queue.put(f"    Ошибок: {failed}")
+        send_telegram_notification(
+            f"✅ Обновление содержания завершено\n"
+            f"Без изменений: {kept}, удалено: {deleted}, произв.: {added_works}, текст: {added_text}, ошибок: {failed}"
+        )
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка: {e}")
+        execution_report["error"] = str(e)[:300]
+        send_telegram_notification(f"❌ Ошибка обновления: {e}")
+        log_queue.put("__DONE__")
+    finally:
+        # LLC-057: partial execution report пишется всегда — cancellation/error
+        # не скрывают уже выполненные irreversible действия
+        execution_report["cancelled"] = cancel_event.is_set()
+        try:
+            from livelib_compare.infrastructure.snapshot_store import get_snapshot_store
+
+            path = get_snapshot_store().save_report(
+                book_url, execution_report, "update_content"
+            )
+            result_holder["execution_report_path"] = path
+        except Exception:
+            pass  # report persistence не должен ломать worker
+        editor.close()
+
+
+def run_load_content(book_url, log_queue, result_holder, cancel_event):
+    """Background task: load existing content from book page."""
+    sess = BrowserSession(log_queue)
+    try:
+        log_queue.put("[*] Запускаю браузер...")
+        sess.start(interactive=True)
+
+        log_queue.put("[*] Загружаю содержание со страницы книги...")
+        items = parse_source_content(sess, book_url, log_queue, cancel_event)
+
+        if cancel_event.is_set():
+            log_queue.put("[!] Отменено")
+            log_queue.put("__DONE__")
+            return
+
+        if not items:
+            log_queue.put("[!] Содержание не найдено на странице книги")
+            result_holder["items"] = []
+            log_queue.put("__DONE__")
+            return
+
+        for it in items:
+            it.setdefault("author", "")
+            it.setdefault("score_title", it["search_title"])
+            it.setdefault("translator", "")
+            it.setdefault("original", it["title"])
+            it.setdefault("work_id", "")
+            it.setdefault("full_text", it["title"])
+            if not it.get("is_work") and not it.get("is_separator"):
+                it["is_text"] = True
+
+        log_queue.put(f"[+] Загружено {len(items)} пунктов содержания")
+        result_holder["items"] = items
+        log_queue.put("[+] Готово!")
+
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка: {e}")
+        result_holder["items"] = []
+    finally:
+        sess.close()
+
+    log_queue.put("__DONE__")
+
+
+def run_copy_content(source_url, target_url, log_queue, result_holder, cancel_event):
+    """Copy active content from source book to target book.
+
+    Thin legacy wiring (LLC-054): последовательность фаз, enrichment items
+    и destructive semantics определены в application layer
+    (`livelib_compare.application.copy_content.CopyContentOrchestrator`);
+    здесь только браузерные реализации портов чтения/заполнения.
+    """
+    from livelib_compare.application.copy_content import CopyContentOrchestrator
+    from parsers import parse_source_content
+
+    def read_source(url, log, cancel):
+        sess = BrowserSession(log)
+        try:
+            sess.start(interactive=False)
+            return parse_source_content(sess, url, log, cancel)
+        finally:
+            try:
+                sess.close()
+            except Exception:
+                pass
+
+    def fill_target(url, items, log, result, cancel, clear_existing):
+        run_content_filler(
+            url, items, log, result, cancel, clear_existing=clear_existing
+        )
+
+    try:
+        orchestrator = CopyContentOrchestrator(read_source, fill_target)
+        orchestrator.execute(source_url, target_url, log_queue, result_holder, cancel_event)
+    except Exception as e:
+        log_queue.put(f"\n[!] Критическая ошибка: {e}")
+        log_queue.put("__DONE__")
+
+
+def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
+    """Re-search one or more items как background task (LLC-049).
+
+    Единый search/scoring через `ContentEditor` — без отдельной копии logic.
+    Logical result сохранён: results mapping str(idx) → {options[:5], best_match};
+    research выполняет single search без fallback-chain, как legacy sync version.
+    """
+    log_info(f"[run_research_items] url={book_url} items={len(items)}")
+    results = {}
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    try:
+        if not editor.start():
+            result_holder["research_results"] = results
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            result_holder["research_results"] = results
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put(f"[phase:search] Поиск — {len(items)} пунктов")
+        for res_i, item in enumerate(items, 1):
+            if cancel_event.is_set():
+                log_queue.put("[!] Отменено пользователем.")
+                break
+
+            idx = item.get("idx")
+            search_title = item.get("search_title", "").strip()
+            score_title = item.get("score_title", search_title).strip()
+            item_author = item.get("author", "")
+            item_translator = item.get("translator", "")
+
+            if not search_title:
+                results[str(idx)] = {"options": [], "best_match": None}
+                continue
+
+            log_queue.put(f"[{res_i}/{len(items)}] {search_title[:60]}")
+
+            try:
+                filter_author = editor.get_filter_author(item_author)
+                # research: single search без fallback retries (legacy semantics)
+                options_list, best, _wq = editor.search_and_score(
+                    search_title,
+                    score_title,
+                    filter_author,
+                    translator=item_translator,
+                    use_fallbacks=False,
+                    strict_author=bool(item_author),
+                )
+
+                for oi, opt in enumerate(options_list[:3]):
+                    log_info(
+                        f"[research] idx={idx} opt{oi}: score={opt['score']} "
+                        f"filter_author={filter_author} text={opt['text'][:80]}"
+                    )
+                log_info(
+                    f"[research] idx={idx} result={'MATCH:'+best['text'][:60] if best else 'NONE'} "
+                    f"opts={len(options_list)}"
+                )
+                results[str(idx)] = {
+                    "options": options_list[:5],
+                    "best_match": best,
+                }
+
+            except Exception:
+                results[str(idx)] = {"options": [], "best_match": None}
+                try:
+                    editor.close_popup()
+                except Exception:
+                    pass
+
+    except Exception:
+        pass
+    finally:
+        editor.close()
+
+    result_holder["research_results"] = results
+    log_queue.put("__DONE__")
+

@@ -1,0 +1,231 @@
+"""Scoring и fuzzy surname matching опций поиска произведений (domain).
+
+Перенесено из legacy `text_processing.py` без изменения поведения (LLC-035).
+pymorphy3 инициализируется лениво через `_get_morph`; `init_morphology()`
+позволяет выполнить явный warm-up в контролируемой точке запуска.
+"""
+
+import re
+
+_morph = None
+
+
+def _get_morph():
+    """Lazy-init pymorphy3 — saves ~1-2 sec on cold start."""
+    global _morph
+    if _morph is None:
+        import pymorphy3
+
+        _morph = pymorphy3.MorphAnalyzer()
+    return _morph
+
+
+# Punctuation that should be stripped for comparison
+_PUNCT_RE = re.compile(r'[\-–—,;:!?\.…«»"\[\](){}]')
+
+
+def init_morphology():
+    """Явный warm-up pymorphy3 в контролируемой точке запуска.
+
+    Возвращает инициализированный analyzer. Ленивая инициализация через
+    `_get_morph` остаётся fallback для legacy вызовов; production startup
+    может вызвать `init_morphology()` заранее, чтобы избежать паузы на
+    первом scoring внутри browser workflow.
+    """
+    return _get_morph()
+
+
+def _normalize_for_compare(text):
+    """Strip punctuation, collapse whitespace, lowercase, ё→е."""
+    t = text.lower().replace("ё", "е")
+    t = _PUNCT_RE.sub(" ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def surname_to_nominative(surname):
+    """Convert a Russian surname from genitive (or other oblique) case to nominative."""
+    morph = _get_morph()
+    parsed = morph.parse(surname)
+    for p in parsed:
+        if "Surn" in p.tag or "Fixd" in p.tag:
+            nom = p.inflect({"nomn"})
+            if nom and len(nom.word) <= len(surname):
+                word = nom.word
+                if surname[0].isupper():
+                    word = word[0].upper() + word[1:]
+                return word
+    for p in parsed:
+        nom = p.inflect({"nomn"})
+        if nom and len(nom.word) <= len(surname):
+            word = nom.word
+            if surname[0].isupper():
+                word = word[0].upper() + word[1:]
+            return word
+    return surname
+
+
+def fuzzy_surname_match(surname, text):
+    """Check if surname fuzzy-matches any word in text.
+
+    Handles: case inflections, hyphenated surnames, ё↔е.
+    """
+    if not surname or len(surname) < 2:
+        return False
+    surname = surname.replace("ё", "е")
+    text = text.replace("ё", "е")
+
+    # Very short surnames (2 chars, e.g. "По") — exact word match only
+    if len(surname) == 2:
+        words = re.split(r'[\s.,;:()«»"\'\-\u2013\u2014]+', text)
+        return surname in words
+
+    # For hyphenated surnames, check each part independently
+    if "-" in surname:
+        parts = [p for p in surname.split("-") if len(p) >= 3]
+        if parts and all(_single_surname_match(p, text) for p in parts):
+            return True
+
+    return _single_surname_match(surname, text)
+
+
+def _single_surname_match(surname, text):
+    """Check single surname token against text words."""
+    words = re.split(r'[\s.,;:()«»"\'\-–—]+', text)
+    for w in words:
+        if len(w) < 3:
+            continue
+        shorter, longer = (surname, w) if len(surname) <= len(w) else (w, surname)
+        if longer.startswith(shorter) and len(shorter) >= 4:
+            return True
+        if surname == w:
+            return True
+    return False
+
+
+def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True):
+    """Score a dropdown option with explainable breakdown (LLC-092).
+
+    Возвращает {"score": int, "breakdown": [(component, points, note), ...]} —
+    составляющие скоринга видны в логах и premod UI вместо opaque числа.
+
+    strict_author=False (item без явного автора, фильтр — fallback на автора
+    книги): несовпадение автора не штрафуется. Фильтр тогда работает только
+    как бонус — strict-штраф имел смысл для одноавторных сборников, но
+    отклонял корректные произведения других авторов при добавлении чужих
+    работ (найдено live-валидацией: «Кому на Руси» Некрасова отклонялась
+    в книге Житкова из-за −2000 за несовпадение с fallback-фильтром).
+    """
+    breakdown = []
+    s = 0
+    t = txt.lower().replace("ё", "е")
+    st = s_title.lower().replace("ё", "е")
+
+    # Normalize ellipsis variants before comparison (… ↔ ...)
+    t = t.replace("\u2026", "...").replace("\u2025", "..")
+    st = st.replace("\u2026", "...").replace("\u2025", "..")
+
+    # Normalized versions (no punctuation) for fuzzy comparison
+    t_norm = _normalize_for_compare(txt)
+    st_norm = _normalize_for_compare(s_title)
+
+    # Author matching — MANDATORY if known
+    # Only check the author portion (before first « or ") to avoid false
+    # matches where the author's name appears inside the title, e.g.
+    # Руслан Киреев. «Некрасов. Мы с тобой бестолковые люди»
+    if f_author:
+        author_lower = f_author.lower().replace("ё", "е")
+        # Extract author part: everything before the first title delimiter
+        author_part = t
+        for delim in ("\u00ab", "\u201c", "\u201e", '"'):
+            idx = t.find(delim)
+            if idx > 0:
+                author_part = t[:idx]
+                break
+        if fuzzy_surname_match(author_lower, author_part):
+            s += 1000
+            breakdown.append(("author", 1000, f"совпадение «{f_author}»"))
+        elif strict_author:
+            s -= 2000
+            breakdown.append(("author", -2000, f"нет «{f_author}» в авторах"))
+        else:
+            breakdown.append(("author", 0, f"нет «{f_author}» — без штрафа (автор item неизвестен)"))
+
+    # Translator matching — penalize but don't fully reject
+    if f_translator:
+        tr_parts = f_translator.split()
+        tr_surname = tr_parts[-1].lower().replace("ё", "е") if tr_parts else ""
+        if tr_surname and fuzzy_surname_match(tr_surname, t):
+            s += 800
+            breakdown.append(("translator", 800, "переводчик совпал"))
+        elif tr_surname:
+            s -= 500
+            breakdown.append(("translator", -500, "переводчик не совпал"))
+
+    # Title matching — try exact guillemets, then substring, then normalized
+    title_matched = False
+    st_bare = st.strip('\u00ab\u00bb"\u201e\u201c\u201d')
+    exact = f"\u00ab{st_bare}\u00bb"
+    if exact in t:
+        pos = t.find(exact)
+        after = t[pos + len(exact) :].lstrip()
+        if not after or after[0] in ",.;":
+            s += 500
+            breakdown.append(("title", 500, "точное совпадение названия"))
+        else:
+            s += 200
+            breakdown.append(("title", 200, "точное название с продолжением"))
+        title_matched = True
+    elif st in t:
+        if len(st) <= 8:
+            s += 50
+            breakdown.append(("title", 50, "короткое название как подстрока"))
+        else:
+            s += 100
+            breakdown.append(("title", 100, "название как подстрока"))
+            title_matched = True
+
+    # Fallback: normalized comparison (strips punctuation differences)
+    if not title_matched and st_norm and len(st_norm) >= 3:
+        if st_norm in t_norm:
+            s += 300
+            breakdown.append(("title", 300, "нормализованное совпадение"))
+            title_matched = True
+        else:
+            # Check if all significant words from search are present
+            st_words = [w for w in st_norm.split() if len(w) >= 3]
+            t_words_set = set(t_norm.split())
+            if st_words and all(
+                any(tw.startswith(sw[: min(len(sw), 5)]) for tw in t_words_set)
+                for sw in st_words
+            ):
+                s += 150
+                breakdown.append(("title", 150, "все значимые слова присутствуют"))
+                title_matched = True
+
+    if len(st) >= 3 and not title_matched:
+        s -= 500
+        breakdown.append(("title", -500, "название не совпало"))
+
+    # Length penalty capped at 150
+    length_penalty = min(len(txt), 150)
+    s -= length_penalty
+    if length_penalty:
+        breakdown.append(("length", -length_penalty, "штраф за длину строки опции"))
+
+    return {"score": s, "breakdown": breakdown}
+
+
+def score_content_option(txt, s_title, f_author, f_translator="", strict_author=True):
+    """Score a dropdown option against search criteria.
+
+    RULES (strict):
+    1. Author MUST match if known. No author match -> reject.
+    2. Title must have meaningful match.
+    3. Translator MUST match if known. No translator match -> reject.
+
+    Тонкая обёртка над `score_content_option_detailed` для callers,
+    которым нужен только числовой score.
+    """
+    return score_content_option_detailed(
+        txt, s_title, f_author, f_translator, strict_author=strict_author
+    )["score"]

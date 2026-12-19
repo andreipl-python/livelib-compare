@@ -1,0 +1,33 @@
+# LiveLib Compare runtime dependencies
+# Python: 3.12.x (validated with 3.12.8; see .python-version)
+# Install from the project root:
+#   .\venv312\Scripts\python.exe -m pip install -r requirements.txt
+
+# Direct runtime dependencies
+Flask==3.1.2
+playwright==1.58.0
+beautifulsoup4==4.14.3
+pymorphy3==2.0.6
+pystray==0.19.5
+pillow==12.1.1
+
+# Locked transitive runtime dependencies
+blinker==1.9.0
+click==8.3.1
+itsdangerous==2.2.0
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+Werkzeug==3.1.5
+pyee==13.0.0
+greenlet==3.3.1
+soupsieve==2.8.3
+typing_extensions==4.15.0
+DAWG2-Python==0.9.0
+pymorphy3-dicts-ru==2.4.417150.4580142
+setuptools==82.0.0
+six==1.17.0
+
+# Intentionally omitted from the active runtime dependency set:
+# - requests: used only by legacy Base/main.py;
+# - cloudscraper and curl_cffi: installed in the historical venv but not imported by active Base/*.py code.
+# These packages are not removed from the existing venv by this file; they are simply not part of the target environment.

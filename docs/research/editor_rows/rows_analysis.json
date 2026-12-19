@@ -1,0 +1,480 @@
+{
+  "source": "https://www.livelib.ru/book/1008005947",
+  "row_count": 4,
+  "table": {
+    "tableExists": true,
+    "innerExists": true,
+    "jquerySortableAttached": false,
+    "inlineScriptMarkers": []
+  },
+  "rows": [
+    {
+      "index": 0,
+      "rowId": "content-tr4173902",
+      "classes": "trpad ",
+      "attrs": {
+        "name": "drag_content",
+        "draggable": ""
+      },
+      "cellCount": 4,
+      "cells": [
+        {
+          "classes": "center middle content-actionbar",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [
+            {
+              "classes": "handle-drag-content i-drag ui-sortable-handle",
+              "id": ""
+            }
+          ],
+          "textLength": 0
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "a",
+            "br",
+            "a"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "https://www.livelib.ru/work/N",
+              "classes": "",
+              "onclickName": "",
+              "target": ""
+            },
+            {
+              "hrefPattern": "/author/N-boris-zhitkov",
+              "classes": "small",
+              "onclickName": "",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [],
+          "textLength": 63
+        },
+        {
+          "classes": "p small",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "br"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [],
+          "textLength": 7
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "div",
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "get_content",
+              "target": ""
+            },
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "if",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [
+            {
+              "classes": "i-edit",
+              "id": ""
+            },
+            {
+              "classes": "i-delete",
+              "id": ""
+            },
+            {
+              "classes": "",
+              "id": "content4173902"
+            }
+          ],
+          "textLength": 37
+        }
+      ],
+      "hasWorkLink": true,
+      "hasAuthorLink": true
+    },
+    {
+      "index": 1,
+      "rowId": "content-tr4173905",
+      "classes": "trpad ",
+      "attrs": {
+        "name": "drag_content",
+        "draggable": ""
+      },
+      "cellCount": 4,
+      "cells": [
+        {
+          "classes": "center middle content-actionbar",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [
+            {
+              "classes": "handle-drag-content i-drag ui-sortable-handle",
+              "id": ""
+            }
+          ],
+          "textLength": 0
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "a",
+            "br",
+            "a"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "https://www.livelib.ru/work/N",
+              "classes": "",
+              "onclickName": "",
+              "target": ""
+            },
+            {
+              "hrefPattern": "/author/N-boris-zhitkov",
+              "classes": "small",
+              "onclickName": "",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [],
+          "textLength": 78
+        },
+        {
+          "classes": "p small",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "br"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [],
+          "textLength": 7
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "div",
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "get_content",
+              "target": ""
+            },
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "if",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [
+            {
+              "classes": "i-edit",
+              "id": ""
+            },
+            {
+              "classes": "i-delete",
+              "id": ""
+            },
+            {
+              "classes": "",
+              "id": "content4173905"
+            }
+          ],
+          "textLength": 37
+        }
+      ],
+      "hasWorkLink": true,
+      "hasAuthorLink": true
+    },
+    {
+      "index": 2,
+      "rowId": "content-tr4173908",
+      "classes": "trpad ",
+      "attrs": {
+        "name": "drag_content",
+        "draggable": ""
+      },
+      "cellCount": 4,
+      "cells": [
+        {
+          "classes": "center middle content-actionbar",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [
+            {
+              "classes": "handle-drag-content i-drag ui-sortable-handle",
+              "id": ""
+            }
+          ],
+          "textLength": 0
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "a",
+            "br",
+            "a"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "https://www.livelib.ru/work/N",
+              "classes": "",
+              "onclickName": "",
+              "target": ""
+            },
+            {
+              "hrefPattern": "/author/N-boris-zhitkov",
+              "classes": "small",
+              "onclickName": "",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [],
+          "textLength": 73
+        },
+        {
+          "classes": "p small",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "br"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [],
+          "textLength": 7
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "div",
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "get_content",
+              "target": ""
+            },
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "if",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [
+            {
+              "classes": "i-edit",
+              "id": ""
+            },
+            {
+              "classes": "i-delete",
+              "id": ""
+            },
+            {
+              "classes": "",
+              "id": "content4173908"
+            }
+          ],
+          "textLength": 37
+        }
+      ],
+      "hasWorkLink": true,
+      "hasAuthorLink": true
+    },
+    {
+      "index": 3,
+      "rowId": "content-tr4173911",
+      "classes": "trpad ",
+      "attrs": {
+        "name": "drag_content",
+        "draggable": ""
+      },
+      "cellCount": 4,
+      "cells": [
+        {
+          "classes": "center middle content-actionbar",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [
+            {
+              "classes": "handle-drag-content i-drag ui-sortable-handle",
+              "id": ""
+            }
+          ],
+          "textLength": 0
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "a",
+            "br",
+            "a"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "https://www.livelib.ru/work/N",
+              "classes": "",
+              "onclickName": "",
+              "target": ""
+            },
+            {
+              "hrefPattern": "/author/N-boris-zhitkov",
+              "classes": "small",
+              "onclickName": "",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [],
+          "textLength": 74
+        },
+        {
+          "classes": "p small",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "br"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [],
+          "images": [],
+          "spans": [],
+          "textLength": 7
+        },
+        {
+          "classes": "p",
+          "width": "",
+          "align": "",
+          "tagNames": [
+            "div",
+            "span"
+          ],
+          "inputs": [],
+          "selects": [],
+          "links": [
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "get_content",
+              "target": ""
+            },
+            {
+              "hrefPattern": "javascript:void(N);",
+              "classes": "action",
+              "onclickName": "if",
+              "target": ""
+            }
+          ],
+          "images": [],
+          "spans": [
+            {
+              "classes": "i-edit",
+              "id": ""
+            },
+            {
+              "classes": "i-delete",
+              "id": ""
+            },
+            {
+              "classes": "",
+              "id": "content4173911"
+            }
+          ],
+          "textLength": 37
+        }
+      ],
+      "hasWorkLink": true,
+      "hasAuthorLink": true
+    }
+  ]
+}

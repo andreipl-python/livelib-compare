@@ -1,0 +1,237 @@
+"""Typed payload models и централизованная validation boundary Flask API.
+
+Модуль описывает входные payload contracts в виде dataclasses и единый тип
+validation ошибок. Он не меняет существующие ключи/сообщения/статусы ответов:
+parse-функции воспроизводят текущие validation правила byte-in-byte, а
+`ValidationError` централизованно преобразуется в JSON error response.
+"""
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, List, Optional
+
+from config import RE_AUTHOR_URL, RE_BOOK_URL
+
+
+class ValidationError(Exception):
+    """Validation ошибка входного payload с contract ответа API."""
+
+    def __init__(self, message, status=400, extra=None):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.extra = dict(extra or {})
+
+    def response_payload(self):
+        payload = {"error": self.message}
+        payload.update(self.extra)
+        return payload
+
+
+def strip_url_noise(url):
+    """Убирает query/fragment так же, как текущие endpoints."""
+    return url.split("?")[0].split("#")[0]
+
+
+def require_book_url(raw, message="Некорректный URL книги"):
+    """Валидирует book URL по существующему regex contract."""
+    url = (raw or "").strip()
+    if not url or not RE_BOOK_URL.match(strip_url_noise(url)):
+        raise ValidationError(message)
+    return url
+
+
+@dataclass
+class ParseEditionPayload:
+    url: str
+
+
+@dataclass
+class ParseBooksPayload:
+    urls: List[str]
+
+
+@dataclass
+class ParseAuthorPayload:
+    url: str
+
+
+@dataclass
+class NormalizeContentPayload:
+    text: str
+
+
+@dataclass
+class FillContentPayload:
+    url: str
+    items: List[dict]
+    premod_results: List[dict] = field(default_factory=list)
+
+
+@dataclass
+class SearchContentPayload:
+    url: str
+    items: List[dict]
+
+
+@dataclass
+class ResearchItemsPayload:
+    book_url: str
+    items: List[dict]
+
+
+@dataclass
+class LoadActiveContentPayload:
+    url: str
+
+
+@dataclass
+class UpdateContentPayload:
+    url: str
+    items: List[dict]
+    premod_results: List[dict] = field(default_factory=list)
+    confirmed_plan: dict = None  # preview plan из /update_content_preview (LLC-053)
+
+
+@dataclass
+class CopyContentPayload:
+    source_url: str
+    target_url: str
+
+
+def parse_parse_edition_payload(body):
+    url = (body.get("url", "") or "").strip()
+    if not url or "livelib.ru" not in url:
+        raise ValidationError("Некорректный URL")
+    return ParseEditionPayload(url=url)
+
+
+def parse_parse_books_payload(body):
+    urls = body.get("urls", [])
+    clean = []
+    bad = []
+    for i, u in enumerate(urls, 1):
+        u = u.strip()
+        if not u:
+            continue
+        u = strip_url_noise(u)
+        if RE_BOOK_URL.match(u):
+            clean.append(u)
+        else:
+            bad.append(str(i))
+    if bad:
+        raise ValidationError(
+            f"Некорректные ссылки (строки {', '.join(bad)}). Формат: https://www.livelib.ru/book/1234567890-название"
+        )
+    if len(clean) < 2:
+        raise ValidationError("Нужно минимум 2 корректные ссылки на книги")
+    if len(clean) > 20:
+        raise ValidationError("Максимум 20 ссылок")
+    return ParseBooksPayload(urls=clean)
+
+
+def parse_parse_author_payload(body):
+    url = (body.get("url", "") or "").strip()
+    if not url or not RE_AUTHOR_URL.match(url):
+        raise ValidationError(
+            "Некорректный URL автора. Формат: https://www.livelib.ru/author/12345/latest/paper-... или /top/paper-..."
+        )
+    return ParseAuthorPayload(url=url)
+
+
+def enrich_items_with_premod(items, premod_results):
+    """Переносит выбор премодерации в items через legacy keys (LLC-055).
+
+    `_premod_value` — work_id выбранного пользователем варианта;
+    `_force_text` — пользовательский поиск не дал совпадения, добавлять текстом.
+    Возвращает новый list; исходные item dicts не мутируются.
+    """
+    final_items = []
+    for i, item in enumerate(items):
+        fi = dict(item)
+        if premod_results and i < len(premod_results):
+            pr = premod_results[i]
+            if isinstance(pr, dict):
+                if pr.get("best_match"):
+                    fi["_premod_value"] = pr["best_match"].get("value", "")
+                    fi["_premod_text"] = pr["best_match"].get("text", "")
+                if pr.get("searched") and not pr.get("best_match"):
+                    fi["_force_text"] = True
+        if not fi.get("_premod_value") and not fi.get("_force_text"):
+            wid = fi.get("work_id", "")
+            if wid and fi.get("is_work"):
+                fi["_premod_value"] = wid
+        final_items.append(fi)
+    return final_items
+
+
+def parse_normalize_content_payload(body):
+    text = body.get("text", "")
+    if not text.strip():
+        raise ValidationError("Текст пуст")
+    return NormalizeContentPayload(text=text)
+
+
+def parse_fill_content_payload(body):
+    url = require_book_url(
+        body.get("url", ""),
+        message="Некорректный URL книги. Формат: https://www.livelib.ru/book/1234567890-название",
+    )
+    items = body.get("items", [])
+    if not items:
+        raise ValidationError("Список произведений пуст")
+    premod_results = body.get("premod_results", []) or []
+    if premod_results and len(premod_results) != len(items):
+        # LLC-055: несовместимые данные — понятная ошибка вместо молчаливого
+        # отбрасывания пользовательского выбора премодерации
+        raise ValidationError(
+            f"premod_results не совпадает по длине с items "
+            f"({len(premod_results)} != {len(items)}) — повторите премодерацию"
+        )
+    return FillContentPayload(url=url, items=items, premod_results=premod_results)
+
+
+def parse_search_content_payload(body):
+    url = require_book_url(body.get("url", ""))
+    items = body.get("items", [])
+    if not items:
+        raise ValidationError("Список пуст")
+    return SearchContentPayload(url=url, items=items)
+
+
+def parse_research_items_payload(body):
+    book_url = (body.get("book_url", "") or "").strip()
+    items = body.get("items", [])
+    if not book_url or not items:
+        # Текущий contract: HTTP 200 с error/results ключами одновременно.
+        raise ValidationError(
+            "book_url и items обязательны", status=200, extra={"results": {}}
+        )
+    return ResearchItemsPayload(book_url=book_url, items=items)
+
+
+def parse_load_active_content_payload(body):
+    url = require_book_url(body.get("url", ""))
+    return LoadActiveContentPayload(url=url)
+
+
+def parse_update_content_payload(body):
+    url = require_book_url(body.get("url", ""))
+    # Empty items list = delete all content (allowed)
+    return UpdateContentPayload(
+        url=url,
+        items=body.get("items", []),
+        premod_results=body.get("premod_results", []),
+        confirmed_plan=body.get("confirmed_plan"),
+    )
+
+
+def parse_copy_content_payload(body):
+    source_url = (body.get("source_url", "") or "").strip()
+    target_url = (body.get("target_url", "") or "").strip()
+    for label, url in [("источника", source_url), ("получателя", target_url)]:
+        if not url or not RE_BOOK_URL.match(strip_url_noise(url)):
+            raise ValidationError(
+                f"Некорректный URL книги-{label}. Формат: https://www.livelib.ru/book/1234567890-название"
+            )
+    return CopyContentPayload(source_url=source_url, target_url=target_url)

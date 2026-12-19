@@ -1,0 +1,976 @@
+"""Live browser adapter редактора содержания LiveLib (LLC-058).
+
+Перенесено из монолитного `content_editor.py` без изменения поведения:
+unified `ContentEditor` class (login/navigation/search/scoring/popup) и
+matching helpers. Все DOM-операции и browser interaction живут здесь;
+application workflows находятся в `livelib_compare.application.content_workflows`.
+"""
+
+"""
+ContentEditor: unified class for all content editing operations on LiveLib.
+
+Extracts shared logic (login, navigation, search, scoring, popup handling)
+that was previously duplicated across run_content_filler, run_content_search,
+run_update_content, and research_items.
+"""
+
+import os
+import re
+import time
+
+from bs4 import BeautifulSoup
+
+
+def _clean_search_query(title):
+    """Clean a search title for LiveLib search input.
+
+    Strips «», …/..., trailing punctuation — these confuse LiveLib search.
+    """
+    q = title.replace("ё", "е").replace("Ё", "Е")
+    q = (
+        q.replace("«", "")
+        .replace("»", "")
+        .replace('"', "")
+        .replace("\u201c", "")
+        .replace("\u201d", "")
+    )
+    q = q.replace("\u2026", " ").replace("...", " ")
+    q = re.sub(r"\s+", " ", q).strip().strip(",;.:-!?")
+    return q
+
+
+from browser import (
+    BrowserSession,
+    close_browser,
+    ensure_chromium,
+    fetch_page,
+    init_browser,
+    _is_blocked_html,
+)
+from config import (
+    BASE_URL,
+    PW_PROFILE_DIR,
+    RE_AUTHOR_HREF,
+    get_credentials,
+    send_telegram_notification,
+)
+from logging_system import log_info, log_error
+from parsers import parse_source_content
+from text_processing import score_content_option
+from livelib_compare.domain.scoring import score_content_option_detailed
+
+
+_MATCH_PUNCT_RE = re.compile(
+    r'[\-–—,;:!?\.…«»"\'\[\](){}\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb/]'
+)
+
+
+def _normalize_title_for_match(title):
+    """Normalize title for fuzzy matching between source and existing content."""
+    t = title.lower().replace("ё", "е")
+    t = re.sub(r"^[-\u2014]{3,}", "", t)
+    t = re.sub(r"[-\u2014]{3,}$", "", t)
+    t = _MATCH_PUNCT_RE.sub(" ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _is_substr_match(norm_a, norm_b):
+    """Substring match with length ratio constraint (>=40% of longer)."""
+    if len(norm_a) < 3 or len(norm_b) < 3:
+        return False
+    shorter, longer = sorted([norm_a, norm_b], key=len)
+    if shorter not in longer:
+        return False
+    return len(shorter) / len(longer) >= 0.4
+
+
+def _is_prefix_match(norm_a, norm_b):
+    """Match if one normalized title starts with the other (min 8 chars)."""
+    if len(norm_a) < 5 or len(norm_b) < 5:
+        return False
+    shorter, longer = sorted([norm_a, norm_b], key=len)
+    if not longer.startswith(shorter):
+        return False
+    # Short prefix must be a meaningful portion (>= 30% of longer)
+    return len(shorter) >= 8 or len(shorter) / len(longer) >= 0.3
+
+
+def _word_overlap_match(norm_a, norm_b):
+    """Check if two normalized titles match by word overlap (>=70% of shorter)."""
+    words_a = set(w for w in norm_a.split() if len(w) >= 2)
+    words_b = set(w for w in norm_b.split() if len(w) >= 2)
+    if not words_a or not words_b:
+        return False
+    shorter = min(len(words_a), len(words_b))
+    # For single-word titles: allow match if the word is long (>=6 chars)
+    # and is contained in the other set
+    if shorter == 1:
+        common = words_a & words_b
+        if common:
+            word = next(iter(common))
+            return len(word) >= 6
+        return False
+    overlap = len(words_a & words_b)
+    return overlap / shorter >= 0.7
+
+
+class ContentEditor:
+    """Manages a persistent browser session for content editing on LiveLib."""
+
+    def __init__(self, book_url, log_queue, cancel_event):
+        self.book_url = book_url
+        self.log_queue = log_queue
+        self.cancel_event = cancel_event
+        self.pw = None
+        self.ctx = None
+        self.page = None
+        self.author_surname = ""
+        self._last_alert = [None]
+
+    # ── Lifecycle ──
+
+    def start(self):
+        """Launch browser, handle DDoS, login, navigate to book page, extract author."""
+        try:
+            self.pw, self.ctx, _, self.page = init_browser(
+                self.log_queue, headless=False, persistent=True
+            )
+        except Exception as e:
+            self.log_queue.put(f"[!] Не удалось запустить браузер: {e}")
+            return False
+
+        def _on_dialog(dialog):
+            self._last_alert[0] = dialog.message
+            dialog.accept()
+
+        self.page.on("dialog", _on_dialog)
+
+        # Navigate directly to the book page: login check выполняется по
+        # sitewide header на любой странице, поэтому заход на главную —
+        # лишняя полная загрузка страницы (~2-4 секунды на каждый worker)
+        self.log_queue.put("[*] Открываю страницу книги...")
+        self.page.goto(self.book_url, timeout=60000, wait_until="domcontentloaded")
+        self.page.wait_for_timeout(2000)
+
+        # DDoS-Guard check
+        if not self._wait_ddos_guard():
+            return False
+
+        # Login
+        if not self._login():
+            return False
+
+        # После интерактивного login страница могла измениться — возвращаемся
+        # на страницу книги; если логин не требовался, уже на ней.
+        # Сравнение по book id: canonical redirect нормализует slug в URL
+        _m_target = re.search(r"/book/(\d+)", self.book_url or "")
+        _m_current = re.search(r"/book/(\d+)", self.page.url or "")
+        if not (_m_target and _m_current and _m_target.group(1) == _m_current.group(1)):
+            self.page.goto(self.book_url, timeout=60000, wait_until="domcontentloaded")
+            self.page.wait_for_timeout(2000)
+            if not self._wait_ddos_guard():
+                return False
+
+        # Extract author surname BEFORE navigating away
+        self._extract_author()
+
+        return True
+
+    def close(self):
+        """Close browser and Playwright."""
+        close_browser(self.pw, self.ctx)
+        self.pw = None
+        self.ctx = None
+        self.page = None
+
+    # ── DDoS / Login ──
+
+    def _wait_ddos_guard(self):
+        """Wait for DDoS-Guard to clear. Returns True if cleared."""
+        if not _is_blocked_html(self.page.content()):
+            return True
+        self.log_queue.put("[!] DDoS-Guard. Пройдите проверку в окне браузера...")
+        t0 = time.time()
+        while time.time() - t0 < 180:
+            if self.cancel_event.is_set():
+                return False
+            self.page.wait_for_timeout(3000)
+            if not _is_blocked_html(self.page.content()):
+                return True
+        self.log_queue.put("[!] Не удалось пройти DDoS-Guard")
+        return False
+
+    def _login(self):
+        """Auto-login or wait for manual login. Returns True if logged in."""
+        login_sel = self.page.locator(
+            "a:has-text('Войти'), button:has-text('Войти')"
+        ).first
+        needs_login = False
+        try:
+            needs_login = login_sel.is_visible(timeout=5000)
+        except Exception:
+            pass
+
+        if not needs_login:
+            self.log_queue.put("[+] Уже авторизован")
+            return True
+
+        self.log_queue.put("[*] Вход на LiveLib...")
+        login_sel.click()
+        self.page.wait_for_timeout(2000)
+
+        try:
+            self.page.locator(
+                "button:has-text('Войти по почте'), a:has-text('Войти по почте')"
+            ).first.click()
+        except Exception:
+            self.page.get_by_text("Войти по почте или логину").click()
+        self.page.wait_for_timeout(2000)
+
+        try:
+            pwd_input = self.page.locator("input[type='password']").first
+            pwd_input.wait_for(state="visible", timeout=5000)
+            all_inputs = self.page.locator("input[type='text'], input[type='email']")
+            ll_login, ll_password = get_credentials()
+            for i in range(all_inputs.count()):
+                inp = all_inputs.nth(i)
+                if inp.is_visible():
+                    inp.fill(ll_login)
+                    break
+            pwd_input.fill(ll_password)
+        except Exception as e:
+            self.log_queue.put(f"[!] Ошибка заполнения формы: {e}")
+
+        self.page.wait_for_timeout(500)
+        try:
+            self.page.locator(
+                "button[type='submit']:has-text('Войти'), button:has-text('Войти')"
+            ).last.click()
+        except Exception:
+            pass
+        self.page.wait_for_timeout(4000)
+
+        # Verify
+        still_needs_login = False
+        try:
+            still_needs_login = self.page.locator(
+                "a:has-text('Войти'), button:has-text('Войти')"
+            ).first.is_visible(timeout=3000)
+        except Exception:
+            pass
+
+        if still_needs_login:
+            self.log_queue.put(
+                "[!] Автоматический вход не удался. Войдите вручную (3 мин)..."
+            )
+            t0 = time.time()
+            while time.time() - t0 < 180:
+                if self.cancel_event.is_set():
+                    return False
+                self.page.wait_for_timeout(3000)
+                try:
+                    if not self.page.locator(
+                        "a:has-text('Войти'), button:has-text('Войти')"
+                    ).first.is_visible(timeout=1000):
+                        break
+                except Exception:
+                    break
+
+        self.log_queue.put("[+] Вход выполнен!")
+        return True
+
+    def _extract_author(self):
+        """Extract author surname from the current book page."""
+        try:
+            html_tmp = self.page.content()
+            soup_tmp = BeautifulSoup(html_tmp, "html.parser")
+            for a in soup_tmp.find_all("a", href=RE_AUTHOR_HREF):
+                name = a.get_text(strip=True)
+                if name and len(name) > 2:
+                    parts = name.split()
+                    self.author_surname = parts[-1] if parts else ""
+                    self.log_queue.put(f"[+] Автор: {name}")
+                    return
+        except Exception:
+            pass
+        if not self.author_surname:
+            self.log_queue.put(
+                "[!] Не удалось определить автора, скоринг будет без фильтра"
+            )
+
+    # ── Navigation ──
+
+    def open_edit_page(self):
+        """Navigate to content editing page. Returns True if successful."""
+        self.log_queue.put("[*] Перехожу к редактированию содержания...")
+
+        def _check():
+            try:
+                return self.page.locator(
+                    "a:has-text('Добавить новый пункт'), "
+                    "span:has-text('Добавить новый пункт')"
+                ).first.is_visible(timeout=3000)
+            except Exception:
+                return False
+
+        if _check():
+            self.log_queue.put("[+] Страница редактирования содержания готова")
+            return True
+
+        # Click pencil icon
+        try:
+            pencil = self.page.locator(
+                "li.bc-info__item_with_sections a[href*='contents']"
+            ).first
+            if pencil.is_visible(timeout=3000):
+                pencil.click()
+                self.page.wait_for_timeout(3000)
+                if _check():
+                    self.log_queue.put("[+] Открыто через карандаш в секции Содержание")
+                    return True
+        except Exception:
+            pass
+
+        # Fallback: manual
+        self.log_queue.put("[!] Нажмите на карандашик рядом с 'Содержание' вручную...")
+        t0 = time.time()
+        while time.time() - t0 < 120:
+            if self.cancel_event.is_set():
+                return False
+            self.page.wait_for_timeout(3000)
+            if _check():
+                self.log_queue.put("[+] Обнаружена страница редактирования")
+                return True
+
+        self.log_queue.put("[!] Время ожидания истекло")
+        return False
+
+    # ── Popup helpers ──
+
+    def close_popup(self):
+        """Close the content add/edit popup."""
+        try:
+            close_btn = self.page.locator("a.a-close")
+            if close_btn.count() > 0 and close_btn.first.is_visible(timeout=500):
+                close_btn.first.click(timeout=2000)
+                self.page.wait_for_timeout(300)
+        except Exception:
+            pass
+        # Force cleanup via JS — clear popup content, remove overlays
+        # NOTE: do NOT set display:none — LiveLib JS needs the container visible
+        self.page.evaluate(
+            """(() => {
+            var e = document.getElementById('content0');
+            if (e) e.innerHTML = '';
+            document.querySelectorAll('.fancybox-overlay, .fancybox-wrap, .fancybox-opened').forEach(
+                el => { try { el.remove(); } catch(x){} }
+            );
+        })()"""
+        )
+        self.page.wait_for_timeout(300)
+
+    def _wait_page_ready(self, timeout=5000):
+        """Wait for content edit page to be interactive after save/reload."""
+        try:
+            self.page.locator("#content-add").wait_for(state="visible", timeout=timeout)
+        except Exception:
+            self.page.wait_for_timeout(1500)
+
+    def is_add_popup_open(self):
+        """True если popup добавления пункта уже открыт и интерактивен."""
+        try:
+            return self.page.locator(
+                "input[name='content\\[is_section\\]']"
+            ).first.is_visible(timeout=500)
+        except Exception:
+            return False
+
+    def ensure_add_popup(self):
+        """Открывает popup добавления, если он ещё не открыт.
+
+        Ключевой примитив оптимизации: popup переиспользуется между пунктами
+        batch и между fallback-попытками поиска вместо close+reopen циклов —
+        каждый такой цикл это лишние ~2 секунды и видимое пользователю
+        открытие/закрытие окна. Returns True если popup готов к работе.
+        """
+        if self.is_add_popup_open():
+            return True
+        self.page.locator("#content-add").click()
+        try:
+            self.page.locator(
+                "input[name='content\\[is_section\\]']"
+            ).first.wait_for(state="visible", timeout=5000)
+            return True
+        except Exception:
+            self.page.wait_for_timeout(1500)
+            return self.is_add_popup_open()
+
+    def _reset_popup_after_save(self):
+        """Закрывает popup после успешного save, если он остался открыт.
+
+        После AJAX-save форма остаётся в transitional state: переключение
+        radio перестаёт корректно скрывать/показывать секции (зафиксировано
+        live-прогоном — timeout поля названия при text add, шедшем после
+        work save в переиспользованном popup). Если страница перезагрузилась,
+        popup уже закрыт и проверка завершается мгновенно.
+        """
+        try:
+            if self.is_add_popup_open():
+                self.close_popup()
+        except Exception:
+            pass
+
+    def add_as_text(self, display_title, retries=1, pages="", author=""):
+        """Add content item as 'Не произведение' text. Returns True if added."""
+        for attempt in range(retries + 1):
+            try:
+                self.page.locator(
+                    "input[name='content\\[is_section\\]'][value='1']"
+                ).check()
+                self.page.wait_for_timeout(500)
+
+                name_inp = self.page.locator("input[name='content\\[name\\]']")
+                name_inp.wait_for(state="visible", timeout=3000)
+                name_inp.fill(display_title)
+                self.page.wait_for_timeout(300)
+
+                # Fill or clear author field
+                author_inp = self.page.locator("input[name='content\\[author\\]']")
+                try:
+                    if author_inp.is_visible(timeout=1000):
+                        author_inp.fill(author if author else "")
+                        self.page.wait_for_timeout(200)
+                except Exception:
+                    pass
+
+                # Fill pages field if provided (e.g. "5-31")
+                if pages:
+                    try:
+                        pages_input = self.page.locator(
+                            "input[name='content\\[pages\\]'], "
+                            "input[name='pages'], "
+                            "#content-pages"
+                        )
+                        if pages_input.count() > 0 and pages_input.first.is_visible(
+                            timeout=1000
+                        ):
+                            pages_input.first.fill(pages)
+                            self.page.wait_for_timeout(300)
+                    except Exception:
+                        pass
+
+                self._last_alert[0] = None
+                self.page.locator("input[name='btn_save']").click()
+                self.page.wait_for_timeout(1500)
+
+                if self._last_alert[0] and "уже" in self._last_alert[0].lower():
+                    self.log_queue.put("  [=] Уже в содержании, пропускаю")
+                    self.close_popup()
+                    return False
+                # Wait for page to reload after successful save
+                self._wait_page_ready(timeout=8000)
+                self._reset_popup_after_save()
+                return True
+            except Exception as e:
+                if attempt < retries:
+                    self.log_queue.put(f"  [!] Повтор добавления текста: {e}")
+                    try:
+                        self.page.reload(timeout=10000)
+                        self._wait_page_ready(timeout=8000)
+                        self.page.locator("#content-add").click()
+                        self.page.wait_for_timeout(1500)
+                    except Exception:
+                        pass
+                else:
+                    raise
+        return False
+
+    # ── Search & Score ──
+
+    def get_filter_author(self, item_author=""):
+        """Determine author filter: item-level or page-level.
+
+        If item_author is empty, use page author (same author as book).
+        If item_author matches page author, also use page author.
+        If item_author is different, use item_author surname.
+        """
+        if not item_author:
+            # No explicit author → same as page author → use page author
+            return self.author_surname or ""
+        parts = item_author.split()
+        surname = parts[-1] if parts else ""
+        if surname and self.author_surname:
+            if surname.lower().replace("ё", "е") == self.author_surname.lower().replace(
+                "ё", "е"
+            ):
+                return self.author_surname
+        return surname
+
+    def search_work(self, search_title):
+        """Open popup, select 'Произведение', fill search, click 'Найти'."""
+        self.page.locator("#content-add").click()
+        try:
+            self.page.locator(
+                "input[name='content\\[is_section\\]'][value='0']"
+            ).wait_for(state="visible", timeout=5000)
+        except Exception:
+            self.page.wait_for_timeout(1500)
+
+        self.page.locator("input[name='content\\[is_section\\]'][value='0']").check()
+        self.page.wait_for_timeout(500)
+
+        search_inp = self.page.locator("#search-work")
+        search_inp.wait_for(state="visible", timeout=5000)
+        search_inp.click()
+        search_inp.fill(_clean_search_query(search_title))
+        self.page.wait_for_timeout(300)
+
+        self.page.locator("#searchbtn").click()
+        try:
+            self.page.locator(
+                "#result-work-holder span.select-option[data-value]"
+                ":not([data-value='0'])"
+            ).first.wait_for(state="attached", timeout=5000)
+        except Exception:
+            self.page.wait_for_timeout(1500)
+
+    def _clear_search_results(self):
+        """Очищает контейнер результатов поиска в открытом popup.
+
+        Необходимо при переиспользовании popup: без очистки ожидание
+        результатов завершится мгновенно на stale-опциях прошлого запроса.
+        """
+        try:
+            self.page.evaluate(
+                """(() => {
+                var h = document.getElementById('result-work-holder');
+                if (h) h.innerHTML = '';
+            })()"""
+            )
+        except Exception:
+            pass
+
+    def _do_search_only(self, search_title):
+        """Fill search field and click search (popup already open)."""
+        self._clear_search_results()
+        search_inp = self.page.locator("#search-work")
+        search_inp.wait_for(state="visible", timeout=5000)
+        search_inp.click()
+        search_inp.fill("")
+        self.page.wait_for_timeout(200)
+        search_inp.fill(_clean_search_query(search_title))
+        self.page.wait_for_timeout(300)
+        self.page.locator("#searchbtn").click()
+        try:
+            self.page.locator(
+                "#result-work-holder span.select-option[data-value]"
+                ":not([data-value='0'])"
+            ).first.wait_for(state="attached", timeout=5000)
+        except Exception:
+            self.page.wait_for_timeout(1500)
+
+    def collect_options(self, score_title, filter_author, translator=""):
+        """Collect and score search result options. Returns sorted list of dicts."""
+        options_list = []
+        try:
+            self.page.locator(
+                "#result-work-holder span.select-option[data-value]"
+                ":not([data-value='0'])"
+            ).first.wait_for(state="attached", timeout=5000)
+
+            opts = self.page.locator(
+                "#result-work-holder span.select-option[data-value]"
+                ":not([data-value='0'])"
+            )
+            opt_count = opts.count()
+
+            for oi in range(min(opt_count, 8)):
+                txt = (opts.nth(oi).text_content() or "").strip()
+                val = opts.nth(oi).get_attribute("data-value") or ""
+                sc = score_content_option(txt, score_title, filter_author, translator)
+                options_list.append({"text": txt, "value": val, "score": sc})
+
+            options_list.sort(key=lambda x: -x["score"])
+        except Exception:
+            pass
+        return options_list
+
+    def select_best(self, options_list, filter_author):
+        """Select the best option from scored list, applying rejection rules.
+        Returns the best option dict or None."""
+        if not options_list:
+            return None
+        best = options_list[0]
+        if filter_author and best["score"] < 1000:
+            return None
+        if best["score"] < 0:
+            return None
+        return best
+
+    def click_option_and_save(self, target_value, retries=1, pages=""):
+        """Click a specific option by data-value and save. Returns True if saved."""
+        for attempt in range(retries + 1):
+            opts = self.page.locator(
+                "#result-work-holder span.select-option[data-value]"
+                ":not([data-value='0'])"
+            )
+            opt_count = opts.count()
+            target_idx = None
+            for oi in range(opt_count):
+                val = opts.nth(oi).get_attribute("data-value") or ""
+                if val == target_value:
+                    target_idx = oi
+                    break
+
+            if target_idx is None:
+                return False
+
+            try:
+                self.page.locator("div.current-select-work").click()
+                self.page.wait_for_timeout(500)
+                opts.nth(target_idx).scroll_into_view_if_needed()
+                opts.nth(target_idx).click(force=True)
+                self.page.wait_for_timeout(800)
+
+                # Fill pages field if provided (e.g. "15-66")
+                if pages:
+                    try:
+                        pages_input = self.page.locator(
+                            "input[name='content[pages]'], "
+                            "input[name='pages'], "
+                            "#content-pages"
+                        )
+                        if pages_input.count() > 0 and pages_input.first.is_visible(
+                            timeout=1000
+                        ):
+                            pages_input.first.fill(pages)
+                            self.page.wait_for_timeout(300)
+                    except Exception:
+                        pass
+
+                self._last_alert[0] = None
+                self.page.locator("input[name='btn_save']").click()
+                self.page.wait_for_timeout(1500)
+
+                if self._last_alert[0] and "уже" in self._last_alert[0].lower():
+                    self.log_queue.put("  [=] Уже в содержании, добавляю как текст")
+                    self.close_popup()
+                    return "duplicate"
+                # Wait for page to reload after successful save
+                self._wait_page_ready(timeout=8000)
+                self._reset_popup_after_save()
+                return True
+            except Exception as e:
+                if attempt < retries:
+                    self.log_queue.put(f"  [!] Повтор: {e}")
+                    try:
+                        self.page.reload(timeout=10000)
+                        self._wait_page_ready(timeout=8000)
+                    except Exception:
+                        pass
+                else:
+                    raise
+        return False
+
+    def search_and_score(
+        self,
+        search_title,
+        score_title,
+        filter_author,
+        translator="",
+        search_alt="",
+        work_id="",
+        use_fallbacks=True,
+        strict_author=True,
+    ):
+        """Unified search: open popup, search, score, fallback.
+
+        Returns (options_list, best_option_or_None, winning_query).
+        Popup остаётся открытым во всех случаях — это позволяет caller'у
+        переиспользовать его для click_option_and_save, text fallback или
+        поиска следующего пункта без лишних open/close циклов.
+        """
+
+        def _one_search(s_title):
+            # Переиспользуем уже открытый popup: fallback-попытки идут в том же
+            # окне — только перезаполнение поля поиска, без close+reopen цикла
+            self.ensure_add_popup()
+            # Критично при reuse popup: очищаем результаты предыдущего поиска,
+            # иначе wait_for(attached) вернётся мгновенно на stale-опциях
+            # и scoring прочитает результаты прошлого запроса
+            self._clear_search_results()
+            try:
+                self.page.locator(
+                    "input[name='content\\[is_section\\]'][value='0']"
+                ).wait_for(state="visible", timeout=5000)
+            except Exception:
+                self.page.wait_for_timeout(1500)
+            self.page.locator(
+                "input[name='content\\[is_section\\]'][value='0']"
+            ).check()
+            self.page.wait_for_timeout(500)
+            search_inp = self.page.locator("#search-work")
+            search_inp.wait_for(state="visible", timeout=5000)
+            search_inp.click()
+            q = _clean_search_query(s_title)
+            search_inp.fill(q)
+            self.log_queue.put(f"  [debug] query='{q[:60]}'")
+            self.page.wait_for_timeout(300)
+            self.page.locator("#searchbtn").click()
+            try:
+                self.page.locator(
+                    "#result-work-holder span.select-option[data-value]"
+                    ":not([data-value='0'])"
+                ).first.wait_for(state="attached", timeout=5000)
+            except Exception:
+                self.page.wait_for_timeout(1500)
+
+            ol = []
+            try:
+                opts = self.page.locator(
+                    "#result-work-holder span.select-option[data-value]"
+                    ":not([data-value='0'])"
+                )
+                opt_count = opts.count()
+                for oi in range(min(opt_count, 8)):
+                    txt = (opts.nth(oi).text_content() or "").strip()
+                    val = opts.nth(oi).get_attribute("data-value") or ""
+                    detailed = score_content_option_detailed(
+                        txt, score_title, filter_author, translator,
+                        strict_author=strict_author,
+                    )
+                    sc = detailed["score"]
+                    ol.append({
+                        "text": txt, "value": val, "score": sc,
+                        "breakdown": detailed["breakdown"],
+                    })
+                    if oi < 3:
+                        parts = " ".join(
+                            f"{c}{'+' if pts > 0 else ''}{pts}"
+                            for c, pts, _n in detailed["breakdown"]
+                        )
+                        self.log_queue.put(
+                            f"  [debug] opt{oi}: score={sc} ({parts}) text={txt[:80]}"
+                        )
+                ol.sort(key=lambda x: -x["score"])
+            except Exception:
+                pass
+
+            b = ol[0] if ol else None
+            if b and filter_author and strict_author and b["score"] < 1000:
+                b = None
+            if b and b["score"] < 0:
+                b = None
+            return ol, b
+
+        # Priority 0: if work_id known, try to find it directly after search
+        winning_query = search_title
+        options_list, best = _one_search(search_title)
+        if work_id and not best:
+            for o in options_list:
+                if o["value"] == work_id:
+                    best = o
+                    break
+
+        # LLC-094: кэш подтверждённых соответствий — до fallback-цепочки.
+        # Cached work_id должен присутствовать в выдаче самого сайта
+        # (независимое подтверждение) — тогда соответствие доверенное
+        # даже при низком текущем score: оно подтверждено confident
+        # match или ручным выбором пользователя ранее.
+        cached_wid = None
+        if not best:
+            try:
+                from livelib_compare.infrastructure.match_cache import (
+                    get_match_cache,
+                )
+
+                cache = get_match_cache()
+                cached_wid = cache.get(score_title, filter_author)
+                if cached_wid:
+                    for o in options_list:
+                        if o["value"] == cached_wid:
+                            best = o
+                            self.log_queue.put(
+                                f"  [cache] подтверждённое соответствие: "
+                                f"work_id={cached_wid}"
+                            )
+                            break
+            except Exception:
+                # кэш — opportunistic; сбой не должен ломать поиск
+                pass
+
+        def _cached_in(options):
+            """Cached work_id в выдаче fallback-попытки.
+
+            Для неоднозначных коротких названий правильное произведение
+            не появляется в первой выдаче вообще — но fallback-запросы
+            (с автором) его находят. Cached соответствие подтверждено
+            ранее, поэтому score-порог не применяется: принимаем как есть.
+            """
+            if not cached_wid:
+                return None
+            for o in options:
+                if o["value"] == cached_wid:
+                    return o
+            return None
+
+        if best:
+            self._cache_confident_match(
+                score_title, filter_author, best, strict_author
+            )
+            return options_list, best, winning_query
+
+        # Fallback 1: alternative search term — в том же открытом popup
+        if search_alt and use_fallbacks:
+            self.log_queue.put(f"  [~] Повтор с: {search_alt[:60]}")
+            alt_options, alt_best = _one_search(search_alt)
+            if not alt_best:
+                alt_best = _cached_in(alt_options)
+                if alt_best:
+                    self.log_queue.put(
+                        f"  [cache] подтверждённое соответствие в fallback: "
+                        f"work_id={cached_wid}"
+                    )
+            if alt_best:
+                self._cache_confident_match(
+                    score_title, filter_author, alt_best, strict_author
+                )
+                return alt_options, alt_best, search_alt
+
+        # Fallback 2: for short titles, prepend author surname
+        if use_fallbacks and filter_author and len(search_title) <= 12 and not search_alt:
+            retry_q = f"{filter_author} {search_title}"
+            self.log_queue.put(f"  [~] Повтор с автором: {retry_q[:60]}")
+            retry_options, retry_best = _one_search(retry_q)
+            if not retry_best:
+                retry_best = _cached_in(retry_options)
+                if retry_best:
+                    self.log_queue.put(
+                        f"  [cache] подтверждённое соответствие в fallback: "
+                        f"work_id={cached_wid}"
+                    )
+            if retry_best:
+                self._cache_confident_match(
+                    score_title, filter_author, retry_best, strict_author
+                )
+                return retry_options, retry_best, retry_q
+
+        return options_list, None, winning_query
+
+    def _cache_confident_match(self, score_title, filter_author, best, strict_author):
+        """Запись confident auto-match в кэш (LLC-094).
+
+        Порог зеркалит strict-семантику: score >= CONFIDENT_THRESHOLD
+        практически гарантирует совпавшего автора (author bonus доминирует).
+        Слабые positive matches без strict-порога не кэшируются — риск
+        закрепить ошибочное соответствие.
+        """
+        try:
+            from livelib_compare.infrastructure.match_cache import (
+                CONFIDENT_THRESHOLD,
+                get_match_cache,
+            )
+
+            if not best or best.get("score", 0) < CONFIDENT_THRESHOLD:
+                return
+            get_match_cache().put(
+                score_title,
+                filter_author,
+                best.get("value", ""),
+                matched_text=best.get("text", ""),
+            )
+        except Exception:
+            pass
+
+    def find_by_work_id(self, work_id):
+        """Find option with matching work_id (data-value). Returns index or None."""
+        opts = self.page.locator(
+            "#result-work-holder span.select-option[data-value]"
+            ":not([data-value='0'])"
+        )
+        opt_count = opts.count()
+        for oi in range(opt_count):
+            val = opts.nth(oi).get_attribute("data-value") or ""
+            if val == work_id:
+                return oi
+        return None
+
+    def select_option_by_index(self, idx, pages=""):
+        """Select option by index, click save. Returns (success, text)."""
+        opts = self.page.locator(
+            "#result-work-holder span.select-option[data-value]"
+            ":not([data-value='0'])"
+        )
+        sel_text = (opts.nth(idx).text_content() or "").strip()
+
+        self.page.locator("div.current-select-work").click()
+        self.page.wait_for_timeout(500)
+        opts.nth(idx).scroll_into_view_if_needed()
+        opts.nth(idx).click(force=True)
+        self.page.wait_for_timeout(800)
+
+        # Fill pages field if provided
+        if pages:
+            try:
+                pages_input = self.page.locator(
+                    "input[name='content\\[pages\\]'], "
+                    "input[name='pages'], "
+                    "#content-pages"
+                )
+                if pages_input.count() > 0 and pages_input.first.is_visible(
+                    timeout=1000
+                ):
+                    pages_input.first.fill(pages)
+                    self.page.wait_for_timeout(300)
+            except Exception:
+                pass
+
+        self._last_alert[0] = None
+        self.page.locator("input[name='btn_save']").click()
+        self.page.wait_for_timeout(2000)
+
+        if self._last_alert[0] and "уже" in self._last_alert[0].lower():
+            self.log_queue.put("  [=] Уже в содержании, пропускаю")
+            self.close_popup()
+            return False, sel_text
+        return True, sel_text
+
+    # ── Read existing content rows ──
+
+    def read_existing_rows(self):
+        """Read content rows from the edit page. Returns list of dicts."""
+        return self.page.evaluate(
+            """
+            () => {
+                const trs = document.querySelectorAll('#content-table tr[name="drag_content"]');
+                return Array.from(trs).map((tr, idx) => {
+                    const id = tr.id.replace('content-tr', '');
+                    const workLink = tr.querySelector('a[href*="/work/"]');
+                    const wm = workLink ? (workLink.getAttribute('href') || '').match(/\\/work\\/(\\d+)/) : null;
+                    const workId = wm ? wm[1] : '';
+                    const titleTd = tr.querySelectorAll('td.p')[0];
+                    let title = '';
+                    if (workLink) { title = workLink.textContent.trim(); }
+                    else if (titleTd) { title = titleTd.textContent.trim().replace(/\\n/g, ' ').replace(/\\s+/g, ' '); }
+                    return { content_id: id, work_id: workId, title: title, is_section: !workLink, position: idx };
+                });
+            }
+            """
+        )
+
+    def read_current_cids(self):
+        """Read just the content_ids in current order."""
+        return self.page.evaluate(
+            """
+            () => Array.from(document.querySelectorAll(
+                '#content-table tr[name="drag_content"]'
+            )).map(tr => tr.id.replace('content-tr', ''))
+            """
+        )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Background task functions (use ContentEditor internally)
+# ══════════════════════════════════════════════════════════════════════════════
+
+
