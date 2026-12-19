@@ -121,15 +121,29 @@ def gh_cli_available():
 
 def publish_with_gh(tag, installer):
     notes = f"LiveLib Compare {tag.lstrip('v')} — установщик Windows."
-    run(
-        [
-            find_gh() or "gh", "release", "create", tag, installer,
-            "--repo", GITHUB_REPO,
-            "--title", f"LiveLib Compare {tag.lstrip('v')}",
-            "--notes", notes,
-        ],
-        cwd=REPO_ROOT,
-    )
+    gh = find_gh() or "gh"
+    try:
+        run(
+            [
+                gh, "release", "create", tag, installer,
+                "--repo", GITHUB_REPO,
+                "--title", f"LiveLib Compare {tag.lstrip('v')}",
+                "--notes", notes,
+            ],
+            cwd=REPO_ROOT,
+        )
+    except subprocess.CalledProcessError:
+        # релиз с таким тегом уже существует (например, создан при прошлой
+        # попытке, оборвавшейся на загрузке) — просто загружаем файл в него
+        print(f"[release] релиз {tag} уже существует, загружаю файл в него")
+        run(
+            [
+                gh, "release", "upload", tag, installer,
+                "--repo", GITHUB_REPO,
+                "--clobber",
+            ],
+            cwd=REPO_ROOT,
+        )
 
 
 def _github_api(method, url, token, data=None, binary=None, content_type=None):

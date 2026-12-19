@@ -236,19 +236,34 @@ def start_download():
 def launch_installer():
     """Запускает скачанный установщик в тихом режиме. True при успехе.
 
-    После вызова приложение должно завершить работу: Inno Setup с
-    CloseApplications дождётся освобождения mutex и заменит файлы,
-    затем перезапустит приложение (postinstall).
+    Inno Setup проверяет AppMutex в первые миллисекунды старта — приложение
+    в этот момент ещё живо (завершается секундой позже), и в тихом режиме
+    диалог «закройте приложение» автоматически отвечается отменой. Поэтому
+    установщик запускается через batch-посредник с задержкой: приложение
+    успевает умереть и освободить mutex до старта Inno. Проверено логами
+    Inno (/LOG): при свободном mutex установка проходит и postinstall
+    перезапускает приложение даже в /VERYSILENT.
     """
     state = get_state()
     installer = state.get("installer")
     if state["state"] != "ready" or not installer or not os.path.exists(installer):
         return False
+    helper = os.path.join(tempfile.gettempdir(), "llc_update_runner.bat")
     try:
+        with open(helper, "w", newline="") as fh:
+            fh.write("@echo off\r\n")
+            # timeout по полному пути — не зависит от PATH окружения
+            fh.write(r"%windir%\System32\timeout.exe /t 5 /nobreak >nul" + "\r\n")
+            fh.write(
+                'start "" "{}" /VERYSILENT /NORESTART /SUPPRESSMSGBOXES\r\n'.format(
+                    installer
+                )
+            )
         subprocess.Popen(
-            [installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
+            ["cmd", "/c", helper],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except OSError as exc:
         _set(state="error", error=f"не удалось запустить установщик ({exc})")

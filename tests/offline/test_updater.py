@@ -82,6 +82,58 @@ def test_apply_requires_ready():
     assert updater.launch_installer() is False
 
 
+def test_launch_installer_uses_delayed_batch(monkeypatch, tmp_path):
+    """Inno проверяет AppMutex при старте — установщик должен запускаться
+    через batch с задержкой, а не напрямую (иначе гонка с живым приложением)."""
+    installer = tmp_path / "LiveLibCompare-9.9.9-setup.exe"
+    installer.write_bytes(b"exe")
+    updater._set(state="ready", installer=str(installer))
+    popen_calls = []
+    written = {}
+
+    import subprocess as sp
+
+    real_open = open
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            popen_calls.append((args, kwargs))
+
+    def fake_open(path, mode="r", **kw):
+        if str(path).endswith("llc_update_runner.bat") and "w" in mode:
+            class Writer:
+                def __init__(self):
+                    self.parts = []
+
+                def write(self, text):
+                    self.parts.append(text)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    written["content"] = "".join(self.parts)
+
+            return Writer()
+        return real_open(path, mode, **kw)
+
+    monkeypatch.setattr(updater.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr("builtins.open", fake_open)
+
+    assert updater.launch_installer() is True
+    assert updater.get_state()["state"] == "applying"
+    # запускается cmd с batch-файлом, не сам установщик
+    assert popen_calls, "Popen не вызывался"
+    args = popen_calls[0][0]
+    assert args[0] == "cmd" and args[1] == "/c"
+    assert str(args[2]).endswith("llc_update_runner.bat")
+    # batch содержит задержку, путь к установщику и тихие флаги
+    content = written.get("content", "")
+    assert "timeout.exe" in content
+    assert str(installer) in content
+    assert "/VERYSILENT" in content
+
+
 @pytest.fixture()
 def client():
     from livelib_compare import create_app
