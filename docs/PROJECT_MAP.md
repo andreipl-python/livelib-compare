@@ -135,9 +135,31 @@ runtime offline) → опционально portable ZIP (`--zip`).
 
 Дистрибуция (LLC-078):
 
-- **portable ZIP** (primary): `Base/dist/LiveLibCompare-<version>-portable.zip`;
-- **installer**: `Base/installer.iss` для Inno Setup 6 (`iscc installer.iss`) —
-  user-local install в `%LOCALAPPDATA%\Programs`, без прав администратора.
+- **installer** (primary): `Base/installer.iss` для Inno Setup 6/7 (`iscc installer.iss`) —
+  user-local install в `%LOCALAPPDATA%\Programs`, без прав администратора;
+- **portable ZIP**: `Base/dist/LiveLibCompare-<version>-portable.zip`;
+- `Base/release.py` — полный релиз-пайплайн: build → installer → git tag →
+  публикация в GitHub Releases через gh CLI или `GITHUB_TOKEN`.
+
+Автообновление и запуск (2025-12):
+
+- `Base/updater.py` — проверка GitHub Releases (`andreipl-python/livelib-compare`,
+  публичный repo, API без аутентификации) при старте и далее раз в час
+  (`CHECK_INTERVAL_SECONDS`); скачивание setup.exe в temp; `launch_installer()`
+  запускает Inno `/VERYSILENT`, после чего приложение завершается, а installer
+  дожидается освобождения mutex (`AppMutex=LiveLibCompareSingleInstance`,
+  CloseApplications) и перезапускает приложение (postinstall run);
+- `Base/single_instance.py` — win32 named mutex: повторный запуск exe не создаёт
+  второй сервер/иконку, а открывает окно уже работающего экземпляра;
+- `Base/appwindow.py` — интерфейс открывается в app-окне Chrome/Edge
+  (`--app=url`): отдельное окно без вкладок со своей иконкой в панели задач
+  и Alt+Tab; fallback — браузер по умолчанию;
+- фирменная иконка `Base/static/icons/` (PNG + app.ico): exe, ярлыки, трей,
+  favicon и PWA-manifest (`static/manifest.json`) — Chrome/Edge берут иконку
+  app-окна из манифеста;
+- endpoints `/api/update/status|check|download|apply`, blueprint `update`,
+  баннер в шапке (`static/js/update.js`), опрос раз в 30 секунд; настройка
+  `check_updates` (по умолчанию включена) и ручная проверка в настройках.
 
 Ключевые свойства:
 
@@ -183,7 +205,7 @@ runtime offline) → опционально portable ZIP (`--zip`).
 | `Base/diagnostics_analyzer.py` | активный | deterministic summary/problem grouping поверх diagnostics JSONL и sanitized export bundle для backend-only API |
 | `Base/diagnostics_sanitizer.py` | активный | centralized redaction secrets/credentials в diagnostics events и legacy file logging |
 | `Base/fun_facts.py` | активный | список фактов для прогресс-экрана |
-| `Base/tray.py` | активный | tray icon, открытие браузера, graceful shutdown |
+| `Base/tray.py` | активный | tray icon, app-window opening, update menu, graceful shutdown |
 | `Base/templates/index.html` | активный | SPA shell: layout, DOM-структура экранов, script tags; inline handlers устранены (LLC-075) — события через data-action делегирование |
 | `Base/static/js/api-client.js` | активный | typed API client `LLC.api` — централизованная обработка ошибок, все backend вызовы |
 | `Base/static/js/bindings.js` | активный | центральное делегирование событий: реестр actions, data-action/change/input dispatch |

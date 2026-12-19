@@ -21,6 +21,8 @@ function openSettings(){
         document.getElementById('settings-msg').textContent='';
         const sc=document.getElementById('set-ui-scale');
         if(sc)sc.value=LLC.ui.scaleSetting();
+        const cu=document.getElementById('set-check-updates');
+        if(cu)cu.checked=data.check_updates!==false;
         document.getElementById('settings-overlay').style.display='';
     }).catch(()=>{document.getElementById('settings-overlay').style.display=''});
     LLC.api.logsInfo().then(data=>{
@@ -41,10 +43,12 @@ function saveSettings(){
         return;
     }
     if(tgErr)tgErr.style.display='none';
+    const cu=document.getElementById('set-check-updates');
     const body={
         livelib_login:document.getElementById('set-login').value,
         livelib_password:document.getElementById('set-password').value,
-        telegram_chat_id:document.getElementById('set-tg-chat').value
+        telegram_chat_id:document.getElementById('set-tg-chat').value,
+        check_updates:cu?cu.checked:true
     };
     LLC.api.saveSettings(body)
     .then(data=>{

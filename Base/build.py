@@ -116,7 +116,7 @@ def pre_build_checks(skip_tests):
     # compileall: синтаксис всего runtime кода до дорогой сборки
     if not compileall.compile_dir(str(BASE_DIR / "livelib_compare"), quiet=2, force=True):
         raise RuntimeError("compileall: синтаксические ошибки в livelib_compare")
-    for module in ("app.py", "config.py", "browser.py", "tasks.py", "tray.py"):
+    for module in ("app.py", "config.py", "browser.py", "tasks.py", "tray.py", "updater.py", "appwindow.py", "single_instance.py", "release.py"):
         if not compileall.compile_file(str(BASE_DIR / module), quiet=2, force=True):
             raise RuntimeError(f"compileall: синтаксическая ошибка в {module}")
     print("[build] compileall ok")

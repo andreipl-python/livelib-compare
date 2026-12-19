@@ -1,1403 +1,1492 @@
 {
- "schema_version": 1,
- "status": "factual_baseline",
- "scope": "Current Flask API and frontend-visible task result contracts. This inventory describes actual behavior, not desired behavior.",
- "sources": [
-  "Base/app.py",
-  "Base/livelib_compare/factory.py",
-  "Base/livelib_compare/interfaces/api/routes.py",
-  "Base/livelib_compare/interfaces/api/misc_routes.py",
-  "Base/livelib_compare/interfaces/api/settings_routes.py",
-  "Base/livelib_compare/interfaces/api/parsing_routes.py",
-  "Base/livelib_compare/interfaces/api/content_routes.py",
-  "Base/livelib_compare/interfaces/api/tasks_routes.py",
-  "Base/livelib_compare/interfaces/api/saved_routes.py",
-  "Base/livelib_compare/interfaces/api/viz_routes.py",
-  "Base/livelib_compare/interfaces/api/diagnostics_routes.py",
-  "Base/livelib_compare/interfaces/api/logs_routes.py",
-  "Base/tasks.py",
-  "Base/parsers.py",
-  "Base/content_editor.py",
-  "Base/storage.py",
-  "Base/diagnostics_store.py",
-  "Base/diagnostics_analyzer.py",
-  "Base/text_processing.py",
-  "Base/templates/index.html"
- ],
- "shared_shapes": {
-  "error_response": {
-   "keys": {
-    "error": "string"
-   },
-   "notes": [
-    "HTTP status is endpoint-specific and not uniform."
-   ]
-  },
-  "task_start_response": {
-   "keys": {
-    "task_id": "string milliseconds timestamp"
-   },
-   "notes": [
-    "Successful background-task endpoints return only task_id."
-   ]
-  },
-  "edition_item": {
-   "keys": {
-    "url": "string",
-    "title": "string",
-    "year": "string",
-    "isbn": "string",
-    "publisher": "string",
-    "label": "string",
-    "contents": "array of strings",
-    "cover": "string URL or empty",
-    "status": "same|different|empty",
-    "group_key": "string"
-   },
-   "notes": [
-    "status/group_key are written by backend classify_editions(), but frontend mostly regroups client-side."
-   ]
-  },
-  "author_book_item": {
-   "keys": {
-    "url": "string",
-    "title": "string",
-    "year": "string",
-    "publisher": "string",
-    "cover": "string URL or empty",
-    "authors": "array of strings",
-    "is_volume": "boolean",
-    "is_anthology": "boolean",
-    "is_collection": "boolean"
-   },
-   "notes": []
-  },
-  "normalized_content_item": {
-   "keys": {
-    "original": "string",
-    "author": "string",
-    "title": "string",
-    "search_title": "string",
-    "score_title": "string",
-    "search_alt": "string",
-    "translator": "string",
-    "is_separator": "boolean"
-   },
-   "notes": [
-    "normalize_content_list() currently always sets is_separator=false."
-   ]
-  },
-  "content_input_item": {
-   "keys": {
-    "original": "string",
-    "author": "string",
-    "title": "string",
-    "search_title": "string",
-    "score_title": "string",
-    "search_alt": "string",
-    "translator": "string",
-    "is_separator": "boolean",
-    "is_text": "boolean",
-    "is_work": "boolean",
-    "work_id": "string",
-    "pages": "string",
-    "full_text": "string",
-    "_premod_value": "string",
-    "_premod_text": "string",
-    "_force_text": "boolean"
-   },
-   "notes": [
-    "Backend also accepts plain strings in several workflows; dict keys are optional and read with defaults.",
-    "_premod_* and _force_text are internal merged fields created by /update_content route or expected by content execution logic."
-   ]
-  },
-  "search_option": {
-   "keys": {
-    "text": "string",
-    "value": "string work id",
-    "score": "number"
-   },
-   "notes": []
-  },
-  "search_result_item": {
-   "keys": {
-    "idx": "number zero-based",
-    "search_title": "string",
-    "is_separator": "boolean",
-    "is_text": "boolean, optional",
-    "options": "array of search_option, max 5",
-    "best_match": "search_option|null",
-    "searched": "boolean"
-   },
-   "notes": [
-    "is_text is present for skipped non-work rows in search_content, but absent in normal searched rows. Frontend may add is_work/work_id locally."
-   ]
-  },
-  "loaded_content_item": {
-   "keys": {
-    "search_title": "string",
-    "title": "string",
-    "is_separator": "boolean",
-    "is_work": "boolean",
-    "author": "string",
-    "translator": "string",
-    "work_id": "string",
-    "full_text": "string",
-    "pages": "string, optional",
-    "score_title": "string",
-    "original": "string",
-    "is_text": "boolean, conditional"
-   },
-   "notes": [
-    "parse_source_content() emits pages only for the JS DOM extraction path; BeautifulSoup fallback omits pages. run_load_content() then adds score_title/original/defaults and may add is_text."
-   ]
-  },
-  "merge_report": {
-   "keys": {
-    "rows": "array of merge_report_row",
-    "kept": "number",
-    "replaced": "number",
-    "added": "number",
-    "extra": "number"
-   },
-   "notes": [
-    "Present only when Smart Merge path runs because target content already exists."
-   ]
-  },
-  "merge_report_row": {
-   "keys": {
-    "original": "string",
-    "site_title": "string",
-    "action": "keep|replace|add|extra",
-    "is_separator": "boolean",
-    "is_text": "boolean",
-    "pages": "string"
-   },
-   "notes": []
-  },
-  "saved_result_record": {
-   "keys": {
-    "id": "string",
-    "name": "string",
-    "url": "string",
-    "mode": "editions|books|string",
-    "editions": "array of edition_item",
-    "created_at": "YYYY-MM-DD HH:MM:SS",
-    "updated_at": "YYYY-MM-DD HH:MM:SS"
-   },
-   "notes": []
-  },
-  "saved_result_list_item": {
-   "keys": {
-    "id": "string",
-    "name": "string",
-    "url": "string",
-    "mode": "string",
-    "edition_count": "number",
-    "created_at": "string",
-    "updated_at": "string"
-   },
-   "notes": []
-  },
-  "viz_record": {
-   "keys": {
-    "id": "string",
-    "name": "string",
-    "author_name": "string",
-    "source_url": "string",
-    "books": "array of author_book_item",
-    "created_at": "YYYY-MM-DD HH:MM:SS",
-    "updated_at": "YYYY-MM-DD HH:MM:SS"
-   },
-   "notes": []
-  },
-  "viz_list_item": {
-   "keys": {
-    "id": "string",
-    "name": "string",
-    "author_name": "string",
-    "source_url": "string",
-    "book_count": "number",
-    "created_at": "string",
-    "updated_at": "string"
-   },
-   "notes": []
-  },
-  "research_result_value": {
-   "keys": {
-    "options": "array of search_option, max 5",
-    "best_match": "search_option|null"
-   },
-   "notes": []
-  },
-  "diagnostic_event": {
-   "keys": {
-    "schema_version": "number, currently 1; generated by backend",
-    "id": "string lowercase hex uuid4 without dashes; generated by backend",
-    "timestamp": "UTC ISO 8601 string with milliseconds and Z suffix; generated by backend",
-    "type": "lowercase snake/dot/dash alphanumeric string, max 80 chars",
-    "operation": "string, optional, max 160 chars",
-    "stage": "string, optional, max 160 chars",
-    "result": "string, optional, max 160 chars",
-    "duration_ms": "non-negative number, optional",
-    "error_category": "string, optional, max 160 chars",
-    "message": "string, optional, max 2000 chars",
-    "task_id": "string, optional, max 160 chars",
-    "context": "JSON object, max 4096 serialized bytes; centralized sanitizer redacts secret-like keys/values before validation/write",
-    "app_version": "string; generated by backend",
-    "python_version": "string; generated by backend",
-    "platform": "string; generated by backend",
-    "playwright_version": "string or unknown; generated by backend"
-   },
-   "notes": [
-    "The whole serialized event is limited to 8192 bytes.",
-    "Caller-controlled id, timestamp, schema_version and unknown top-level fields are rejected.",
-    "Payloads pass through centralized sanitizer before validation/write. Secret-like structured keys are preserved with <redacted> values when they indicate field presence, while secret assignments/headers/cookies/password input values are redacted from string artifacts. Validation still rejects unredacted sensitive structured values as defence-in-depth."
-   ]
-  },
-  "diagnostic_events_stats": {
-   "keys": {
-    "scanned_lines": "number",
-    "corrupted_lines": "number",
-    "file_count": "number",
-    "total_bytes": "number"
-   },
-   "notes": []
-  },
-  "diagnostic_events_response": {
-   "keys": {
-    "events": "array of diagnostic_event, newest first",
-    "count": "number",
-    "stats": "diagnostic_events_stats"
-   },
-   "notes": []
-  },
-  "diagnostic_summary_counts": {
-   "keys": {
-    "problem_events": "number of analyzed events classified as problems",
-    "by_type": "object mapping event type to count; max 10 values, count descending then key ascending",
-    "by_operation": "object mapping operation to count; max 10 values, count descending then key ascending",
-    "by_result": "object mapping result to count; max 10 values, count descending then key ascending",
-    "by_error_category": "object mapping error_category to count; max 10 values, count descending then key ascending"
-   },
-   "notes": [
-    "Counts cover the analyzed event window returned by the store, not real-time process health."
-   ]
-  },
-  "diagnostic_problem_group": {
-   "keys": {
-    "type": "string or null",
-    "operation": "string or null",
-    "stage": "string or null",
-    "error_category": "string or null",
-    "count": "number",
-    "last_seen": "UTC ISO 8601 timestamp string or null",
-    "latest_message": "string or null"
-   },
-   "notes": [
-    "Groups are sorted by count descending, then last_seen descending, then type ascending; max 10 groups."
-   ]
-  },
-  "diagnostic_summary": {
-   "keys": {
-    "schema_version": "number, currently 1",
-    "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
-    "state": "empty|ok|issues_detected",
-    "state_reason": "string human-readable Russian explanation",
-    "events_analyzed": "number of valid events included in the analyzed window",
-    "total_events": "number of valid JSON object rows scanned across retained files",
-    "events_truncated": "boolean true when the read limit excludes older valid events",
-    "latest_event_at": "UTC ISO 8601 timestamp string or null",
-    "latest_problem_at": "UTC ISO 8601 timestamp string or null",
-    "counts": "diagnostic_summary_counts",
-    "top_problems": "array of diagnostic_problem_group, max 10",
-    "recent_problems": "array of compact diagnostic_event objects, max 10; includes id/timestamp/type/operation/stage/result/duration_ms/error_category/message/task_id/context when present and omits generated technical versions",
-    "stats": "diagnostic_events_stats"
-   },
-   "notes": [
-    "State is derived only from persisted diagnostics events; it is not a real-time health check.",
-    "Problem classification is heuristic: explicit error_category, problem result values failure/failed/error/timeout/unknown/blocked, or problem markers in event type."
-   ]
-  },
-  "diagnostic_export_bundle": {
-   "keys": {
-    "schema_version": "number, currently 1",
-    "kind": "fixed string livelib-diagnostics-export",
-    "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
-    "summary": "diagnostic_summary",
-    "events": "array of diagnostic_event, newest first, limited by query parameter limit",
-    "stats": "diagnostic_events_stats"
-   },
-   "notes": [
-    "The entire bundle is passed through centralized sanitizer again immediately before export."
-   ]
-  }
- },
- "sse_contract": {
-  "endpoint": "GET /stream/<task_id>",
-  "format": "text/event-stream; each message is emitted as id: <seq>\n + data: <line>\n\n; multi-line messages split per SSE spec",
-  "sentinel": "__DONE__",
-  "notes": [
-   "Frontend treats __DONE__ as completion and then loads /results/<task_id>; id/terminal/heartbeat additions are transparent to current onmessage handler.",
-   "Stream no longer terminates on queue silence: long captcha/manual waits keep connection alive via heartbeat comments. Legacy [timeout] pseudo-message removed.",
-   "Log lines are plain strings; structured progress schema is parsed by frontend from strings matching [N/M]. Events history is authoritative, capped at 1000 per task.",
-   "Chromium runtime пока использует временный adapter в этот plain-string contract: этапы установки, проценты загрузки с throttling, сообщения о повторных попытках и понятные объяснения ошибок отправляются в тот же SSE/task log."
+  "schema_version": 1,
+  "status": "factual_baseline",
+  "scope": "Current Flask API and frontend-visible task result contracts. This inventory describes actual behavior, not desired behavior.",
+  "sources": [
+    "Base/app.py",
+    "Base/livelib_compare/factory.py",
+    "Base/livelib_compare/interfaces/api/routes.py",
+    "Base/livelib_compare/interfaces/api/misc_routes.py",
+    "Base/livelib_compare/interfaces/api/settings_routes.py",
+    "Base/livelib_compare/interfaces/api/parsing_routes.py",
+    "Base/livelib_compare/interfaces/api/content_routes.py",
+    "Base/livelib_compare/interfaces/api/tasks_routes.py",
+    "Base/livelib_compare/interfaces/api/saved_routes.py",
+    "Base/livelib_compare/interfaces/api/viz_routes.py",
+    "Base/livelib_compare/interfaces/api/diagnostics_routes.py",
+    "Base/livelib_compare/interfaces/api/logs_routes.py",
+    "Base/tasks.py",
+    "Base/parsers.py",
+    "Base/content_editor.py",
+    "Base/storage.py",
+    "Base/diagnostics_store.py",
+    "Base/diagnostics_analyzer.py",
+    "Base/text_processing.py",
+    "Base/templates/index.html"
   ],
-  "heartbeat": "SSE comment lines `:hb` every ~15 seconds of silence; browser EventSource ignores comments",
-  "terminal_event": "named event `terminal` with JSON {\"status\": ...} emitted before legacy sentinel __DONE__",
-  "reconnect": "EventSource reconnect passes Last-Event-ID header; server replays only events with seq > cursor, no duplicates"
- },
- "task_types": {
-  "parse_edition": {
-   "starter_endpoint": "POST /parse",
-   "worker": "parsers.run_parser",
-   "result_keys": [
-    "editions",
-    "page_title"
-   ],
-   "result_shapes": {
-    "editions": "array of edition_item",
-    "page_title": "string"
-   }
+  "shared_shapes": {
+    "error_response": {
+      "keys": {
+        "error": "string"
+      },
+      "notes": [
+        "HTTP status is endpoint-specific and not uniform."
+      ]
+    },
+    "task_start_response": {
+      "keys": {
+        "task_id": "string milliseconds timestamp"
+      },
+      "notes": [
+        "Successful background-task endpoints return only task_id."
+      ]
+    },
+    "edition_item": {
+      "keys": {
+        "url": "string",
+        "title": "string",
+        "year": "string",
+        "isbn": "string",
+        "publisher": "string",
+        "label": "string",
+        "contents": "array of strings",
+        "cover": "string URL or empty",
+        "status": "same|different|empty",
+        "group_key": "string"
+      },
+      "notes": [
+        "status/group_key are written by backend classify_editions(), but frontend mostly regroups client-side."
+      ]
+    },
+    "author_book_item": {
+      "keys": {
+        "url": "string",
+        "title": "string",
+        "year": "string",
+        "publisher": "string",
+        "cover": "string URL or empty",
+        "authors": "array of strings",
+        "is_volume": "boolean",
+        "is_anthology": "boolean",
+        "is_collection": "boolean"
+      },
+      "notes": []
+    },
+    "normalized_content_item": {
+      "keys": {
+        "original": "string",
+        "author": "string",
+        "title": "string",
+        "search_title": "string",
+        "score_title": "string",
+        "search_alt": "string",
+        "translator": "string",
+        "is_separator": "boolean"
+      },
+      "notes": [
+        "normalize_content_list() currently always sets is_separator=false."
+      ]
+    },
+    "content_input_item": {
+      "keys": {
+        "original": "string",
+        "author": "string",
+        "title": "string",
+        "search_title": "string",
+        "score_title": "string",
+        "search_alt": "string",
+        "translator": "string",
+        "is_separator": "boolean",
+        "is_text": "boolean",
+        "is_work": "boolean",
+        "work_id": "string",
+        "pages": "string",
+        "full_text": "string",
+        "_premod_value": "string",
+        "_premod_text": "string",
+        "_force_text": "boolean"
+      },
+      "notes": [
+        "Backend also accepts plain strings in several workflows; dict keys are optional and read with defaults.",
+        "_premod_* and _force_text are internal merged fields created by /update_content route or expected by content execution logic."
+      ]
+    },
+    "search_option": {
+      "keys": {
+        "text": "string",
+        "value": "string work id",
+        "score": "number"
+      },
+      "notes": []
+    },
+    "search_result_item": {
+      "keys": {
+        "idx": "number zero-based",
+        "search_title": "string",
+        "is_separator": "boolean",
+        "is_text": "boolean, optional",
+        "options": "array of search_option, max 5",
+        "best_match": "search_option|null",
+        "searched": "boolean"
+      },
+      "notes": [
+        "is_text is present for skipped non-work rows in search_content, but absent in normal searched rows. Frontend may add is_work/work_id locally."
+      ]
+    },
+    "loaded_content_item": {
+      "keys": {
+        "search_title": "string",
+        "title": "string",
+        "is_separator": "boolean",
+        "is_work": "boolean",
+        "author": "string",
+        "translator": "string",
+        "work_id": "string",
+        "full_text": "string",
+        "pages": "string, optional",
+        "score_title": "string",
+        "original": "string",
+        "is_text": "boolean, conditional"
+      },
+      "notes": [
+        "parse_source_content() emits pages only for the JS DOM extraction path; BeautifulSoup fallback omits pages. run_load_content() then adds score_title/original/defaults and may add is_text."
+      ]
+    },
+    "merge_report": {
+      "keys": {
+        "rows": "array of merge_report_row",
+        "kept": "number",
+        "replaced": "number",
+        "added": "number",
+        "extra": "number"
+      },
+      "notes": [
+        "Present only when Smart Merge path runs because target content already exists."
+      ]
+    },
+    "merge_report_row": {
+      "keys": {
+        "original": "string",
+        "site_title": "string",
+        "action": "keep|replace|add|extra",
+        "is_separator": "boolean",
+        "is_text": "boolean",
+        "pages": "string"
+      },
+      "notes": []
+    },
+    "saved_result_record": {
+      "keys": {
+        "id": "string",
+        "name": "string",
+        "url": "string",
+        "mode": "editions|books|string",
+        "editions": "array of edition_item",
+        "created_at": "YYYY-MM-DD HH:MM:SS",
+        "updated_at": "YYYY-MM-DD HH:MM:SS"
+      },
+      "notes": []
+    },
+    "saved_result_list_item": {
+      "keys": {
+        "id": "string",
+        "name": "string",
+        "url": "string",
+        "mode": "string",
+        "edition_count": "number",
+        "created_at": "string",
+        "updated_at": "string"
+      },
+      "notes": []
+    },
+    "viz_record": {
+      "keys": {
+        "id": "string",
+        "name": "string",
+        "author_name": "string",
+        "source_url": "string",
+        "books": "array of author_book_item",
+        "created_at": "YYYY-MM-DD HH:MM:SS",
+        "updated_at": "YYYY-MM-DD HH:MM:SS"
+      },
+      "notes": []
+    },
+    "viz_list_item": {
+      "keys": {
+        "id": "string",
+        "name": "string",
+        "author_name": "string",
+        "source_url": "string",
+        "book_count": "number",
+        "created_at": "string",
+        "updated_at": "string"
+      },
+      "notes": []
+    },
+    "research_result_value": {
+      "keys": {
+        "options": "array of search_option, max 5",
+        "best_match": "search_option|null"
+      },
+      "notes": []
+    },
+    "diagnostic_event": {
+      "keys": {
+        "schema_version": "number, currently 1; generated by backend",
+        "id": "string lowercase hex uuid4 without dashes; generated by backend",
+        "timestamp": "UTC ISO 8601 string with milliseconds and Z suffix; generated by backend",
+        "type": "lowercase snake/dot/dash alphanumeric string, max 80 chars",
+        "operation": "string, optional, max 160 chars",
+        "stage": "string, optional, max 160 chars",
+        "result": "string, optional, max 160 chars",
+        "duration_ms": "non-negative number, optional",
+        "error_category": "string, optional, max 160 chars",
+        "message": "string, optional, max 2000 chars",
+        "task_id": "string, optional, max 160 chars",
+        "context": "JSON object, max 4096 serialized bytes; centralized sanitizer redacts secret-like keys/values before validation/write",
+        "app_version": "string; generated by backend",
+        "python_version": "string; generated by backend",
+        "platform": "string; generated by backend",
+        "playwright_version": "string or unknown; generated by backend"
+      },
+      "notes": [
+        "The whole serialized event is limited to 8192 bytes.",
+        "Caller-controlled id, timestamp, schema_version and unknown top-level fields are rejected.",
+        "Payloads pass through centralized sanitizer before validation/write. Secret-like structured keys are preserved with <redacted> values when they indicate field presence, while secret assignments/headers/cookies/password input values are redacted from string artifacts. Validation still rejects unredacted sensitive structured values as defence-in-depth."
+      ]
+    },
+    "diagnostic_events_stats": {
+      "keys": {
+        "scanned_lines": "number",
+        "corrupted_lines": "number",
+        "file_count": "number",
+        "total_bytes": "number"
+      },
+      "notes": []
+    },
+    "diagnostic_events_response": {
+      "keys": {
+        "events": "array of diagnostic_event, newest first",
+        "count": "number",
+        "stats": "diagnostic_events_stats"
+      },
+      "notes": []
+    },
+    "diagnostic_summary_counts": {
+      "keys": {
+        "problem_events": "number of analyzed events classified as problems",
+        "by_type": "object mapping event type to count; max 10 values, count descending then key ascending",
+        "by_operation": "object mapping operation to count; max 10 values, count descending then key ascending",
+        "by_result": "object mapping result to count; max 10 values, count descending then key ascending",
+        "by_error_category": "object mapping error_category to count; max 10 values, count descending then key ascending"
+      },
+      "notes": [
+        "Counts cover the analyzed event window returned by the store, not real-time process health."
+      ]
+    },
+    "diagnostic_problem_group": {
+      "keys": {
+        "type": "string or null",
+        "operation": "string or null",
+        "stage": "string or null",
+        "error_category": "string or null",
+        "count": "number",
+        "last_seen": "UTC ISO 8601 timestamp string or null",
+        "latest_message": "string or null"
+      },
+      "notes": [
+        "Groups are sorted by count descending, then last_seen descending, then type ascending; max 10 groups."
+      ]
+    },
+    "diagnostic_summary": {
+      "keys": {
+        "schema_version": "number, currently 1",
+        "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
+        "state": "empty|ok|issues_detected",
+        "state_reason": "string human-readable Russian explanation",
+        "events_analyzed": "number of valid events included in the analyzed window",
+        "total_events": "number of valid JSON object rows scanned across retained files",
+        "events_truncated": "boolean true when the read limit excludes older valid events",
+        "latest_event_at": "UTC ISO 8601 timestamp string or null",
+        "latest_problem_at": "UTC ISO 8601 timestamp string or null",
+        "counts": "diagnostic_summary_counts",
+        "top_problems": "array of diagnostic_problem_group, max 10",
+        "recent_problems": "array of compact diagnostic_event objects, max 10; includes id/timestamp/type/operation/stage/result/duration_ms/error_category/message/task_id/context when present and omits generated technical versions",
+        "stats": "diagnostic_events_stats"
+      },
+      "notes": [
+        "State is derived only from persisted diagnostics events; it is not a real-time health check.",
+        "Problem classification is heuristic: explicit error_category, problem result values failure/failed/error/timeout/unknown/blocked, or problem markers in event type."
+      ]
+    },
+    "diagnostic_export_bundle": {
+      "keys": {
+        "schema_version": "number, currently 1",
+        "kind": "fixed string livelib-diagnostics-export",
+        "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
+        "summary": "diagnostic_summary",
+        "events": "array of diagnostic_event, newest first, limited by query parameter limit",
+        "stats": "diagnostic_events_stats"
+      },
+      "notes": [
+        "The entire bundle is passed through centralized sanitizer again immediately before export."
+      ]
+    }
   },
-  "parse_books": {
-   "starter_endpoint": "POST /parse_books",
-   "worker": "parsers.run_books_parser",
-   "result_keys": [
-    "editions",
-    "page_title"
-   ],
-   "result_shapes": {
-    "editions": "array of edition_item",
-    "page_title": "string"
-   }
+  "sse_contract": {
+    "endpoint": "GET /stream/<task_id>",
+    "format": "text/event-stream; each message is emitted as id: <seq>\n + data: <line>\n\n; multi-line messages split per SSE spec",
+    "sentinel": "__DONE__",
+    "notes": [
+      "Frontend treats __DONE__ as completion and then loads /results/<task_id>; id/terminal/heartbeat additions are transparent to current onmessage handler.",
+      "Stream no longer terminates on queue silence: long captcha/manual waits keep connection alive via heartbeat comments. Legacy [timeout] pseudo-message removed.",
+      "Log lines are plain strings; structured progress schema is parsed by frontend from strings matching [N/M]. Events history is authoritative, capped at 1000 per task.",
+      "Chromium runtime пока использует временный adapter в этот plain-string contract: этапы установки, проценты загрузки с throttling, сообщения о повторных попытках и понятные объяснения ошибок отправляются в тот же SSE/task log."
+    ],
+    "heartbeat": "SSE comment lines `:hb` every ~15 seconds of silence; browser EventSource ignores comments",
+    "terminal_event": "named event `terminal` with JSON {\"status\": ...} emitted before legacy sentinel __DONE__",
+    "reconnect": "EventSource reconnect passes Last-Event-ID header; server replays only events with seq > cursor, no duplicates"
   },
-  "parse_author": {
-   "starter_endpoint": "POST /parse_author",
-   "worker": "parsers.run_author_parser",
-   "result_keys": [
-    "books",
-    "author_name",
-    "source_url"
-   ],
-   "result_shapes": {
-    "books": "array of author_book_item",
-    "author_name": "string",
-    "source_url": "string"
-   }
+  "task_types": {
+    "parse_edition": {
+      "starter_endpoint": "POST /parse",
+      "worker": "parsers.run_parser",
+      "result_keys": [
+        "editions",
+        "page_title"
+      ],
+      "result_shapes": {
+        "editions": "array of edition_item",
+        "page_title": "string"
+      }
+    },
+    "parse_books": {
+      "starter_endpoint": "POST /parse_books",
+      "worker": "parsers.run_books_parser",
+      "result_keys": [
+        "editions",
+        "page_title"
+      ],
+      "result_shapes": {
+        "editions": "array of edition_item",
+        "page_title": "string"
+      }
+    },
+    "parse_author": {
+      "starter_endpoint": "POST /parse_author",
+      "worker": "parsers.run_author_parser",
+      "result_keys": [
+        "books",
+        "author_name",
+        "source_url"
+      ],
+      "result_shapes": {
+        "books": "array of author_book_item",
+        "author_name": "string",
+        "source_url": "string"
+      }
+    },
+    "fill_content": {
+      "starter_endpoint": "POST /fill_content",
+      "worker": "content_editor.run_content_filler",
+      "result_keys": [
+        "added_works",
+        "added_text",
+        "skipped",
+        "failed",
+        "merge_report",
+        "execution_report_path"
+      ],
+      "result_shapes": {
+        "added_works": "number",
+        "added_text": "number",
+        "skipped": "number",
+        "failed": "number",
+        "merge_report": "merge_report, optional",
+        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+      },
+      "notes": [
+        "merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it."
+      ]
+    },
+    "search_content": {
+      "starter_endpoint": "POST /search_content",
+      "worker": "content_editor.run_content_search",
+      "result_keys": [
+        "search_results"
+      ],
+      "result_shapes": {
+        "search_results": "array of search_result_item"
+      }
+    },
+    "load_content": {
+      "starter_endpoint": "POST /load_active_content",
+      "worker": "content_editor.run_load_content",
+      "result_keys": [
+        "items"
+      ],
+      "result_shapes": {
+        "items": "array of loaded_content_item"
+      }
+    },
+    "update_content": {
+      "starter_endpoint": "POST /update_content",
+      "worker": "content_editor.run_update_content",
+      "result_keys": [
+        "stale_plan",
+        "update_error",
+        "execution_report_path"
+      ],
+      "result_shapes": {
+        "stale_plan": "true если состояние сайта изменилось после preview — execution остановлен (LLC-053)",
+        "update_error": "'stale_plan' — машинный код причины остановки",
+        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+      },
+      "notes": [
+        "stale_plan/update_error записываются только при confirmed-plan execution с несовпадением fingerprint; без confirmed_plan result keys отсутствуют (legacy contract)"
+      ]
+    },
+    "copy_content": {
+      "starter_endpoint": "POST /copy_content",
+      "worker": "content_editor.run_copy_content then run_content_filler(clear_existing=true)",
+      "result_keys": [
+        "added_works",
+        "added_text",
+        "skipped",
+        "failed",
+        "execution_report_path"
+      ],
+      "result_shapes": {
+        "added_works": "number",
+        "added_text": "number",
+        "skipped": "number",
+        "failed": "number",
+        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+      },
+      "notes": [
+        "run_copy_content delegates to run_content_filler(clear_existing=true); Smart Merge is bypassed, so merge_report is not produced for this task type."
+      ]
+    },
+    "research_items": {
+      "starter_endpoint": "POST /research_items",
+      "worker": "content_editor.run_research_items",
+      "result_keys": [
+        "research_results"
+      ],
+      "result_shapes": {
+        "research_results": "object mapping string idx to research_result_value"
+      }
+    },
+    "update_preview": {
+      "starter_endpoint": "POST /update_content_preview",
+      "worker": "content_editor.run_update_preview",
+      "result_keys": [
+        "update_preview"
+      ],
+      "result_shapes": {
+        "update_preview": "preview object: policy/lines/destructive_counts/requires_review/plan/warnings/state_fingerprint или error"
+      }
+    }
   },
-  "fill_content": {
-   "starter_endpoint": "POST /fill_content",
-   "worker": "content_editor.run_content_filler",
-   "result_keys": [
-    "added_works",
-    "added_text",
-    "skipped",
-    "failed",
-    "merge_report",
-    "execution_report_path"
-   ],
-   "result_shapes": {
-    "added_works": "number",
-    "added_text": "number",
-    "skipped": "number",
-    "failed": "number",
-    "merge_report": "merge_report, optional",
-    "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
-   },
-   "notes": [
-    "merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it."
-   ]
-  },
-  "search_content": {
-   "starter_endpoint": "POST /search_content",
-   "worker": "content_editor.run_content_search",
-   "result_keys": [
-    "search_results"
-   ],
-   "result_shapes": {
-    "search_results": "array of search_result_item"
-   }
-  },
-  "load_content": {
-   "starter_endpoint": "POST /load_active_content",
-   "worker": "content_editor.run_load_content",
-   "result_keys": [
-    "items"
-   ],
-   "result_shapes": {
-    "items": "array of loaded_content_item"
-   }
-  },
-  "update_content": {
-   "starter_endpoint": "POST /update_content",
-   "worker": "content_editor.run_update_content",
-   "result_keys": [
-    "stale_plan",
-    "update_error",
-    "execution_report_path"
-   ],
-   "result_shapes": {
-    "stale_plan": "true если состояние сайта изменилось после preview — execution остановлен (LLC-053)",
-    "update_error": "'stale_plan' — машинный код причины остановки",
-    "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
-   },
-   "notes": [
-    "stale_plan/update_error записываются только при confirmed-plan execution с несовпадением fingerprint; без confirmed_plan result keys отсутствуют (legacy contract)"
-   ]
-  },
-  "copy_content": {
-   "starter_endpoint": "POST /copy_content",
-   "worker": "content_editor.run_copy_content then run_content_filler(clear_existing=true)",
-   "result_keys": [
-    "added_works",
-    "added_text",
-    "skipped",
-    "failed",
-    "execution_report_path"
-   ],
-   "result_shapes": {
-    "added_works": "number",
-    "added_text": "number",
-    "skipped": "number",
-    "failed": "number",
-    "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
-   },
-   "notes": [
-    "run_copy_content delegates to run_content_filler(clear_existing=true); Smart Merge is bypassed, so merge_report is not produced for this task type."
-   ]
-  },
-  "research_items": {
-   "starter_endpoint": "POST /research_items",
-   "worker": "content_editor.run_research_items",
-   "result_keys": [
-    "research_results"
-   ],
-   "result_shapes": {
-    "research_results": "object mapping string idx to research_result_value"
-   }
-  },
-  "update_preview": {
-   "starter_endpoint": "POST /update_content_preview",
-   "worker": "content_editor.run_update_preview",
-   "result_keys": [
-    "update_preview"
-   ],
-   "result_shapes": {
-    "update_preview": "preview object: policy/lines/destructive_counts/requires_review/plan/warnings/state_fingerprint или error"
-   }
-  }
- },
- "endpoints": [
-  {
-   "path": "/",
-   "methods": [
-    "GET"
-   ],
-   "kind": "html",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "body": "rendered templates/index.html with version"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "initial browser navigation"
-   ],
-   "task_type": null,
-   "notes": [
-    "No-cache headers are added for text/html responses."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/settings",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "livelib_login": "string",
-    "livelib_password": "string raw",
-    "telegram_chat_id": "string",
-    "telegram_bot_token": "string, if present in settings.json",
-    "livelib_password_masked": "string transient mask"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "openSettings"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "Raw livelib_password is returned to the client; this is a known security problem, not a desired contract."
-   ]
-  },
-  {
-   "path": "/settings",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "livelib_login": "string, optional",
-    "livelib_password": "string, optional",
-    "telegram_chat_id": "string, optional"
-   },
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "saveSettings"
-   ],
-   "task_type": null,
-   "notes": [
-    "Only the three request keys are handled; telegram_bot_token is not editable through this endpoint."
-   ],
-   "discrepancies": [
-    "Password-mask comparison reads current['livelib_password_masked'], but that field is transient and normally absent from persisted settings, so a mask can be saved as a real password."
-   ]
-  },
-  {
-   "path": "/parse",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib editions URL"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startParsing",
-    "refreshSaved",
-    "refreshResults"
-   ],
-   "task_type": "parse_edition",
-   "notes": [],
-   "discrepancies": [
-    "Backend validates only that URL contains 'livelib.ru'; unlike frontend, it does not require /editions/."
-   ]
-  },
-  {
-   "path": "/parse_books",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "urls": "array of 2..20 LiveLib book URLs"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startBooksParsing",
-    "refreshSaved",
-    "refreshResults"
-   ],
-   "task_type": "parse_books",
-   "notes": [
-    "Backend strips query/fragment before regex validation and reports invalid one-based line numbers."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/parse_author",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib author URL"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startAuthorParsing"
-   ],
-   "task_type": "parse_author",
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/normalize_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "text": "string raw multiline content"
-   },
-   "success_response_keys": {
-    "items": "array of normalized_content_item"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "normalizeContent"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/fill_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib book URL",
-    "items": "array of content_input_item or strings",
-    "premod_results": "array, sent by frontend but ignored"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "confirmPremodFill",
-    "confirmContentFill"
-   ],
-   "task_type": "fill_content",
-   "notes": [],
-   "discrepancies": [
-    "Frontend sends premod_results, but start_fill_content does not read or forward it; premoderation choices are not actually used by this endpoint."
-   ]
-  },
-  {
-   "path": "/search_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib book URL",
-    "items": "array of content_input_item or strings"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startContentSearch"
-   ],
-   "task_type": "search_content",
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/research_items",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "book_url": "string LiveLib book URL",
-    "items": "array of objects with idx/search_title/score_title/author/translator"
-   },
-   "success_response_keys": {
-    "task_id": "string hex task id; polling /results/<task_id> до появления research_results"
-   },
-   "error_response_keys": {
-    "error": "string",
-    "results": "object"
-   },
-   "frontend_callers": [
-    "_doResearch",
-    "_doEditResearch"
-   ],
-   "task_type": "research_items",
-   "notes": [
-    "Background task через BrowserWorkloadCoordinator (LLC-049): синхронный browser endpoint устранён",
-    "Error contract сохранён: validation errors возвращают HTTP 200 с error+results ключами",
-    "Logical result в result_holder['research_results']: mapping str(idx) → {options[:5], best_match} — как legacy sync",
-    "Frontend pollResearchResults опрашивает /results/<task_id> каждые 2с до появления ключа research_results"
-   ],
-   "discrepancies": [
-    "Both validation and exception failures return HTTP 200 with an error field rather than a non-200 status."
-   ]
-  },
-  {
-   "path": "/load_active_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib book URL"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "loadActiveContent"
-   ],
-   "task_type": "load_content",
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/update_content_preview",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib book URL",
-    "items": "array of content items"
-   },
-   "success_response_keys": {
-    "task_id": "string hex task id; polling /results/<task_id> до появления update_preview"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": "update_preview",
-   "notes": [
-    "Read-only построение Update plan без execution (LLC-052): save/delete/reorder не выполняются",
-    "Результат update_preview содержит plan/lines/destructive_counts/warnings/state_fingerprint",
-    "Пока нет frontend caller — backend-first API; UI preview — отдельная задача"
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/update_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "string LiveLib book URL",
-    "items": "array of content_input_item",
-    "premod_results": "array of search_result_item, optional"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "confirmEditContent"
-   ],
-   "task_type": "update_content",
-   "notes": [
-    "Route merges premod_results into item fields _premod_value/_premod_text/_force_text before starting worker. Empty items is allowed and means delete all content."
-   ],
-   "discrepancies": [
-    "run_update_content writes no result keys, so /results/<task_id> is empty for this task type; frontend currently relies mainly on SSE text."
-   ]
-  },
-  {
-   "path": "/copy_content",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "source_url": "string LiveLib book URL",
-    "target_url": "string LiveLib book URL"
-   },
-   "success_response_keys": {
-    "task_id": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startCopyContent"
-   ],
-   "task_type": "copy_content",
-   "notes": [
-    "Target content is cleared before filling; this is a destructive LiveLib write workflow."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/stream/<task_id>",
-   "methods": [
-    "GET"
-   ],
-   "kind": "sse",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "data_lines": "plain strings; terminal sentinel __DONE__"
-   },
-   "error_response_keys": {
-    "body": "plain text 'Task not found'"
-   },
-   "frontend_callers": [
-    "startStream"
-   ],
-   "task_type": null,
-   "notes": [
-    "See sse_contract."
-   ],
-   "discrepancies": [
-    "Missing task returns plain text 404 rather than JSON."
-   ]
-  },
-  {
-   "path": "/cancel/<task_id>",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "stopParsing"
-   ],
-   "task_type": null,
-   "notes": [
-    "Sets the cooperative cancellation event only; browser operations may finish their current blocking step."
-   ],
-   "discrepancies": [
-    "Returns ok=true even when task_id does not exist."
-   ]
-  },
-  {
-   "path": "/results/<task_id>",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "*": "mutable task result dict; schema depends on task_type"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "startStream",
-    "loadResults",
-    "loadSearchResults",
-    "loadEditContentResults",
-    "loadVizResults"
-   ],
-   "task_type": null,
-   "notes": [
-    "No envelope and no task_type field in response; keys appear only if worker wrote them. Error/cancellation paths often leave partial or empty results."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/api/fun-fact",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "icon": "string",
-    "text": "string"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "fetchFunFact"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/saved",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "[]": "array of saved_result_list_item"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "loadSavedList"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/save",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "id": "string, optional",
-    "name": "string",
-    "url": "string",
-    "mode": "string",
-    "editions": "array of edition_item"
-   },
-   "success_response_keys": {
-    "id": "string",
-    "updated_at": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "loadResults",
-    "confirmSave"
-   ],
-   "task_type": null,
-   "notes": [
-    "Existing file values are reused as fallback for omitted/empty fields."
-   ],
-   "discrepancies": [
-    "Client-controlled id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/saved/<save_id>/rename",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "name": "non-empty string"
-   },
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "submitRename"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/saved/<save_id>",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "record": "saved_result_record"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "loadSaved"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/saved/<save_id>",
-   "methods": [
-    "DELETE"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "deleteSaved"
-   ],
-   "task_type": null,
-   "notes": [
-    "Returns ok even if file did not exist."
-   ],
-   "discrepancies": [
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/viz/list",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "[]": "array of viz_list_item"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "loadSavedList"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": []
-  },
-  {
-   "path": "/viz/save",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "id": "string, optional",
-    "name": "string",
-    "author_name": "string",
-    "source_url": "string",
-    "books": "array of author_book_item"
-   },
-   "success_response_keys": {
-    "id": "string",
-    "updated_at": "string"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "vizConfirmSave"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "Client-controlled id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/viz/<save_id>",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "record": "viz_record"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "loadVizSaved"
-   ],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/viz/<save_id>",
-   "methods": [
-    "DELETE"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "deleteVizSaved"
-   ],
-   "task_type": null,
-   "notes": [
-    "Returns ok even if file did not exist."
-   ],
-   "discrepancies": [
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/viz/<save_id>/rename",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "name": "non-empty string"
-   },
-   "success_response_keys": {
-    "ok": "boolean true"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [],
-   "discrepancies": [
-    "Endpoint is implemented in backend but has no current frontend caller.",
-    "save_id is directly used in filename construction; path traversal validation is absent."
-   ]
-  },
-  {
-   "path": "/diagnostics/events",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "type": "required lowercase snake/dot/dash alphanumeric string, max 80 chars",
-    "operation": "optional string, max 160 chars",
-    "stage": "optional string, max 160 chars",
-    "result": "optional string, max 160 chars",
-    "duration_ms": "optional non-negative number",
-    "error_category": "optional string, max 160 chars",
-    "message": "optional string, max 2000 chars",
-    "task_id": "optional string, max 160 chars",
-    "context": "optional JSON object, max 4096 serialized bytes; centralized sanitizer redacts secret values before validation/write"
-   },
-   "success_response_keys": {
-    "ok": "boolean true",
-    "id": "string lowercase hex uuid4 without dashes",
-    "timestamp": "UTC ISO 8601 string with milliseconds and Z suffix"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [
-    "Backend-only diagnostics write API; there is no current frontend caller.",
-    "Appends one validated event to %LOCALAPPDATA%/LiveLibCompare/diagnostics/browser-events.jsonl.",
-    "Server generates schema_version/id/timestamp and technical versions; caller-controlled id/timestamp/schema_version are rejected.",
-    "All payloads pass through centralized sanitizer before validation/write; secret keys are preserved with <redacted> values, and secret assignments/headers/cookies/password input values are redacted.",
-    "Validation failure returns HTTP 400 and writes nothing.",
-    "Filesystem write failure returns HTTP 500 JSON error; any partially written line is treated as corrupted on read."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/diagnostics/events",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "events": "array of diagnostic_event, newest first",
-    "count": "number",
-    "stats": "diagnostic_events_stats"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [
-    "Backend-only diagnostics read API; there is no current frontend caller.",
-    "Query parameter limit is optional, defaults to 100 and must be an integer from 1 to 1000.",
-    "Query parameter type applies an exact event type filter.",
-    "Corrupted JSONL lines are skipped and counted in stats.corrupted_lines. Events are sanitized again on read so legacy/manual rows do not expose secrets through the API."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/diagnostics/summary",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "schema_version": "number, currently 1",
-    "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
-    "state": "empty|ok|issues_detected",
-    "state_reason": "string",
-    "events_analyzed": "number",
-    "total_events": "number",
-    "events_truncated": "boolean",
-    "latest_event_at": "UTC ISO 8601 timestamp string or null",
-    "latest_problem_at": "UTC ISO 8601 timestamp string or null",
-    "counts": "diagnostic_summary_counts",
-    "top_problems": "array of diagnostic_problem_group, max 10",
-    "recent_problems": "array of compact diagnostic_event objects, max 10",
-    "stats": "diagnostic_events_stats"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [
-    "Backend-only diagnostics summary API; there is no current frontend caller.",
-    "No query parameters are supported. The backend reads up to 1000 newest events while scanning retained JSONL files for stats.",
-    "State empty|ok|issues_detected is derived from persisted events only and is not a real-time health check.",
-    "Events are sanitized by the read path before analysis, so legacy/manual rows do not expose secrets through summary.",
-    "Backend read/analysis failure returns HTTP 500 JSON error."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/diagnostics/export",
-   "methods": [
-    "GET"
-   ],
-   "kind": "file",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "body": "application/json UTF-8 attachment containing diagnostic_export_bundle",
-    "content_disposition": "attachment; filename=livelib-diagnostics-YYYYMMDD-HHMMSS.json"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [
-    "Backend-only diagnostics export API; there is no current frontend caller.",
-    "Query parameter limit is optional, defaults to 1000 and must be an integer from 1 to 1000; invalid values return HTTP 400.",
-    "The exported JSON object has schema_version/kind/generated_at/summary/events/stats keys. Events are newest-first full diagnostic_event objects.",
-    "The entire bundle is sanitized again immediately before export so legacy/manual rows do not expose secrets.",
-    "Backend read/export failure returns HTTP 500 JSON error."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/logs/info",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "path": "string local filesystem path",
-    "size_bytes": "number"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "openSettings"
-   ],
-   "task_type": null,
-   "notes": [
-    "Exposes the local log file path to the local web client."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/logs/download",
-   "methods": [
-    "GET"
-   ],
-   "kind": "file",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "body": "text/plain attachment combined logs"
-   },
-   "error_response_keys": {
-    "error": "string"
-   },
-   "frontend_callers": [
-    "downloadLogs"
-   ],
-   "task_type": null,
-   "notes": [
-    "Creates a temporary file with combined logs and returns it as an attachment."
-   ],
-   "discrepancies": [
-    "Temporary export file is created with delete=False and is not cleaned up after the response."
-   ]
-  },
-  {
-   "path": "/queue/state",
-   "methods": [
-    "GET"
-   ],
-   "kind": "json",
-   "request_json_keys": {},
-   "success_response_keys": {
-    "active": "object|null: {task_id, type, status, cancel_requested}",
-    "queued": "array of {task_id, type, status, cancel_requested, position}",
-    "counts": "{active: 0|1, queued: int}"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [],
-   "task_type": null,
-   "notes": [
-    "Snapshot FIFO browser queue: одна активная задача, positions 1..N для queued.",
-    "Без sensitive данных — только ids/types/statuses/cancel flags.",
-    "Очередь и реестр in-memory: после restart состояние честно пустое."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/content_snapshots",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "url": "optional string — filter по книге; пустой → все snapshots"
-   },
-   "success_response_keys": {
-    "snapshots": "list of {path, created_at, task_type, book_url, row_count} newest-first"
-   },
-   "error_response_keys": {},
-   "frontend_callers": [
-    "edit-content.js showSnapshotRestore"
-   ],
-   "task_type": null,
-   "notes": [
-    "LLC-093: read-only filesystem listing, browser не требуется; reports не включаются — restore возможен только из snapshots."
-   ],
-   "discrepancies": []
-  },
-  {
-   "path": "/snapshot_items",
-   "methods": [
-    "POST"
-   ],
-   "kind": "json",
-   "request_json_keys": {
-    "path": "string — abs path из /content_snapshots; валидируется is_path_inside"
-   },
-   "success_response_keys": {
-    "items": "update-pipeline items из rows snapshot",
-    "created_at": "string",
-    "row_count": "int"
-   },
-   "error_response_keys": {
-    "400": "недопустимый путь snapshot",
-    "404": "snapshot не найден или повреждён"
-   },
-   "frontend_callers": [
-    "edit-content.js applySnapshotRestore"
-   ],
-   "task_type": null,
-   "notes": [
-    "LLC-093: security boundary — arbitrary file read блокируется is_path_inside; 400 invalid path, 404 missing/corrupt snapshot."
-   ],
-   "discrepancies": []
-  }
- ]
+  "endpoints": [
+    {
+      "path": "/",
+      "methods": [
+        "GET"
+      ],
+      "kind": "html",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "body": "rendered templates/index.html with version"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "initial browser navigation"
+      ],
+      "task_type": null,
+      "notes": [
+        "No-cache headers are added for text/html responses."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/settings",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "livelib_login": "string",
+        "livelib_password": "string raw",
+        "telegram_chat_id": "string",
+        "telegram_bot_token": "string, if present in settings.json",
+        "livelib_password_masked": "string transient mask"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "openSettings"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "Raw livelib_password is returned to the client; this is a known security problem, not a desired contract."
+      ]
+    },
+    {
+      "path": "/settings",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "livelib_login": "string, optional",
+        "livelib_password": "string, optional",
+        "telegram_chat_id": "string, optional"
+      },
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "saveSettings"
+      ],
+      "task_type": null,
+      "notes": [
+        "Only the three request keys are handled; telegram_bot_token is not editable through this endpoint."
+      ],
+      "discrepancies": [
+        "Password-mask comparison reads current['livelib_password_masked'], but that field is transient and normally absent from persisted settings, so a mask can be saved as a real password."
+      ]
+    },
+    {
+      "path": "/parse",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib editions URL"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startParsing",
+        "refreshSaved",
+        "refreshResults"
+      ],
+      "task_type": "parse_edition",
+      "notes": [],
+      "discrepancies": [
+        "Backend validates only that URL contains 'livelib.ru'; unlike frontend, it does not require /editions/."
+      ]
+    },
+    {
+      "path": "/parse_books",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "urls": "array of 2..20 LiveLib book URLs"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startBooksParsing",
+        "refreshSaved",
+        "refreshResults"
+      ],
+      "task_type": "parse_books",
+      "notes": [
+        "Backend strips query/fragment before regex validation and reports invalid one-based line numbers."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/parse_author",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib author URL"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startAuthorParsing"
+      ],
+      "task_type": "parse_author",
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/normalize_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "text": "string raw multiline content"
+      },
+      "success_response_keys": {
+        "items": "array of normalized_content_item"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "normalizeContent"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/fill_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib book URL",
+        "items": "array of content_input_item or strings",
+        "premod_results": "array, sent by frontend but ignored"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "confirmPremodFill",
+        "confirmContentFill"
+      ],
+      "task_type": "fill_content",
+      "notes": [],
+      "discrepancies": [
+        "Frontend sends premod_results, but start_fill_content does not read or forward it; premoderation choices are not actually used by this endpoint."
+      ]
+    },
+    {
+      "path": "/search_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib book URL",
+        "items": "array of content_input_item or strings"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startContentSearch"
+      ],
+      "task_type": "search_content",
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/research_items",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "book_url": "string LiveLib book URL",
+        "items": "array of objects with idx/search_title/score_title/author/translator"
+      },
+      "success_response_keys": {
+        "task_id": "string hex task id; polling /results/<task_id> до появления research_results"
+      },
+      "error_response_keys": {
+        "error": "string",
+        "results": "object"
+      },
+      "frontend_callers": [
+        "_doResearch",
+        "_doEditResearch"
+      ],
+      "task_type": "research_items",
+      "notes": [
+        "Background task через BrowserWorkloadCoordinator (LLC-049): синхронный browser endpoint устранён",
+        "Error contract сохранён: validation errors возвращают HTTP 200 с error+results ключами",
+        "Logical result в result_holder['research_results']: mapping str(idx) → {options[:5], best_match} — как legacy sync",
+        "Frontend pollResearchResults опрашивает /results/<task_id> каждые 2с до появления ключа research_results"
+      ],
+      "discrepancies": [
+        "Both validation and exception failures return HTTP 200 with an error field rather than a non-200 status."
+      ]
+    },
+    {
+      "path": "/load_active_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib book URL"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "loadActiveContent"
+      ],
+      "task_type": "load_content",
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/update_content_preview",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib book URL",
+        "items": "array of content items"
+      },
+      "success_response_keys": {
+        "task_id": "string hex task id; polling /results/<task_id> до появления update_preview"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": "update_preview",
+      "notes": [
+        "Read-only построение Update plan без execution (LLC-052): save/delete/reorder не выполняются",
+        "Результат update_preview содержит plan/lines/destructive_counts/warnings/state_fingerprint",
+        "Пока нет frontend caller — backend-first API; UI preview — отдельная задача"
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/update_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "string LiveLib book URL",
+        "items": "array of content_input_item",
+        "premod_results": "array of search_result_item, optional"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "confirmEditContent"
+      ],
+      "task_type": "update_content",
+      "notes": [
+        "Route merges premod_results into item fields _premod_value/_premod_text/_force_text before starting worker. Empty items is allowed and means delete all content."
+      ],
+      "discrepancies": [
+        "run_update_content writes no result keys, so /results/<task_id> is empty for this task type; frontend currently relies mainly on SSE text."
+      ]
+    },
+    {
+      "path": "/copy_content",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "source_url": "string LiveLib book URL",
+        "target_url": "string LiveLib book URL"
+      },
+      "success_response_keys": {
+        "task_id": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startCopyContent"
+      ],
+      "task_type": "copy_content",
+      "notes": [
+        "Target content is cleared before filling; this is a destructive LiveLib write workflow."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/stream/<task_id>",
+      "methods": [
+        "GET"
+      ],
+      "kind": "sse",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "data_lines": "plain strings; terminal sentinel __DONE__"
+      },
+      "error_response_keys": {
+        "body": "plain text 'Task not found'"
+      },
+      "frontend_callers": [
+        "startStream"
+      ],
+      "task_type": null,
+      "notes": [
+        "See sse_contract."
+      ],
+      "discrepancies": [
+        "Missing task returns plain text 404 rather than JSON."
+      ]
+    },
+    {
+      "path": "/cancel/<task_id>",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "stopParsing"
+      ],
+      "task_type": null,
+      "notes": [
+        "Sets the cooperative cancellation event only; browser operations may finish their current blocking step."
+      ],
+      "discrepancies": [
+        "Returns ok=true even when task_id does not exist."
+      ]
+    },
+    {
+      "path": "/results/<task_id>",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "*": "mutable task result dict; schema depends on task_type"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "startStream",
+        "loadResults",
+        "loadSearchResults",
+        "loadEditContentResults",
+        "loadVizResults"
+      ],
+      "task_type": null,
+      "notes": [
+        "No envelope and no task_type field in response; keys appear only if worker wrote them. Error/cancellation paths often leave partial or empty results."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/api/fun-fact",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "icon": "string",
+        "text": "string"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "fetchFunFact"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/saved",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "[]": "array of saved_result_list_item"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "loadSavedList"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/save",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "id": "string, optional",
+        "name": "string",
+        "url": "string",
+        "mode": "string",
+        "editions": "array of edition_item"
+      },
+      "success_response_keys": {
+        "id": "string",
+        "updated_at": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "loadResults",
+        "confirmSave"
+      ],
+      "task_type": null,
+      "notes": [
+        "Existing file values are reused as fallback for omitted/empty fields."
+      ],
+      "discrepancies": [
+        "Client-controlled id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/saved/<save_id>/rename",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "name": "non-empty string"
+      },
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "submitRename"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/saved/<save_id>",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "record": "saved_result_record"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "loadSaved"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/saved/<save_id>",
+      "methods": [
+        "DELETE"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "deleteSaved"
+      ],
+      "task_type": null,
+      "notes": [
+        "Returns ok even if file did not exist."
+      ],
+      "discrepancies": [
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/viz/list",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "[]": "array of viz_list_item"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "loadSavedList"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": []
+    },
+    {
+      "path": "/viz/save",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "id": "string, optional",
+        "name": "string",
+        "author_name": "string",
+        "source_url": "string",
+        "books": "array of author_book_item"
+      },
+      "success_response_keys": {
+        "id": "string",
+        "updated_at": "string"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "vizConfirmSave"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "Client-controlled id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/viz/<save_id>",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "record": "viz_record"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "loadVizSaved"
+      ],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/viz/<save_id>",
+      "methods": [
+        "DELETE"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "deleteVizSaved"
+      ],
+      "task_type": null,
+      "notes": [
+        "Returns ok even if file did not exist."
+      ],
+      "discrepancies": [
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/viz/<save_id>/rename",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "name": "non-empty string"
+      },
+      "success_response_keys": {
+        "ok": "boolean true"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [],
+      "discrepancies": [
+        "Endpoint is implemented in backend but has no current frontend caller.",
+        "save_id is directly used in filename construction; path traversal validation is absent."
+      ]
+    },
+    {
+      "path": "/diagnostics/events",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "type": "required lowercase snake/dot/dash alphanumeric string, max 80 chars",
+        "operation": "optional string, max 160 chars",
+        "stage": "optional string, max 160 chars",
+        "result": "optional string, max 160 chars",
+        "duration_ms": "optional non-negative number",
+        "error_category": "optional string, max 160 chars",
+        "message": "optional string, max 2000 chars",
+        "task_id": "optional string, max 160 chars",
+        "context": "optional JSON object, max 4096 serialized bytes; centralized sanitizer redacts secret values before validation/write"
+      },
+      "success_response_keys": {
+        "ok": "boolean true",
+        "id": "string lowercase hex uuid4 without dashes",
+        "timestamp": "UTC ISO 8601 string with milliseconds and Z suffix"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [
+        "Backend-only diagnostics write API; there is no current frontend caller.",
+        "Appends one validated event to %LOCALAPPDATA%/LiveLibCompare/diagnostics/browser-events.jsonl.",
+        "Server generates schema_version/id/timestamp and technical versions; caller-controlled id/timestamp/schema_version are rejected.",
+        "All payloads pass through centralized sanitizer before validation/write; secret keys are preserved with <redacted> values, and secret assignments/headers/cookies/password input values are redacted.",
+        "Validation failure returns HTTP 400 and writes nothing.",
+        "Filesystem write failure returns HTTP 500 JSON error; any partially written line is treated as corrupted on read."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/diagnostics/events",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "events": "array of diagnostic_event, newest first",
+        "count": "number",
+        "stats": "diagnostic_events_stats"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [
+        "Backend-only diagnostics read API; there is no current frontend caller.",
+        "Query parameter limit is optional, defaults to 100 and must be an integer from 1 to 1000.",
+        "Query parameter type applies an exact event type filter.",
+        "Corrupted JSONL lines are skipped and counted in stats.corrupted_lines. Events are sanitized again on read so legacy/manual rows do not expose secrets through the API."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/diagnostics/summary",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "schema_version": "number, currently 1",
+        "generated_at": "UTC ISO 8601 string with milliseconds and Z suffix",
+        "state": "empty|ok|issues_detected",
+        "state_reason": "string",
+        "events_analyzed": "number",
+        "total_events": "number",
+        "events_truncated": "boolean",
+        "latest_event_at": "UTC ISO 8601 timestamp string or null",
+        "latest_problem_at": "UTC ISO 8601 timestamp string or null",
+        "counts": "diagnostic_summary_counts",
+        "top_problems": "array of diagnostic_problem_group, max 10",
+        "recent_problems": "array of compact diagnostic_event objects, max 10",
+        "stats": "diagnostic_events_stats"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [
+        "Backend-only diagnostics summary API; there is no current frontend caller.",
+        "No query parameters are supported. The backend reads up to 1000 newest events while scanning retained JSONL files for stats.",
+        "State empty|ok|issues_detected is derived from persisted events only and is not a real-time health check.",
+        "Events are sanitized by the read path before analysis, so legacy/manual rows do not expose secrets through summary.",
+        "Backend read/analysis failure returns HTTP 500 JSON error."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/diagnostics/export",
+      "methods": [
+        "GET"
+      ],
+      "kind": "file",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "body": "application/json UTF-8 attachment containing diagnostic_export_bundle",
+        "content_disposition": "attachment; filename=livelib-diagnostics-YYYYMMDD-HHMMSS.json"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [
+        "Backend-only diagnostics export API; there is no current frontend caller.",
+        "Query parameter limit is optional, defaults to 1000 and must be an integer from 1 to 1000; invalid values return HTTP 400.",
+        "The exported JSON object has schema_version/kind/generated_at/summary/events/stats keys. Events are newest-first full diagnostic_event objects.",
+        "The entire bundle is sanitized again immediately before export so legacy/manual rows do not expose secrets.",
+        "Backend read/export failure returns HTTP 500 JSON error."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/logs/info",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "path": "string local filesystem path",
+        "size_bytes": "number"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "openSettings"
+      ],
+      "task_type": null,
+      "notes": [
+        "Exposes the local log file path to the local web client."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/logs/download",
+      "methods": [
+        "GET"
+      ],
+      "kind": "file",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "body": "text/plain attachment combined logs"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "downloadLogs"
+      ],
+      "task_type": null,
+      "notes": [
+        "Creates a temporary file with combined logs and returns it as an attachment."
+      ],
+      "discrepancies": [
+        "Temporary export file is created with delete=False and is not cleaned up after the response."
+      ]
+    },
+    {
+      "path": "/queue/state",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "active": "object|null: {task_id, type, status, cancel_requested}",
+        "queued": "array of {task_id, type, status, cancel_requested, position}",
+        "counts": "{active: 0|1, queued: int}"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [],
+      "task_type": null,
+      "notes": [
+        "Snapshot FIFO browser queue: одна активная задача, positions 1..N для queued.",
+        "Без sensitive данных — только ids/types/statuses/cancel flags.",
+        "Очередь и реестр in-memory: после restart состояние честно пустое."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/content_snapshots",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "url": "optional string — filter по книге; пустой → все snapshots"
+      },
+      "success_response_keys": {
+        "snapshots": "list of {path, created_at, task_type, book_url, row_count} newest-first"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "edit-content.js showSnapshotRestore"
+      ],
+      "task_type": null,
+      "notes": [
+        "LLC-093: read-only filesystem listing, browser не требуется; reports не включаются — restore возможен только из snapshots."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/snapshot_items",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {
+        "path": "string — abs path из /content_snapshots; валидируется is_path_inside"
+      },
+      "success_response_keys": {
+        "items": "update-pipeline items из rows snapshot",
+        "created_at": "string",
+        "row_count": "int"
+      },
+      "error_response_keys": {
+        "400": "недопустимый путь snapshot",
+        "404": "snapshot не найден или повреждён"
+      },
+      "frontend_callers": [
+        "edit-content.js applySnapshotRestore"
+      ],
+      "task_type": null,
+      "notes": [
+        "LLC-093: security boundary — arbitrary file read блокируется is_path_inside; 400 invalid path, 404 missing/corrupt snapshot."
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/api/update/status",
+      "methods": [
+        "GET"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "state": "idle|checking|none|available|downloading|ready|applying|error",
+        "current": "string",
+        "latest": "string|null",
+        "progress": "int",
+        "error": "string|null",
+        "available": "bool",
+        "release_url": "string|null"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "static/js/update.js refresh/manualCheck"
+      ],
+      "task_type": null,
+      "notes": [
+        "Путь к локальному файлу установщика наружу не отдаётся"
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/api/update/check",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "true"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "static/js/update.js manualCheck",
+        "tray menu (indirect)"
+      ],
+      "task_type": null,
+      "notes": [
+        "Запускает фоновую проверку GitHub Releases"
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/api/update/download",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "bool"
+      },
+      "error_response_keys": {},
+      "frontend_callers": [
+        "static/js/update.js onAction"
+      ],
+      "task_type": null,
+      "notes": [
+        "ok=false если состояние не available"
+      ],
+      "discrepancies": []
+    },
+    {
+      "path": "/api/update/apply",
+      "methods": [
+        "POST"
+      ],
+      "kind": "json",
+      "request_json_keys": {},
+      "success_response_keys": {
+        "ok": "true"
+      },
+      "error_response_keys": {
+        "error": "string"
+      },
+      "frontend_callers": [
+        "static/js/update.js onAction confirm"
+      ],
+      "task_type": null,
+      "notes": [
+        "409 если установщик не скачан; после ответа процесс завершается, Inno Setup заменяет файлы и перезапускает приложение"
+      ],
+      "discrepancies": []
+    }
+  ]
 }

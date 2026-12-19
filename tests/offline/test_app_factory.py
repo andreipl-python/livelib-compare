@@ -91,7 +91,7 @@ print('custom_rule_count=' + str(sum(1 for rule in flask_app.url_map.iter_rules(
 
     assert result.returncode == 0, result.stderr
     assert "legacy_entry_imported=False" in result.stdout
-    assert "custom_rule_count=37" in result.stdout
+    assert "custom_rule_count=41" in result.stdout
 
 
 def test_legacy_compatibility_module_exposes_factory_created_app():
@@ -184,6 +184,7 @@ EXPECTED_BLUEPRINTS = {
     "viz",
     "diagnostics",
     "logs",
+    "update",
 }
 
 
@@ -222,6 +223,7 @@ def test_blueprint_modules_define_single_blueprint_without_app_level_routes():
         "viz_routes",
         "diagnostics_routes",
         "logs_routes",
+        "update_routes",
     }
     found = {}
     for module_path in sorted(api_dir.glob("*_routes.py")):

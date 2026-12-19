@@ -652,3 +652,22 @@
         .recent-label{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .recent-meta{font-size:11px;color:var(--text-dim);flex-shrink:0}
         #screen-input.wizard .recent-block,#screen-input[data-mode=content] .recent-block,#screen-input[data-mode=saved] .recent-block{display:none}
+
+/* ===== Баннер автообновления ===== */
+.update-banner{
+    display:flex;align-items:center;gap:12px;
+    padding:8px 16px;
+    background:linear-gradient(90deg,rgba(108,92,231,.25),rgba(108,92,231,.1));
+    border-bottom:1px solid var(--accent,#6c5ce7);
+    font-size:13px;
+    flex-shrink:0;
+}
+.update-banner-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.update-banner-progress{width:160px;height:6px;border-radius:3px;background:rgba(255,255,255,.12);flex-shrink:0;overflow:hidden}
+.update-banner-progress div{height:100%;background:var(--accent,#6c5ce7);border-radius:3px;transition:width .3s}
+.update-banner-btn{padding:5px 14px;font-size:12px;flex-shrink:0;white-space:nowrap}
+.update-banner-close{
+    background:none;border:none;color:inherit;font-size:18px;cursor:pointer;
+    padding:2px 6px;opacity:.6;flex-shrink:0;line-height:1;
+}
+.update-banner-close:hover{opacity:1}

@@ -46,5 +46,7 @@ def post_settings():
             current["livelib_password"] = incoming
     if "telegram_chat_id" in body:
         current["telegram_chat_id"] = body["telegram_chat_id"].strip()
+    if "check_updates" in body:
+        current["check_updates"] = bool(body["check_updates"])
     service.save(current)
     return jsonify({"ok": True})

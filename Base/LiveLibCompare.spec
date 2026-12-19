@@ -15,6 +15,8 @@ datas = [('templates', 'templates'), ('static', 'static')]
 binaries = []
 hiddenimports = [
     'pystray._win32',
+    'updater', 'appwindow', 'single_instance', 'tray',
+    'livelib_compare.interfaces.api.update_routes',
     'livelib_compare', 'livelib_compare.factory',
     'livelib_compare.interfaces.api.routes',
     'livelib_compare.interfaces.api.misc_routes',
@@ -97,6 +99,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon='static/icons/app.ico',
 )
 
 coll = COLLECT(

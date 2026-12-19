@@ -14,6 +14,15 @@ def main():
     is_exe = getattr(sys, "_MEIPASS", None) is not None
     log_startup()
     if is_exe:
+        from single_instance import acquire_mutex
+
+        if not acquire_mutex():
+            # Второй экземпляр: сервер уже работает — просто открываем
+            # окно интерфейса и завершаемся, без второй иконки в трее.
+            from appwindow import open_app_window
+
+            open_app_window(f"http://127.0.0.1:{port}")
+            return
         from tray import run_with_tray
 
         run_with_tray(app, port)

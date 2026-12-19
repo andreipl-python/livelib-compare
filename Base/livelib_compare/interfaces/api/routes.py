@@ -12,6 +12,7 @@ from . import (
     saved_routes,
     settings_routes,
     tasks_routes,
+    update_routes,
     viz_routes,
 )
 
@@ -21,6 +22,7 @@ BLUEPRINTS = (
     parsing_routes.bp,
     content_routes.bp,
     tasks_routes.bp,
+    update_routes.bp,
     saved_routes.bp,
     viz_routes.bp,
     diagnostics_routes.bp,

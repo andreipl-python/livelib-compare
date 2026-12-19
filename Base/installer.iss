@@ -10,7 +10,7 @@
 ; - uninstall НЕ удаляет пользовательские данные (saves/settings/logs) —
 ;   они переживают reinstall/update по умолчанию.
 
-#define AppVersion "3.2.9"
+#define AppVersion "3.2.10"
 ; синхронизация версии: build.py/CI должны сверять AppVersion с config.APP_VERSION
 ; (см. tests/offline/test_build_script.py — installer script покрыт проверкой)
 
@@ -28,6 +28,13 @@ Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=LiveLib Compare
+; single-instance mutex приложения: инсталлятор умеет закрывать/дожидаться
+; завершения работающего экземпляра — критично для автообновления
+AppMutex=LiveLibCompareSingleInstance
+CloseApplications=yes
+CloseApplicationsFilter=LiveLibCompare.exe
+SetupIconFile=static/icons/app.ico
+UninstallDisplayIcon={app}\LiveLibCompare.exe
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -46,7 +53,7 @@ Name: "{userdesktop}\LiveLib Compare"; Filename: "{app}\LiveLibCompare.exe"; Tas
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"
 
 [Run]
-Filename: "{app}\LiveLibCompare.exe"; Description: "Запустить LiveLib Compare"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\LiveLibCompare.exe"; Description: "Запустить LiveLib Compare"; Flags: nowait postinstall
 
 [UninstallDelete]
 ; только artifacts самой установки; LOCALAPPDATA\LiveLibCompare (данные) не трогаем

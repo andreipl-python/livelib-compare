@@ -105,6 +105,20 @@ window.LLC = window.LLC || {};
             return request('/settings', { method: 'POST', body: body });
         },
 
+        // ── update ──
+        updateStatus() {
+            return request('/api/update/status');
+        },
+        updateCheck() {
+            return request('/api/update/check', { method: 'POST' });
+        },
+        updateDownload() {
+            return request('/api/update/download', { method: 'POST' });
+        },
+        updateApply() {
+            return request('/api/update/apply', { method: 'POST' });
+        },
+
         // ── parsing tasks ──
         parseEditions(url) {
             return request('/parse', { method: 'POST', body: { url: url } });

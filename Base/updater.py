@@ -1,0 +1,242 @@
+"""Автообновление через GitHub Releases.
+
+Схема:
+- при старте (и по кнопке) проверяется последний релиз публичного репозитория
+  через GitHub API — без аутентификации;
+- если версия новее текущей, UI показывает баннер, в трее появляется пункт;
+- по согласию пользователя установщик скачивается во временную папку,
+  запускается в тихом режиме, приложение завершает работу; Inno Setup дожидается
+  освобождения mutex, заменяет файлы и перезапускает приложение.
+
+Модуль не знает о Flask/pystray — состояние читается через get_state(),
+управление threading-only. Сетевые ошибки не пробрасываются наружу:
+обновление — фоновая возможность, а не критичный процесс.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+from config import APP_VERSION
+
+GITHUB_REPO = "andreipl-python/livelib-compare"
+API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+INSTALLER_PREFIX = "LiveLibCompare-"
+CHECK_TIMEOUT = 10
+
+# Состояния: idle → checking → none|available → downloading → ready → applying
+# error — сбой сети/скачивания, приложение продолжает работать
+_state = {
+    "state": "idle",
+    "current": APP_VERSION,
+    "latest": None,
+    "progress": 0,
+    "error": None,
+    "installer": None,
+    "release_url": None,
+}
+_lock = threading.Lock()
+_download_thread = None
+
+
+def parse_version(text):
+    """'v3.2.9' / '3.2.9' → (3, 2, 9); нечисловое хвосты отбрасываются."""
+    parts = []
+    for chunk in str(text).lstrip("vV").split("."):
+        digits = ""
+        for ch in chunk:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+
+
+def is_newer(latest, current):
+    return parse_version(latest) > parse_version(current)
+
+
+def _set(**kwargs):
+    with _lock:
+        _state.update(kwargs)
+
+
+def get_state():
+    with _lock:
+        state = dict(_state)
+    state["available"] = bool(
+        state["latest"] and is_newer(state["latest"], state["current"])
+    )
+    return state
+
+
+def _fetch_latest_release():
+    """Данные последнего релиза GitHub: (tag, installer asset url, page url).
+
+    (None, None, None), если релизов ещё нет — GitHub отвечает 404,
+    это штатная ситуация до первой публикации, а не ошибка.
+    """
+    req = urllib.request.Request(
+        API_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"LiveLibCompare/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=CHECK_TIMEOUT) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None, None, None
+        raise
+    tag = str(data.get("tag_name", "")).lstrip("vV")
+    page_url = data.get("html_url")
+    asset_url = None
+    for asset in data.get("assets", []):
+        name = asset.get("name", "")
+        if name.startswith(INSTALLER_PREFIX) and name.endswith("-setup.exe"):
+            asset_url = asset.get("browser_download_url")
+            break
+    return tag, asset_url, page_url
+
+
+def check_for_update():
+    """Однократная проверка обновления; возвращает актуальное состояние."""
+    _set(state="checking", error=None)
+    try:
+        tag, asset_url, page_url = _fetch_latest_release()
+    except Exception as exc:
+        _set(state="error", error=f"нет связи с сервером обновлений ({exc.__class__.__name__})")
+        return get_state()
+    if not tag or not is_newer(tag, APP_VERSION):
+        _set(state="none", latest=tag or None, installer=None, release_url=page_url)
+        return get_state()
+    if not asset_url:
+        _set(state="error", latest=tag, error="в релизе нет установщика")
+        return get_state()
+    _set(state="available", latest=tag, installer=asset_url, release_url=page_url)
+    return get_state()
+
+
+def check_async():
+    threading.Thread(target=check_for_update, daemon=True).start()
+
+
+def _download_worker(url, dest):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": f"LiveLibCompare/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(dest, "wb") as fh:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if total:
+                        _set(progress=min(99, int(done * 100 / total)))
+        _set(state="ready", progress=100, installer=dest)
+    except Exception as exc:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        _set(state="error", error=f"не удалось скачать обновление ({exc.__class__.__name__})")
+
+
+def start_download():
+    """Запускает скачивание установщика во временную папку. True, если начато."""
+    global _download_thread
+    state = get_state()
+    if state["state"] in ("downloading", "ready"):
+        return True
+    url = state.get("installer")
+    # error допускается: повторная попытка после сбоя скачивания —
+    # ссылка на installer в состоянии сохраняется
+    if state["state"] not in ("available", "error") or not url or not url.startswith("http"):
+        return False
+    dest = os.path.join(
+        tempfile.gettempdir(), f"LiveLibCompare-{state['latest']}-setup.exe"
+    )
+    _set(state="downloading", progress=0, error=None)
+    _download_thread = threading.Thread(
+        target=_download_worker, args=(url, dest), daemon=True
+    )
+    _download_thread.start()
+    return True
+
+
+def launch_installer():
+    """Запускает скачанный установщик в тихом режиме. True при успехе.
+
+    После вызова приложение должно завершить работу: Inno Setup с
+    CloseApplications дождётся освобождения mutex и заменит файлы,
+    затем перезапустит приложение (postinstall).
+    """
+    state = get_state()
+    installer = state.get("installer")
+    if state["state"] != "ready" or not installer or not os.path.exists(installer):
+        return False
+    try:
+        subprocess.Popen(
+            [installer, "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        _set(state="error", error=f"не удалось запустить установщик ({exc})")
+        return False
+    _set(state="applying")
+    return True
+
+
+def should_check_updates():
+    """Настройка 'проверять обновления' (по умолчанию включена)."""
+    try:
+        from config import load_settings
+
+        return bool(load_settings().get("check_updates", True))
+    except Exception:
+        return True
+
+
+
+CHECK_INTERVAL_SECONDS = 3600
+_periodic_started = False
+
+
+def start_periodic_checks():
+    """Фоновая проверка обновлений: сразу при старте и далее раз в час.
+
+    Приложение может быть открыто весь день — проверка только при запуске
+    пропустила бы релиз, вышедший после старта. Неаутентифицированный лимит
+    GitHub API (60 запросов/час с IP) часовой интервал не затрагивает.
+    """
+    global _periodic_started
+    if _periodic_started:
+        return
+    _periodic_started = True
+
+    def loop():
+        while True:
+            try:
+                if should_check_updates():
+                    check_for_update()
+            except Exception:
+                pass
+            time.sleep(CHECK_INTERVAL_SECONDS)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def frozen():
+    return getattr(sys, "_MEIPASS", None) is not None
