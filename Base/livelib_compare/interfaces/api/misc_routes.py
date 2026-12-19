@@ -1,7 +1,5 @@
 """Blueprint index page и вспомогательных endpoints."""
 
-import webbrowser
-
 from flask import Blueprint, jsonify, render_template, request
 
 from config import APP_VERSION
@@ -32,5 +30,7 @@ def api_open_external():
     url = (request.json or {}).get("url", "")
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return jsonify({"error": "Некорректный URL"}), 400
-    webbrowser.open(url)
+    from userbrowser import open_in_user_browser
+
+    open_in_user_browser(url)
     return jsonify({"ok": True})

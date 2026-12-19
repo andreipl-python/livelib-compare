@@ -15,7 +15,7 @@ datas = [('templates', 'templates'), ('static', 'static')]
 binaries = []
 hiddenimports = [
     'pystray._win32',
-    'updater', 'appwindow', 'single_instance', 'tray',
+    'updater', 'appwindow', 'single_instance', 'tray', 'userbrowser',
     'livelib_compare.interfaces.api.update_routes',
     'livelib_compare', 'livelib_compare.factory',
     'livelib_compare.interfaces.api.routes',
