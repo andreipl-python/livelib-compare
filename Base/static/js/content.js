@@ -73,49 +73,23 @@ function normalizeContent(){
 }
 function renderContentPreview(){
     const tbl=document.getElementById('content-preview-table');
-    let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
-    html+='<thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">'
-        +'<th style="padding:8px 2px;border-bottom:1px solid var(--border);width:20px"></th>'
-        +'<th style="padding:8px 6px;text-align:left;border-bottom:1px solid var(--border);width:28px">#</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:32%">Оригинал</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:28%">Поиск</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:90px">Переводчик</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:50px"></th>'
-        +'</tr></thead><tbody>';
+    const D=LLC.ui.dt;
+    let html='<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:32%"><col><col style="width:150px"><col style="width:180px"><col style="width:64px"></colgroup>'
+        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th><th>Переводчик</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
     contentNormalizedItems.forEach((it,i)=>{
-        const isSep=!!it.is_separator;
-        const isTxt=!!it.is_text;
-        const searchRaw=it.search_title||it.title;
-        let searchDisp;
-        if(isSep) searchDisp='<span class="u-dim">\u2014\u2014\u2014'+escHtml(searchRaw)+'\u2014\u2014\u2014</span>';
-        else if(isTxt) searchDisp='<span class="u-dim">'+escHtml(searchRaw)+'</span>';
-        else searchDisp='<span style="font-weight:500">'+escHtml(searchRaw)+'</span>';
-        const origDisp=escHtml(it.original||'');
-        const transDisp=escHtml(it.translator||'');
-        const rowBg=isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
-        const bdr='border-bottom:1px solid var(--border)';
-        const pencil='<span data-action="edit-content-item" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>';
-        const trPencil=transDisp?'<span data-action="edit-translator" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:4px;opacity:.5;vertical-align:middle" title="Редактировать">&#9998;</span>':'<span data-action="edit-translator" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;opacity:.4;vertical-align:middle" title="Добавить переводчика">&#9998;</span>';
-        let typeVal=isSep?'sep':isTxt?'text':'work';
-        const typeBorderColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        const _rb=(v,l,c,sel)=>`<label style="display:inline-flex;align-items:center;gap:2px;cursor:pointer;font-size:10px;font-weight:${sel?700:400};color:${sel?c:'var(--text-dim)'};opacity:${sel?1:.6}"><input type="radio" name="ctype-${i}" value="${v}" ${sel?'checked':''} onchange="changeContentType(${i},'${v}')" style="accent-color:${c};width:12px;height:12px;margin:0">${l}</label>`;
-        let typeHtml=`<div style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">`
-            +_rb('work','Произв.','var(--accent)',typeVal==='work')
-            +_rb('sep','Раздел.','#e67e22',typeVal==='sep')
-            +_rb('text','Текст','#888',typeVal==='text')
-            +`</div>`;
-        html+=`<tr style="${rowBg}" data-ci="${i}">`
-            +`<td class="cnt-drag-handle" data-ci="${i}" title="Перетащить">&#10495;</td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
-            +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
-            +`<td id="cnt-cell-${i}" style="padding:6px 8px;${bdr}">${searchDisp}${pencil}</td>`
-            +`<td id="cnt-tr-${i}" style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${transDisp}${trPencil}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
-            +`<button data-action="insert-content-item" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
-            +`<button data-action="remove-content-item" data-arg="${i}" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 3px" title="Удалить">&times;</button>`
-            +`</td></tr>`;
+        const type=D.typeOf(it);
+        const raw=escHtml(it.search_title||it.title||'');
+        const shown=!raw?'':type==='sep'?D.sep(raw):type==='text'?`<span class="c-dim">${raw}</span>`:`<span class="fw5">${raw}</span>`;
+        const orig=escHtml(it.original||'');
+        html+=`<tr class="t-${type}${type!=='work'?' row-service':''}" data-ci="${i}">`
+            +D.grip('cnt-drag-handle','ci',i)
+            +`<td class="c-num">${i+1}</td>`
+            +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
+            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}</td>`
+            +`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`
+            +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`
+            +`<td class="c-actions">${D.ib('insert-content-item',i,'plus','Вставить строку ниже','ib-accent')}${D.ib('remove-content-item',i,'x','Удалить строку','ib-red')}</td>`
+            +'</tr>';
     });
     html+='</tbody></table>';
     tbl.innerHTML=html;
@@ -130,9 +104,10 @@ function changeContentType(idx,type){
 }
 function editContentItem(idx){
     const cell=document.getElementById('cnt-cell-'+idx);
-    if(!cell)return;
+    // клик внутри уже открытого поля всплывает до ячейки — не пересоздаём его
+    if(!cell||cell.querySelector('input'))return;
     const cur=contentNormalizedItems[idx].search_title||contentNormalizedItems[idx].title;
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')saveContentEdit(${idx},this.value)" onblur="saveContentEdit(${idx},this.value)" autofocus>`;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')this.blur()" onblur="saveContentEdit(${idx},this.value)" autofocus>`;
     cell.querySelector('input').focus();
 }
 function saveContentEdit(idx,val){
@@ -146,9 +121,9 @@ function saveContentEdit(idx,val){
 }
 function editTranslator(idx){
     const cell=document.getElementById('cnt-tr-'+idx);
-    if(!cell)return;
+    if(!cell||cell.querySelector('input'))return;
     const cur=contentNormalizedItems[idx].translator||'';
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid #e67e22;border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')saveTranslatorEdit(${idx},this.value)" onblur="saveTranslatorEdit(${idx},this.value)" autofocus>`;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid #e67e22;border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')this.blur()" onblur="saveTranslatorEdit(${idx},this.value)" autofocus>`;
     cell.querySelector('input').focus();
 }
 function saveTranslatorEdit(idx,val){
@@ -167,72 +142,13 @@ function insertContentItem(afterIdx){
     editContentItem(pos);
 }
 function initContentDragDrop(){
-    const tbl=document.querySelector('#content-preview-table table');
-    if(!tbl)return;
-    const tbody=tbl.querySelector('tbody');
-    if(!tbody)return;
-    let dragIdx=-1,cloneEl=null,startY=0;
-    function getRows(){return [...tbody.querySelectorAll('tr')];}
-    tbody.addEventListener('mousedown',function(e){
-        const handle=e.target.closest('.cnt-drag-handle');
-        if(!handle||e.button!==0)return;
-        e.preventDefault();
-        dragIdx=+handle.dataset.ci;
-        startY=e.clientY;
-        document.addEventListener('mousemove',onMove);
-        document.addEventListener('mouseup',onUp);
+    const tbody=document.querySelector('#content-preview-table tbody');
+    if(!tbody||!window.LLC||!LLC.ui)return;
+    LLC.ui.rowDrag(tbody,{
+        handle:'.cnt-drag-handle',attr:'ci',
+        label:i=>(i+1)+'. '+(contentNormalizedItems[i].search_title||contentNormalizedItems[i].title||'(пусто)'),
+        onDrop:(from,target)=>{LLC.ui.moveIndex(contentNormalizedItems,from,target);renderContentPreview()}
     });
-    function onMove(e){
-        if(dragIdx<0)return;
-        if(!cloneEl){
-            if(Math.abs(e.clientY-startY)<4)return;
-            const row=getRows()[dragIdx];
-            if(!row)return;
-            const text=contentNormalizedItems[dragIdx].search_title||contentNormalizedItems[dragIdx].title||'(пусто)';
-            cloneEl=document.createElement('div');
-            cloneEl.className='cnt-clone';
-            cloneEl.textContent=(dragIdx+1)+'. '+text;
-            cloneEl.style.left=(e.clientX+12)+'px';
-            cloneEl.style.top=(e.clientY-14)+'px';
-            document.body.appendChild(cloneEl);
-            row.classList.add('cnt-row-dragging');
-            document.body.classList.add('cnt-dragging');
-        }
-        cloneEl.style.left=(e.clientX+12)+'px';
-        cloneEl.style.top=(e.clientY-14)+'px';
-        const rows=getRows();
-        rows.forEach(r=>{r.classList.remove('cnt-drop-above','cnt-drop-below')});
-        for(let i=0;i<rows.length;i++){
-            if(i===dragIdx)continue;
-            const r=rows[i].getBoundingClientRect();
-            if(e.clientY>=r.top&&e.clientY<r.bottom){
-                const mid=r.top+r.height/2;
-                if(e.clientY<mid)rows[i].classList.add('cnt-drop-above');
-                else rows[i].classList.add('cnt-drop-below');
-                break;
-            }
-        }
-    }
-    function onUp(){
-        document.removeEventListener('mousemove',onMove);
-        document.removeEventListener('mouseup',onUp);
-        document.body.classList.remove('cnt-dragging');
-        if(cloneEl){cloneEl.remove();cloneEl=null}
-        const rows=getRows();
-        let targetIdx=-1;
-        for(let i=0;i<rows.length;i++){
-            if(rows[i].classList.contains('cnt-drop-above')){targetIdx=i;break}
-            if(rows[i].classList.contains('cnt-drop-below')){targetIdx=i+1;break}
-        }
-        rows.forEach(r=>{r.classList.remove('cnt-row-dragging','cnt-drop-above','cnt-drop-below')});
-        if(dragIdx>=0&&targetIdx>=0&&targetIdx!==dragIdx&&targetIdx!==dragIdx+1){
-            const [item]=contentNormalizedItems.splice(dragIdx,1);
-            const insertAt=targetIdx>dragIdx?targetIdx-1:targetIdx;
-            contentNormalizedItems.splice(insertAt,0,item);
-            renderContentPreview();
-        }
-        dragIdx=-1;
-    }
 }
 function goToContentWithUrl(bookUrl){
     showScreen('screen-input');
@@ -294,6 +210,7 @@ function doContentFill(url){
 LLC.bindings.register('edit-content-item',(e,el)=>editContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-translator',(e,el)=>editTranslator(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));
 LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(el.dataset.arg,10)));
 
 /* счётчик непустых строк в поле списка произведений */
@@ -319,6 +236,7 @@ LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(e
         return 0;
     }
     function renderStepper(){
+        if(typeof syncWizardMode==='function')syncWizardMode();
         const box=document.getElementById('content-stepper');
         if(!box)return;
         const inWizard=document.getElementById('content-step-preview')?.style.display!=='none'

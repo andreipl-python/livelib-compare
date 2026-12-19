@@ -5,7 +5,7 @@
  * существующие записи пользователей не теряются (DoD).
  */
 
-function goToSaved(){showScreen('screen-input');selectedSet.clear();updateFab();switchMode('saved');window.scrollTo({top:0,behavior:'smooth'})}
+function goToSaved(){showScreen('screen-input');selectedSet.clear();updateFab();switchMode('saved');LLC.ui.scrollActiveTop()}
 /* ===== SAVED RESULTS ===== */
 let savedItemsCache={};
 function loadSavedList(){
@@ -208,29 +208,26 @@ function getHistory(){
 function renderHistory(){
     try{
         _historyCache=getHistory();
-        const targets=['history-editions','history-books','history-viz'];
-        targets.forEach(id=>{
-            const el=document.getElementById(id);
-            if(!el)return;
-            if(!_historyCache.length){el.innerHTML='';return}
-            const rows=_historyCache.map((x,i)=>{
-                const name=x.label||'Без названия';
-                const short=name.length>60?name.slice(0,57)+'...':name;
-                const modeTag=x.mode==='books'?'Книги':x.mode==='viz'?'Автор':'Издания';
-                const cnt=x.count||0;
-                return `<div class="history-item" data-hidx="${i}">
-                    <span class="history-item-mode">${modeTag}</span>
-                    <span class="history-item-url" title="${escHtml(name)}">${escHtml(short)}</span>
-                    <span class="history-item-meta">${cnt} шт. · ${x.date||''}</span>
-                </div>`;
-            }).join('');
-            el.innerHTML=`<div class="history-label">Последние запросы</div><div class="history-list open">${rows}</div>`;
-            el.querySelectorAll('.history-item').forEach(div=>{
-                div.addEventListener('click',()=>{
-                    const idx=+div.dataset.hidx;
-                    const item=_historyCache[idx];
-                    if(item)useHistory(item.url,item.mode);
-                });
+        // списки внутри вкладок больше не используются — история выводится
+        // плитками под карточкой и занимает пустое место стартового экрана
+        ['history-editions','history-books','history-viz'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=''});
+        const box=document.getElementById('recent-block');
+        if(!box)return;
+        if(!_historyCache.length){box.innerHTML='';return}
+        const tiles=_historyCache.slice(0,12).map((x,i)=>{
+            const name=x.label||'Без названия';
+            const modeTag=x.mode==='books'?'Книги':x.mode==='viz'?'Автор':'Связка';
+            return `<button class="recent-item" data-hidx="${i}" title="${escHtml(name)}">
+                <span class="recent-mode">${modeTag}</span>
+                <span class="recent-label">${escHtml(name)}</span>
+                <span class="recent-meta">${x.count||0} шт. · ${escHtml((x.date||'').split(',')[0])}</span>
+            </button>`;
+        }).join('');
+        box.innerHTML=`<div class="recent-title">Последние запуски</div><div class="recent-grid">${tiles}</div>`;
+        box.querySelectorAll('.recent-item').forEach(btn=>{
+            btn.addEventListener('click',()=>{
+                const item=_historyCache[+btn.dataset.hidx];
+                if(item)useHistory(item.url,item.mode);
             });
         });
     }catch(e){console.warn('renderHistory:',e)}

@@ -51,7 +51,7 @@
 Base/templates/index.html  (SPA shell: layout + script tags)
 Base/static/js/            (feature modules: api-client, bindings, task-stream,
                            compare, viz, content, premod, edit-content, saved,
-                           favorites, settings, diagnostics, polling, utils, app)
+                           favorites, settings, diagnostics, polling, utils, ui, app)
 Base/static/css/app.css    (все стили UI)
    |
    v
@@ -196,6 +196,8 @@ runtime offline) → опционально portable ZIP (`--zip`).
 | `Base/static/js/saved.js`, `favorites.js` | активный | saved/history/favorites UI |
 | `Base/static/js/settings.js` | активный | settings overlay, theme |
 | `Base/static/js/diagnostics.js` | активный | diagnostics/browser queue панель в settings shell |
+| `Base/static/js/ui.js` | активный | общие UI-примитивы `LLC.ui`: масштаб интерфейса (CSS zoom, режим «Авто»), прокрутка активного экрана, сортировка карточек и перетаскивание строк таблиц с учётом zoom и автопрокруткой, детали единого компонента таблиц мастера `.dt` |
+| `tests/ui_snapshots.py` | инструмент разработчика | скриншоты всех экранов (1920×1080, 1366×768 × масштаб 100/120/140%) с проверкой геометрии; не входит в offline gate |
 | `Base/static/js/polling.js` | активный | shared polling infrastructure task results |
 | `Base/static/js/app.js` | активный | shell infrastructure: mode switch, terminal, keyboard, stream delegation |
 | `Base/LiveLibCompare.spec` | активный | PyInstaller spec |

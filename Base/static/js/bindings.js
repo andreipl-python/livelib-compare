@@ -113,7 +113,7 @@ R('open-viz-save-dialog',lazy(()=>openVizSaveDialog()));
 R('viz-undo',lazy(()=>vizUndo()));
 R('open-compare',lazy(()=>openCompare()));
 R('reset-selection',lazy(()=>resetSelection()));
-R('scroll-top',lazy(()=>window.scrollTo({top:0,behavior:'smooth'})));
+R('scroll-top',lazy(()=>LLC.ui.scrollActiveTop()));
 R('set-viz-view',(e,el)=>setVizView(el.dataset.view));
 // overlays: закрытие по клику на фон (target === сам overlay)
 R('overlay-self-close',(e,el)=>{if(e.target===el)el.classList.remove('active');});

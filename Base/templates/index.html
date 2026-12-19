@@ -58,9 +58,11 @@
             <div style="margin-bottom:20px">
                 <label class="u-label">Масштаб интерфейса</label>
                 <select id="set-ui-scale" class="u-input" data-action-change="apply-ui-scale">
-                    <option value="1">100% — компактно</option>
-                    <option value="1.2">120% — стандартно</option>
-                    <option value="1.4">140% — крупно</option>
+                    <option value="auto">Авто — по размеру окна</option>
+                    <option value="1">100%</option>
+                    <option value="1.1">110%</option>
+                    <option value="1.2">120%</option>
+                    <option value="1.4">140%</option>
                 </select>
             </div>
             <details class="u-dev-details">
@@ -210,48 +212,45 @@
                 <!-- Stepper мастера автозаполнения -->
                 <div id="content-stepper" style="display:none"></div>
                 <!-- Step 2: Preview -->
-                <div id="content-step-preview" style="display:none">
-                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-                        <button class="btn u-btn-sm" data-action="content-back-to-input">← Назад</button>
-                        <span class="u-title">Предпросмотр (<span id="content-preview-count">0</span> пунктов)</span>
+                <div id="content-step-preview" class="wz-step" style="display:none">
+                    <div class="wz-head">
+                        <button class="btn-back" data-action="content-back-to-input">&larr; К списку</button>
+                        <span class="u-title">Предпросмотр · <span id="content-preview-count">0</span> пунктов</span>
+                        <button class="btn-ghost wz-head-end" data-action="insert-last-content-item">+ Добавить строку</button>
                     </div>
-                    <div id="content-preview-table" class="u-scroll-panel-400"></div>
-                    <button class="btn u-btn-surface" data-action="insert-last-content-item">+ Добавить строку</button>
-                    <button class="btn u-w100-mt8" data-action="start-content-search">Поиск и предпросмотр</button>
-                    <div class="u-danger-zone">
-                        <button class="btn-danger-outline" id="btn-start-content" data-action="confirm-content-fill">Заполнить сразу, без предпросмотра</button>
-                        <div class="u-note-xs" style="margin-top:4px;text-align:center">Рекомендуется сначала проверить совпадения через поиск</div>
-                    </div>
-                    <div class="u-warn-box">
-                        ⚠️ Откроется окно браузера. Автоматически выполнится вход на LiveLib и заполнение содержания.
+                    <div id="content-preview-table" class="wz-table"></div>
+                    <div class="wz-actions">
+                        <button class="btn-danger-outline" id="btn-start-content" data-action="confirm-content-fill" title="Совпадения подбираются автоматически и могут быть неточными">Заполнить без проверки</button>
+                        <span class="wz-note">Откроется окно браузера: вход на LiveLib и заполнение выполняются автоматически</span>
+                        <button class="btn" data-action="start-content-search">Найти совпадения &rarr;</button>
                     </div>
                 </div>
                 <!-- Step 3: Pre-moderation -->
-                <div id="content-step-premod" style="display:none">
-                    <div class="u-row-wrap">
-                        <button class="btn u-btn-sm" data-action="premod-back-to-preview">&larr; Назад</button>
-                        <span class="u-title">Результаты поиска (<span id="premod-count">0</span> пунктов)</span>
-                        <button class="btn u-btn-amber" style="display:none" id="premod-batch-btn" data-action="premod-research-changed">Перепоиск изменённых</button>
+                <div id="content-step-premod" class="wz-step" style="display:none">
+                    <div class="wz-head">
+                        <button class="btn-back" data-action="premod-back-to-preview">&larr; К предпросмотру</button>
+                        <span class="u-title">Проверка совпадений · <span id="premod-count">0</span> пунктов</span>
+                        <button class="btn u-btn-amber wz-head-end" style="display:none" id="premod-batch-btn" data-action="premod-research-changed">Перепоиск изменённых</button>
                     </div>
-                    <div id="premod-summary" style="margin-bottom:8px"></div>
-                                        <div id="premod-table" class="u-scroll-panel"></div>
-                    <button class="btn u-w100-mt10" data-action="confirm-premod-fill">Подтвердить и заполнить</button>
+                    <div id="premod-table" class="wz-table"></div>
+                    <div class="wz-actions">
+                        <div id="premod-summary"></div>
+                        <button class="btn" data-action="confirm-premod-fill">Подтвердить и заполнить</button>
+                    </div>
                 </div>
                 <!-- Step 4: Edit existing content -->
-                <div id="content-step-edit" style="display:none">
-                    <div class="u-row-wrap">
-                        <button class="btn u-btn-sm" data-action="edit-content-back">&larr; Назад</button>
-                        <span class="u-title">Редактирование содержания (<span id="edit-content-count">0</span> пунктов)</span>
-                        <button class="btn u-btn-amber" style="display:none" id="edit-batch-btn" data-action="edit-research-changed">Перепоиск изменённых</button>
+                <div id="content-step-edit" class="wz-step" style="display:none">
+                    <div class="wz-head">
+                        <button class="btn-back" data-action="edit-content-back">&larr; Назад</button>
+                        <span class="u-title">Редактирование содержания · <span id="edit-content-count">0</span> пунктов</span>
+                        <button class="btn u-btn-amber wz-head-end" style="display:none" id="edit-batch-btn" data-action="edit-research-changed">Перепоиск изменённых</button>
                     </div>
-                    <div id="edit-content-table" class="u-scroll-panel"></div>
-                    <div style="display:flex;gap:8px;margin-top:8px">
-                        <button class="btn" data-action="edit-insert-new-row" style="flex:1;background:var(--surface3);color:var(--text);font-size:12px;padding:6px 0">+ Добавить строку</button>
-                        <button class="btn" data-action="edit-mark-all-delete" style="flex:1;background:rgba(239,68,68,.1);color:#ef4444;font-size:12px;padding:6px 0;border:1px solid rgba(239,68,68,.3)">Удалить все</button>
-                    </div>
-                    <button class="btn u-w100-mt8" data-action="confirm-edit-content">Обновить содержание на сайте</button>
-                    <div class="u-warn-box">
-                        ⚠️ Перед применением будет показан план: совпадающие пункты сохраняются, несовпадающие заменяются, отмеченные вами — удаляются. Удалённые со страницы книги пункты восстановлению не подлежат.
+                    <div id="edit-content-table" class="wz-table"></div>
+                    <div class="wz-actions">
+                        <button class="btn-ghost" data-action="edit-insert-new-row">+ Добавить строку</button>
+                        <button class="btn-danger-outline btn-danger-sm" data-action="edit-mark-all-delete">Удалить все</button>
+                        <span class="wz-note">Перед применением будет показан план: что сохранится, заменится и удалится. Удалённые с сайта пункты восстановлению не подлежат.</span>
+                        <button class="btn" data-action="confirm-edit-content">Обновить содержание на сайте&hellip;</button>
                     </div>
                 </div>
             </div>
@@ -263,6 +262,7 @@
 
             <div class="error-msg" id="error-msg"></div>
         </div>
+        <div class="recent-block" id="recent-block"></div>
     </div>
 
     <!-- TERMINAL -->
@@ -283,11 +283,15 @@
                     <span class="fun-fact-icon"></span>
                     <span class="fun-fact-text"></span>
                 </div>
-                <div class="progress-bar-container"><div class="progress-bar" id="progress-bar"></div></div>
-                <div class="progress-text" id="progress-text"></div>
-                <div class="terminal-btns">
-                    <button class="btn-stop" id="btn-stop" data-action="stop-parsing">Остановить</button>
-                    <button class="btn-minimize" id="btn-minimize" data-action="minimize-terminal">Свернуть</button>
+                <div class="term-status">
+                    <div class="term-progress">
+                        <div class="progress-bar-container"><div class="progress-bar" id="progress-bar"></div></div>
+                        <div class="progress-text" id="progress-text"></div>
+                    </div>
+                    <div class="terminal-btns">
+                        <button class="btn-minimize" id="btn-minimize" data-action="minimize-terminal" title="Свернуть в шапку — процесс продолжится">Свернуть</button>
+                        <button class="btn-stop" id="btn-stop" data-action="stop-parsing">Остановить</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -296,6 +300,7 @@
     <!-- RESULTS -->
     <div id="screen-results" class="screen">
         <div class="results-container">
+            <div class="screen-top">
             <div class="results-header">
                 <h2>Результаты сравнения <span id="results-date" style="font-size:12px;font-weight:400;color:var(--text-dim)"></span></h2>
                 <div class="results-actions">
@@ -318,6 +323,8 @@
                     <option value="">Все издательства</option>
                 </select>
                 <input type="text" id="filter-work" placeholder="Поиск произведения..." data-action-input="apply-filters">
+                <span class="results-hint">Клик по карточке — подробности, чекбокс — выбор для сравнения</span>
+            </div>
             </div>
             <div id="results-body"></div>
         </div>
@@ -326,6 +333,7 @@
     <!-- VIZ RESULTS -->
     <div id="screen-viz" class="screen">
         <div class="viz-container">
+            <div class="screen-top">
             <div class="viz-header">
                 <h2 id="viz-title">Автор</h2>
                 <div class="viz-actions">
@@ -368,6 +376,7 @@
                 </div>
             </div>
             <div class="viz-stats" id="viz-stats"></div>
+            </div>
             <div class="viz-grid view-grid" id="viz-body"></div>
         </div>
     </div>
@@ -375,6 +384,7 @@
     <!-- FAVORITES SCREEN -->
     <div id="screen-favs" class="screen">
         <div class="viz-container">
+            <div class="screen-top">
             <div class="viz-header">
                 <h2>&#11088; Избранное</h2>
                 <div class="viz-actions">
@@ -397,7 +407,8 @@
                 </div>
             </div>
             <div class="viz-stats" id="fav-stats"></div>
-            <div class="viz-grid view-grid" id="fav-body"></div>
+            </div>
+            <div class="viz-grid view-grid fav-grid" id="fav-body"></div>
         </div>
     </div>
 
@@ -454,7 +465,7 @@
                 <button class="compare-close" data-action="dismiss" data-target="compare-overlay">Закрыть</button>
             </div>
             <div class="compare-toolbar">
-                <label><input type="checkbox" id="diff-only" data-action-change="render-compare-diff"><span class="toggle-box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span> Только различия</label>
+                <label class="switch-label"><input type="checkbox" id="diff-only" data-action-change="render-compare-diff"><span class="switch" aria-hidden="true"></span> Только различия</label>
                 <div class="compare-legend" id="compare-legend"></div>
             </div>
             <div class="compare-body" id="compare-body"></div>
@@ -463,6 +474,7 @@
     </div>
 
 <script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 <script src="{{ url_for('static', filename='js/api-client.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bindings.js') }}"></script>
 <script src="{{ url_for('static', filename='js/task-stream.js') }}"></script>

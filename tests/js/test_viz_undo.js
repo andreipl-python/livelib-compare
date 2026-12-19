@@ -59,6 +59,7 @@ sandbox.addEventListener = function () {};
 load('compare.js');
 load('favorites.js');
 load('utils.js');
+load('ui.js');  // общие UI-примитивы (таблицы, заглушки обложек, перетаскивание)
 load('app.js');
 // зависимости viz.js из других модулей — заглушки до загрузки viz
 load('viz.js');

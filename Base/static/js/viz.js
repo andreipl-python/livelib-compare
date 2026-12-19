@@ -156,7 +156,7 @@ function renderVizCards(){
 
     if(!vizFiltered.length){body.innerHTML='<p class="u-dim">Ничего не найдено</p>';return}
     vizFiltered.forEach((b,fi)=>{
-        const cover=b.cover?`<img src="${escHtml(b.cover)}" alt="${escHtml(b.title)}" loading="lazy">`:`<span class="no-cover-viz">\u{1F4DA}</span>`;
+        const cover=b.cover?`<img src="${escHtml(b.cover)}" alt="" loading="lazy">`:LLC.ui.dt.noCover('no-cover-viz','');
         let badges='';
         if(b.is_volume)badges+='<span class="vol-badge">\u{1F4DA} Многотомник?</span>';
         if(b.is_anthology)badges+='<span class="vol-badge" style="background:#e8d5f5;color:#6b21a8">\u{1F465} Антология</span>';
@@ -213,131 +213,31 @@ function hideUndoBar(){
     if(vizUndoTimer){clearTimeout(vizUndoTimer);vizUndoTimer=null}
 }
 
-/* Viz drag & drop — placeholder-based with FLIP animation */
+/* Viz drag & drop: сортировка карточек через общий LLC.ui.sortable
+   (placeholder + FLIP, учёт zoom, автопрокрутка экрана) */
 function initVizDragDrop(){
     const grid=document.getElementById('viz-body');
-    let dragEl=null,cloneEl=null,placeholder=null,offX=0,offY=0,didMove=false;
-
-    function getCards(){return [...grid.querySelectorAll('.viz-card:not(.viz-clone)')];}
-
-    grid.addEventListener('mousedown',function(e){
-        const card=e.target.closest('.viz-card');
-        if(!card||e.target.closest('a,button,.viz-card-del,.viz-fav-btn')||e.button!==0)return;
-        e.preventDefault();
-        dragEl=card;
-        const r=card.getBoundingClientRect();
-        offX=e.clientX-r.left;offY=e.clientY-r.top;
-        didMove=false;
-        document.addEventListener('mousemove',onMove);
-        document.addEventListener('mouseup',onUp);
-    });
-
-    function onMove(e){
-        if(!dragEl)return;
-        if(!cloneEl){
-            const dx=Math.abs(e.clientX-(offX+dragEl.getBoundingClientRect().left));
-            const dy=Math.abs(e.clientY-(offY+dragEl.getBoundingClientRect().top));
-            if(dx<4&&dy<4)return;
-            const r=dragEl.getBoundingClientRect();
-            // Create floating clone
-            cloneEl=dragEl.cloneNode(true);
-            cloneEl.classList.add('viz-clone');
-            Object.assign(cloneEl.style,{position:'fixed',zIndex:'999',pointerEvents:'none',
-                width:r.width+'px',height:r.height+'px',left:r.left+'px',top:r.top+'px',
-                opacity:'.9',transition:'none',margin:'0'});
-            document.body.appendChild(cloneEl);
-            // Create placeholder (takes the original card's place)
-            placeholder=document.createElement('div');
-            placeholder.classList.add('viz-drop-placeholder');
-            placeholder.style.width=r.width+'px';
-            placeholder.style.height=r.height+'px';
-            dragEl.parentNode.insertBefore(placeholder,dragEl);
-            dragEl.classList.add('dragging-viz');
-            dragEl.style.display='none';
-            document.body.classList.add('viz-dragging');
-        }
-        cloneEl.style.left=(e.clientX-offX)+'px';
-        cloneEl.style.top=(e.clientY-offY)+'px';
-
-        // Find which card we're hovering over
-        const allCards=getCards().filter(c=>c!==dragEl);
-        let insertBefore=null;
-        for(let i=0;i<allCards.length;i++){
-            const r=allCards[i].getBoundingClientRect();
-            const cx=r.left+r.width/2,cy=r.top+r.height/2;
-            if(e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom){
-                insertBefore=(e.clientX<cx||e.clientY<cy)?allCards[i]:allCards[i].nextElementSibling;
-                break;
-            }
-        }
-        if(!insertBefore)insertBefore=null;
-
-        // Move placeholder with FLIP
-        const currentNext=placeholder.nextElementSibling;
-        if(insertBefore===currentNext&&insertBefore!==placeholder)return;
-        if(insertBefore===placeholder)return;
-
-        didMove=true;
-        // FLIP: save old positions
-        const rects=new Map();
-        allCards.forEach(c=>rects.set(c,c.getBoundingClientRect()));
-        const pRect=placeholder.getBoundingClientRect();
-        rects.set(placeholder,pRect);
-
-        // Move placeholder in DOM
-        if(insertBefore)grid.insertBefore(placeholder,insertBefore);
-        else grid.appendChild(placeholder);
-
-        // FLIP: animate
-        const allEls=[...allCards,placeholder];
-        allEls.forEach(c=>{
-            if(!rects.has(c))return;
-            const oldR=rects.get(c),newR=c.getBoundingClientRect();
-            const ddx=oldR.left-newR.left,ddy=oldR.top-newR.top;
-            if(Math.abs(ddx)>0.5||Math.abs(ddy)>0.5){
-                c.style.transform=`translate(${ddx}px,${ddy}px)`;
-                c.style.transition='none';
-                requestAnimationFrame(()=>{requestAnimationFrame(()=>{
-                    c.style.transition='transform .15s ease';
-                    c.style.transform='';
-                })});
-            }
-        });
-    }
-
-    function onUp(){
-        document.removeEventListener('mousemove',onMove);
-        document.removeEventListener('mouseup',onUp);
-        document.body.classList.remove('viz-dragging');
-        if(cloneEl){cloneEl.remove();cloneEl=null}
-        if(!dragEl)return;
-        if(placeholder&&didMove){
-            // Put the real card where the placeholder is
-            placeholder.parentNode.insertBefore(dragEl,placeholder);
-        }
-        dragEl.classList.remove('dragging-viz');
-        dragEl.style.display='';
-        if(placeholder){placeholder.remove();placeholder=null}
-        if(didMove){
-            // Read new order from DOM, commit to master array (NO full re-render)
-            const finalVis=[...grid.querySelectorAll('.viz-card:not(.viz-clone)')].map(c=>+c.dataset.vi);
+    if(!grid||!window.LLC||!LLC.ui)return;
+    LLC.ui.sortable(grid,{
+        item:'.viz-card',
+        ignore:'a,button,input,select',
+        onDrop:function(cardEls){
+            // порядок из DOM фиксируется в master-массиве без полного перерендера
+            const finalVis=cardEls.map(c=>+c.dataset.vi);
             const origVis=vizFiltered.map(b=>b._vizIdx);
-            if(JSON.stringify(finalVis)!==JSON.stringify(origVis)){
-                const filteredSlots=origVis.slice().sort((a,b)=>a-b);
-                const bookMap=new Map();vizBooks.forEach((b,i)=>bookMap.set(i,b));
-                const newBooks=[...vizBooks];
-                for(let i=0;i<finalVis.length;i++){newBooks[filteredSlots[i]]=bookMap.get(finalVis[i])}
-                vizBooks=newBooks;
-                // Update vizFiltered in-place to match new DOM order
-                vizFiltered=finalVis.map(vi=>{
-                    const b=vizBooks[vi]||vizBooks.find((_,j)=>j===vi);
-                    return b?{...b,_vizIdx:vi}:null;
-                }).filter(Boolean);
-                updateVizSaveButton(false);
-            }
+            if(JSON.stringify(finalVis)===JSON.stringify(origVis))return;
+            const filteredSlots=origVis.slice().sort((a,b)=>a-b);
+            const bookMap=new Map();vizBooks.forEach((b,i)=>bookMap.set(i,b));
+            const newBooks=[...vizBooks];
+            for(let i=0;i<finalVis.length;i++){newBooks[filteredSlots[i]]=bookMap.get(finalVis[i])}
+            vizBooks=newBooks;
+            // индексы карточек после перестановки соответствуют слотам master-массива
+            cardEls.forEach((c,i)=>{c.dataset.vi=filteredSlots[i];c.dataset.fi=i});
+            vizFiltered=filteredSlots.map(vi=>({...vizBooks[vi],_vizIdx:vi}));
+            cardEls.forEach((c,i)=>{const del=c.querySelector('.viz-card-del');if(del)del.dataset.arg=filteredSlots[i]});
+            updateVizSaveButton(false);
         }
-        dragEl=null;didMove=false;
-    }
+    });
 }
 
 /* Viz save/load */

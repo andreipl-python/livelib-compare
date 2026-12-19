@@ -109,11 +109,38 @@ window.LLC = window.LLC || {};
             if (el) el.style.width = width;
         }
 
+        /* текст строки лога: адреса livelib сокращаются до «/book/1198-nekrasov…»,
+           полный адрес — в подсказке и по клику; полный текст строки хранится
+           в data-msg для поиска по логу */
+        function fillLogLine(line, msg) {
+            line.textContent = msg;
+            if (!line.dataset || typeof document.createTextNode !== 'function') return;
+            line.dataset.msg = msg;
+            var re = /https?:\/\/(?:www\.)?livelib\.ru(\/[^\s,;)]*)?/g;
+            if (!re.test(msg)) return;
+            re.lastIndex = 0;
+            line.textContent = '';
+            var last = 0, m;
+            while ((m = re.exec(msg))) {
+                if (m.index > last) line.appendChild(document.createTextNode(msg.slice(last, m.index)));
+                var path = m[1] || '/';
+                var a = document.createElement('a');
+                a.className = 'log-url';
+                a.href = m[0];
+                a.target = '_blank';
+                a.title = m[0];
+                a.textContent = path.length > 34 ? path.slice(0, 33) + '…' : path;
+                line.appendChild(a);
+                last = m.index + m[0].length;
+            }
+            if (last < msg.length) line.appendChild(document.createTextNode(msg.slice(last)));
+        }
+
         function appendLine(msg) {
             if (!terminal) return;
             var line = document.createElement('div');
             line.className = 'line' + classifyLogLine(msg);
-            line.textContent = msg;
+            fillLogLine(line, msg);
             // новые строки сразу подчиняются активному фильтру поиска
             var fq = window.__llcTermFilter || '';
             if (fq && msg.toLowerCase().indexOf(fq) === -1) line.style.display = 'none';
@@ -206,7 +233,8 @@ function termApplyFilter(q){
     const t=document.getElementById('terminal');
     if(t){
         t.querySelectorAll('.line').forEach(line=>{
-            line.style.display=(!fq||line.textContent.toLowerCase().indexOf(fq)!==-1)?'':'none';
+            const text=(line.dataset&&line.dataset.msg)||line.textContent;
+            line.style.display=(!fq||text.toLowerCase().indexOf(fq)!==-1)?'':'none';
         });
     }
     const clr=document.getElementById('term-clear-search');

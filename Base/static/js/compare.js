@@ -143,19 +143,19 @@ function renderFlat(eds,highlight){
     const body=document.getElementById('results-body');body.innerHTML='';
     if(!eds.length){body.innerHTML='<p class="u-dim">Ничего не найдено</p>';return}
     eds.forEach(ed=>{
-        const cover=ed.cover?`<img src="${ed.cover}" alt="">`:`<span style="color:var(--text-dim);font-size:16px">\u{1F4DA}</span>`;
+        const cover=ed.cover?`<img src="${escHtml(ed.cover)}" alt="">`:LLC.ui.dt.icons.book;
         const cnt=ed.contents?.length||0;
         const badge=cnt?`<span class="book-badge badge-green">${cnt} произв.</span>`:`<span class="book-badge badge-red">Нет данных</span>`;
         let hl='';
         if(highlight&&cnt){
             const found=(ed.contents||[]).filter(c=>c.toLowerCase().includes(highlight));
-            if(found.length)hl=`<div style="font-size:11px;color:var(--accent);margin-top:2px">Найдено: ${found.slice(0,3).join(', ')}${found.length>3?' ...':''}</div>`;
+            if(found.length)hl=`<div style="font-size:11px;color:var(--accent);margin-top:2px">Найдено: ${escHtml(found.slice(0,3).join(', '))}${found.length>3?' ...':''}</div>`;
         }
         const sel=selectedSet.has(ed._idx)?'selected-for-compare':'';
         body.insertAdjacentHTML('beforeend',`<div class="flat-card ${sel}" data-idx="${ed._idx}" data-action="flat-card-click" data-arg="${ed._idx}">
             <div class="card-checkbox" data-action="toggle-select" data-arg="${ed._idx}"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
             <div class="flat-card-cover">${cover}</div>
-            <div class="flat-card-info"><div class="flat-card-title">${escHtml(stripAuthor(ed.title))}</div><div class="flat-card-meta">${ed.year||''}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+ed.isbn:''}</div>${hl}<a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a></div>
+            <div class="flat-card-info"><div class="flat-card-title">${escHtml(stripAuthor(ed.title))}</div><div class="flat-card-meta">${escHtml(ed.year||'')}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · '+escHtml(ed.isbn):''}</div>${hl}<a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a></div>
             ${badge}
         </div>`);
     });
@@ -190,16 +190,14 @@ function renderResults(){
         else singles.push(eds[0]);
     });
 
-    // хинт один раз на экран, а не в каждой группе
-    body.insertAdjacentHTML('beforeend','<div class="u-dim" style="font-size:11px;margin-bottom:10px">Нажмите на карточку — подробности. Чекбокс — выбрать для сравнения.</div>');
-
     let firstMulti=true;
+    let variant=1;
     multiGroups.forEach(([key,eds])=>{
         gn++;
         const isMajor=(key===largestKey&&eds.length>1);
         const type=isMajor?'same':'diff';
         const icon=isMajor?'&#10003;':'!';
-        const title=isMajor?'Одинаковое содержание':'Группа — одинаковое';
+        const title=isMajor?'Одинаковое содержание':`Вариант содержания ${++variant}`;
         const sub=`${eds.length} ${ew(eds.length)} · ${eds[0].contents.length} произведений`;
         // раскрыта только главная группа — остальные свёрнуты для компактности
         body.insertAdjacentHTML('beforeend',groupHTML(gn,type,icon,title,sub,eds,firstMulti));
@@ -217,20 +215,27 @@ function renderResults(){
 }
 
 function groupHTML(num,type,icon,title,subtitle,editions,openDefault=false){
+    const D=LLC.ui.dt;
+    // в группе одинаковых изданий заголовок общий — он выносится в шапку группы,
+    // а карточки различаются годом и издательством, они и становятся главными
+    const t0=stripAuthor(editions[0]?.title||'');
+    const sameTitle=editions.length>1&&editions.every(e=>stripAuthor(e.title||'')===t0);
+    if(sameTitle&&t0)subtitle=`«${escHtml(t0)}» · `+subtitle;
     const cardsHTML=editions.map(ed=>{
-        const cover=ed.cover?`<img src="${ed.cover}" alt="${ed.title}" loading="lazy">`:`<div class="no-cover">\u{1F4DA}</div>`;
+        const t=escHtml(stripAuthor(ed.title||''));
+        const cover=ed.cover?`<img src="${escHtml(ed.cover)}" alt="" loading="lazy">`:D.noCover('no-cover',sameTitle?t:'');
         const cnt=ed.contents&&ed.contents.length;
         const badgeCls=type==='same'?'badge-green':type==='diff'?'badge-yellow':'badge-red';
         const badgeTxt=cnt?cnt+' произв.':'Нет данных';
         const selCls=selectedSet.has(ed._idx)?' selected-for-compare':'';
+        const head=sameTitle
+            ?`<div class="book-year">${escHtml(ed.year||'Год не указан')}</div><div class="book-meta">${escHtml(ed.publisher||'')}</div>`
+            :`<div class="book-title" title="${t}">${t}</div><div class="book-meta">${escHtml(ed.year||'')}${ed.publisher?' · '+escHtml(ed.publisher):''}</div>`;
         return `<div class="book-card${selCls}" data-idx="${ed._idx}" data-action="card-click" data-arg="${ed._idx}">
-            <div class="card-checkbox" data-action="toggle-select" data-arg="${ed._idx}"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="card-checkbox" data-action="toggle-select" data-arg="${ed._idx}" title="Выбрать для сравнения"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
             <div class="book-cover">${cover}</div>
-            <div class="book-info">
-                <div class="book-title">${stripAuthor(ed.title)}</div>
-                <div class="book-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}</div>
-                <span class="book-badge ${badgeCls}">${badgeTxt}</span>
-                <a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a>
+            <div class="book-info">${head}
+                <div class="book-foot"><span class="book-badge ${badgeCls}">${badgeTxt}</span><a class="viz-card-link" href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a></div>
             </div>
         </div>`;
     }).join('');
@@ -271,16 +276,16 @@ function resetSelection(){
 /* ===== DETAIL MODAL ===== */
 function showDetail(ed){
     const m=document.getElementById('modal-content');
-    const cl=ed.contents&&ed.contents.length?`<ul class="contents-list">${ed.contents.map(c=>`<li>${c}</li>`).join('')}</ul>`:'<p class="no-contents">Содержание не указано на LiveLib</p>';
+    const cl=ed.contents&&ed.contents.length?`<ul class="contents-list">${ed.contents.map(c=>`<li>${escHtml(c)}</li>`).join('')}</ul>`:'<p class="no-contents">Содержание не указано на LiveLib</p>';
     m.innerHTML=`
-        <h3>${ed.title}</h3>
-        <div class="modal-meta">${ed.year||''}${ed.publisher?' · '+ed.publisher:''}${ed.isbn?' · ISBN: '+ed.isbn:''}</div>
+        <h3>${escHtml(ed.title||'')}</h3>
+        <div class="modal-meta">${escHtml(ed.year||'')}${ed.publisher?' · '+escHtml(ed.publisher):''}${ed.isbn?' · ISBN: '+escHtml(ed.isbn):''}</div>
         <h4 style="font-size:13px;margin-bottom:8px">Содержание:</h4>
         ${cl}
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-            <a href="${ed.url}" target="_blank" style="text-decoration:none;font-size:13px;padding:7px 16px;background:var(--accent);border-radius:8px;color:#fff;display:inline-flex;align-items:center">LiveLib &#8599;</a>
-            <button data-action="set-copy-url" data-arg="source" data-arg2="${ed.url}" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как источник для копирования содержания">&#128203; Источник</button>
-            <button data-action="set-copy-url" data-arg="target" data-arg2="${ed.url}" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как получатель для копирования содержания">&#128203; Получатель</button>
+            <a href="${escHtml(ed.url)}" target="_blank" style="text-decoration:none;font-size:13px;padding:7px 16px;background:var(--accent);border-radius:8px;color:#fff;display:inline-flex;align-items:center">LiveLib &#8599;</a>
+            <button data-action="set-copy-url" data-arg="source" data-arg2="${escHtml(ed.url)}" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как источник для копирования содержания">&#128203; Источник</button>
+            <button data-action="set-copy-url" data-arg="target" data-arg2="${escHtml(ed.url)}" style="font-size:12px;padding:7px 12px;background:var(--surface3);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer" title="Использовать как получатель для копирования содержания">&#128203; Получатель</button>
             <button class="modal-close" data-action="dismiss" data-target="modal-overlay">Закрыть</button>
         </div>`;
     document.getElementById('modal-overlay').classList.add('active');
@@ -316,31 +321,39 @@ function renderCompare(diffOnly){
     const{sel,allWorks,sets,freq,total,common}=compareData;
     const works=diffOnly?allWorks.filter(w=>freq[w]<total):allWorks;
     const bd=document.getElementById('compare-body');
-    bd.style.gridTemplateColumns=`repeat(${sel.length},1fr)`;
+    const n=sel.length;
+    // ширина окна растёт с числом колонок, но не больше экрана
+    document.getElementById('compare-modal').style.maxWidth=Math.max(900,n*300)+'px';
+    bd.style.gridTemplateColumns=`repeat(${n},minmax(200px,1fr))`;
     let html='';
+    // строка шапок: все шапки в одной строке сетки — одинаковой высоты
     sel.forEach((ed,i)=>{
-        const s=sets[i];
-        const coverImg=ed.cover?`<img src="${ed.cover}" alt="">`:''
-        let items='';
-        works.forEach((w,wi)=>{
-            if(s.has(w)){
+        const cover=ed.cover?`<img src="${escHtml(ed.cover)}" alt="">`:LLC.ui.dt.icons.book;
+        html+=`<div class="compare-col-head${i===n-1?' col-last':''}" data-col="${i}" title="Перетащите, чтобы поменять колонки местами">`
+            +`<div class="col-cover">${cover}</div><div class="col-title">${escHtml(ed.title||'')}</div>`
+            +`<div class="col-year">${escHtml(ed.year||'')}</div><a href="${escHtml(ed.url)}" target="_blank" data-action="noop">LiveLib &#8599;</a></div>`;
+    });
+    // строки произведений: каждое произведение — одна строка сетки у всех изданий
+    works.forEach((w,wi)=>{
+        sel.forEach((ed,i)=>{
+            const last=i===n-1?' col-last':'';
+            const first=wi===0?' row-first':'';
+            let inner;
+            if(sets[i].has(w)){
                 const cls=freqClass(freq[w],total);
-                const orig=(ed.contents||[]).find(c=>c.toLowerCase()===w)||w;
+                const orig=escHtml((ed.contents||[]).find(c=>c.toLowerCase()===w)||w);
                 const tag=total>2?` [${freq[w]}/${total}]`:'';
-                // частота видна сразу, а не только в tooltip: для частичных
-                // совпадений это ключевая информация сравнения
+                // частота видна сразу, а не только в подсказке
                 const badge=(total>2&&freq[w]<total)?`<span class="c-freq">${freq[w]}/${total}</span>`:'';
-                items+=`<div class="c-item ${cls}" data-row="${wi}" title="${orig}${tag}">${badge}${orig}</div>`;
+                inner=`<div class="c-item ${cls}" data-row="${wi}" title="${orig}${tag}">${badge}${orig}</div>`;
             }else{
-                items+=`<div class="c-item c-missing" data-row="${wi}">&mdash;</div>`;
+                inner=`<div class="c-item c-missing" data-row="${wi}">&mdash;</div>`;
             }
+            html+=`<div class="compare-cell${last}${first}" data-col="${i}">${inner}</div>`;
         });
-        html+=`<div class="compare-col">
-            <div class="compare-col-head">${coverImg}<div class="col-title">${ed.title}</div><div class="col-year">${ed.year||''}</div><a href="${ed.url}" target="_blank" style="display:inline-block;margin-top:3px;font-size:10px;color:var(--accent);text-decoration:none">LiveLib &#8599;</a></div>
-            <div class="compare-col-body">${items}</div>
-        </div>`;
     });
     bd.innerHTML=html;
+    bd.scrollTop=0;
 
     bd.querySelectorAll('.c-item').forEach(el=>{
         el.addEventListener('mouseenter',()=>{const r=el.dataset.row;bd.querySelectorAll(`.c-item[data-row="${r}"]`).forEach(c=>c.style.filter='brightness(1.4)')});
@@ -373,20 +386,22 @@ function renderCompare(diffOnly){
     }
 }
 
-function goBack(){showScreen('screen-input');selectedSet.clear();updateFab();renderHistory();window.scrollTo({top:0,behavior:'smooth'})}
+function goBack(){showScreen('screen-input');selectedSet.clear();updateFab();renderHistory();LLC.ui.scrollActiveTop()}
 
-/* ===== DRAG & DROP (compare columns — pointer events) ===== */
+/* ===== DRAG & DROP (compare columns) =====
+   Колонка — это набор ячеек сетки с одинаковым data-col: перетаскивается
+   за шапку, место вставки подсвечивается на всю высоту колонки. */
 let _colDrag=null;
 function initDragDrop(){
     const body=document.getElementById('compare-body');
-    body.querySelectorAll('.compare-col-head').forEach((head,idx)=>{
+    body.querySelectorAll('.compare-col-head').forEach(head=>{
         head.onmousedown=function(e){
-            if(e.button!==0)return;
+            if(e.button!==0||e.target.closest('a'))return;
             e.preventDefault();
-            const col=head.closest('.compare-col');
-            col.classList.add('dragging');
-            document.body.classList.add('col-dragging');
+            const idx=+head.dataset.col;
             _colDrag={srcIdx:idx,tgtIdx:idx};
+            body.querySelectorAll(`[data-col="${idx}"]`).forEach(c=>c.classList.add('dragging'));
+            document.body.classList.add('col-dragging');
             document.addEventListener('mousemove',onColDragMove);
             document.addEventListener('mouseup',onColDragEnd);
         };
@@ -395,22 +410,23 @@ function initDragDrop(){
 function onColDragMove(e){
     if(!_colDrag)return;
     const body=document.getElementById('compare-body');
-    const cols=[...body.querySelectorAll('.compare-col')];
-    cols.forEach(c=>c.classList.remove('drag-over'));
-    let tgt=_colDrag.srcIdx;
-    for(let i=0;i<cols.length;i++){
-        const r=cols[i].getBoundingClientRect();
-        if(e.clientX>=r.left&&e.clientX<r.right){tgt=i;break}
+    const heads=[...body.querySelectorAll('.compare-col-head')];
+    let tgt=_colDrag.tgtIdx;
+    for(const h of heads){
+        const r=h.getBoundingClientRect();
+        if(e.clientX>=r.left&&e.clientX<r.right){tgt=+h.dataset.col;break}
     }
+    if(tgt===_colDrag.tgtIdx&&body.querySelector('.drag-over'))return;
     _colDrag.tgtIdx=tgt;
-    if(tgt!==_colDrag.srcIdx)cols[tgt].classList.add('drag-over');
+    body.querySelectorAll('.drag-over').forEach(c=>c.classList.remove('drag-over'));
+    if(tgt!==_colDrag.srcIdx)body.querySelectorAll(`[data-col="${tgt}"]`).forEach(c=>c.classList.add('drag-over'));
 }
 function onColDragEnd(){
     document.removeEventListener('mousemove',onColDragMove);
     document.removeEventListener('mouseup',onColDragEnd);
     document.body.classList.remove('col-dragging');
     const body=document.getElementById('compare-body');
-    if(body)body.querySelectorAll('.compare-col').forEach(c=>{c.classList.remove('dragging');c.classList.remove('drag-over')});
+    if(body)body.querySelectorAll('.dragging,.drag-over').forEach(c=>c.classList.remove('dragging','drag-over'));
     if(!_colDrag)return;
     const{srcIdx,tgtIdx}=_colDrag;
     _colDrag=null;
@@ -421,7 +437,9 @@ function onColDragEnd(){
     const setsArr=compareData.sets;
     const[movedSet]=setsArr.splice(srcIdx,1);
     setsArr.splice(tgtIdx,0,movedSet);
+    const keep=document.getElementById('compare-body').scrollTop;
     renderCompare(document.getElementById('diff-only').checked);
+    document.getElementById('compare-body').scrollTop=keep;
 }
 
 // LLC-075 bindings: делегированные обработчики динамической разметки

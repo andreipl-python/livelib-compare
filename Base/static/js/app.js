@@ -27,7 +27,20 @@ function showToast(text,btnText,btnFn,variant){
 function showToastSuccess(text){showToast(text,null,null,'success')}
 function showToastError(text){showToast(text,null,null,'error')}
 
-function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');document.documentElement.classList.toggle('no-body-scroll',id==='screen-results')}
+function showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');if(window.LLC&&LLC.ui)LLC.ui.syncScrollTopBtn();syncWizardMode()}
+
+/* Рабочие шаги «Содержания» (предпросмотр/проверка/редактирование) занимают
+   весь экран: вкладки и рамка стартовой карточки скрываются, таблица
+   растягивается по высоте, панель действий закреплена внизу */
+function syncWizardMode(){
+    const scr=document.getElementById('screen-input');
+    if(!scr)return;
+    const panel=document.getElementById('mode-content');
+    const vis=id=>{const el=document.getElementById(id);return !!el&&el.style.display!=='none'};
+    const on=!!panel&&panel.classList.contains('active')
+        &&(vis('content-step-preview')||vis('content-step-premod')||vis('content-step-edit'));
+    scr.classList.toggle('wizard',on);
+}
 
 /* ===== MODE SWITCH ===== */
 function switchMode(mode){
@@ -52,6 +65,8 @@ function switchMode(mode){
         loadSavedList();
     }
     document.getElementById('error-msg').textContent='';
+    document.getElementById('screen-input').dataset.mode=mode;
+    syncWizardMode();
 }
 
 
@@ -227,80 +242,45 @@ function handleTaskDone(taskId,terminal){
     return;
 
 }
-window.addEventListener('scroll',()=>{document.getElementById('scroll-top').classList.toggle('visible',window.scrollY>300)});
 
-/* ===== GLOBAL KEYBOARD ===== */
-document.addEventListener('keydown',e=>{
-    // Esc — close modals
-    if(e.key==='Escape'){
-        document.getElementById('save-dialog').classList.remove('active');
-        document.getElementById('modal-overlay').classList.remove('active');
-        document.getElementById('compare-overlay').classList.remove('active');
+
+/* ===== GLOBAL KEYBOARD =====
+   Единый обработчик: раньше два дублирующих listener'а запускали сравнение
+   по Enter дважды, а Esc закрывал не все окна. */
+function closeTopOverlay(){
+    const plan=document.getElementById('update-plan-overlay');
+    if(plan){plan.remove();return true}
+    const confirmDlg=document.getElementById('confirm-dialog');
+    if(confirmDlg.classList.contains('active')){closeConfirmDialog();return true}
+    const snap=document.getElementById('snapshot-restore-overlay');
+    if(snap&&snap.style.display!=='none'){closeSnapshotRestore();return true}
+    if(document.getElementById('settings-overlay').style.display!=='none'){closeSettings();return true}
+    for(const id of ['save-dialog','modal-overlay','compare-overlay','toast']){
+        const el=document.getElementById(id);
+        if(el.classList.contains('active')){el.classList.remove('active');return true}
     }
-    // Enter — context actions
-    if(e.key==='Enter'){
-        const sd=document.getElementById('save-dialog');
-        if(sd.classList.contains('active')){confirmSave();return}
-        const activeScreen=document.querySelector('.screen.active');
-        if(activeScreen&&activeScreen.id==='screen-input'){
-            const activePanel=document.querySelector('.mode-panel.active');
-            if(activePanel&&activePanel.id==='mode-editions')startParsing();
-            else if(activePanel&&activePanel.id==='mode-books')startBooksParsing();
-            else if(activePanel&&activePanel.id==='mode-viz')startAuthorParsing();
-        }
-    }
-});
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// Keyboard shortcuts
+    return false;
+}
 document.addEventListener('keydown',function(e){
-    // Esc — close modals/overlays
     if(e.key==='Escape'){
-        const overlays=['settings-overlay','modal-overlay','compare-overlay','save-dialog'];
-        for(const id of overlays){
-            const el=document.getElementById(id);
-            if(el&&(el.style.display!=='none'&&el.classList.contains('active')||id==='settings-overlay'&&el.style.display!=='none')){
-                if(id==='settings-overlay')closeSettings();
-                else el.classList.remove('active');
-                e.preventDefault();return;
-            }
-        }
-        // Close toast
-        const toast=document.getElementById('toast');
-        if(toast.classList.contains('active')){toast.classList.remove('active');e.preventDefault();return}
+        if(document.body.classList.contains('dnd-dragging')||document.body.classList.contains('cnt-dragging'))return;
+        if(closeTopOverlay())e.preventDefault();
+        return;
     }
-    // Enter — trigger main action on input screen
-    if(e.key==='Enter'&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){
-        const active=document.activeElement;
-        const isInput=active&&(active.tagName==='INPUT'||active.tagName==='TEXTAREA');
-        // Don't override textarea Enter (multiline)
-        if(active&&active.tagName==='TEXTAREA')return;
-        const inputScreen=document.getElementById('screen-input');
-        if(!inputScreen||!inputScreen.classList.contains('active'))return;
-        // Settings overlay open? use its own save
-        if(document.getElementById('settings-overlay').style.display!=='none')return;
-        // Save dialog open? confirm save
-        const sd=document.getElementById('save-dialog');
-        if(sd.classList.contains('active')){e.preventDefault();confirmSave();return}
-        // Which mode panel is active?
-        if(document.getElementById('mode-editions').classList.contains('active')&&isInput){e.preventDefault();startParsing();return}
-        if(document.getElementById('mode-viz').classList.contains('active')&&isInput){e.preventDefault();startVizParsing();return}
-    }
+    if(e.key!=='Enter'||e.ctrlKey||e.shiftKey||e.altKey)return;
+    const active=document.activeElement;
+    // textarea — многострочный ввод, Enter не перехватываем
+    if(active&&active.tagName==='TEXTAREA')return;
+    const sd=document.getElementById('save-dialog');
+    if(sd.classList.contains('active')){e.preventDefault();confirmSave();return}
+    if(document.getElementById('settings-overlay').style.display!=='none')return;
+    if(!document.getElementById('screen-input').classList.contains('active'))return;
+    if(!active||active.tagName!=='INPUT')return;
+    const panel=document.querySelector('.mode-panel.active');
+    if(!panel)return;
+    if(panel.id==='mode-editions'){e.preventDefault();startParsing()}
+    else if(panel.id==='mode-books'){e.preventDefault();startBooksParsing()}
+    else if(panel.id==='mode-viz'){e.preventDefault();startAuthorParsing()}
 });
 
 // Init

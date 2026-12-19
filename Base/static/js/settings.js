@@ -8,17 +8,10 @@
 
 /* ===== THEME ===== */
 (function(){const t=localStorage.getItem('llc-theme');if(t)document.documentElement.dataset.theme=t})();
-/* масштаб интерфейса: zoom применяется к body после её появления в DOM */
-(function(){
-    const s=localStorage.getItem('llc-scale')||'1.2';
-    const apply=()=>{if(document.body)document.body.style.zoom=s};
-    if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply);
-})();
+/* масштаб интерфейса применяется модулем ui.js (LLC.ui.applyScale) */
 function applyUiScale(){
     const sel=document.getElementById('set-ui-scale');
-    const v=sel?sel.value:'1.2';
-    document.body.style.zoom=v;
-    localStorage.setItem('llc-scale',v);
+    LLC.ui.setScale(sel?sel.value:'auto');
 }
 function openSettings(){
     LLC.api.getSettings().then(data=>{
@@ -27,7 +20,7 @@ function openSettings(){
         document.getElementById('set-tg-chat').value=data.telegram_chat_id||'';
         document.getElementById('settings-msg').textContent='';
         const sc=document.getElementById('set-ui-scale');
-        if(sc)sc.value=localStorage.getItem('llc-scale')||'1.2';
+        if(sc)sc.value=LLC.ui.scaleSetting();
         document.getElementById('settings-overlay').style.display='';
     }).catch(()=>{document.getElementById('settings-overlay').style.display=''});
     LLC.api.logsInfo().then(data=>{

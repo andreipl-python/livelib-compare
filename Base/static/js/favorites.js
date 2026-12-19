@@ -84,7 +84,7 @@ function renderFavCards(){
     document.getElementById('fav-stats').innerHTML=statsHtml;
     if(!favFiltered.length){body.innerHTML='<p style="color:var(--text-dim)">Нет избранных книг. Добавьте из результатов &laquo;Автор&raquo; нажатием &#11088;</p>';return}
     favFiltered.forEach((b,fi)=>{
-        const cover=b.cover?`<img src="${escHtml(b.cover)}" alt="${escHtml(b.title)}" loading="lazy">`:`<span class="no-cover-viz">\u{1F4DA}</span>`;
+        const cover=b.cover?`<img src="${escHtml(b.cover)}" alt="" loading="lazy">`:LLC.ui.dt.noCover('no-cover-viz','');
         body.insertAdjacentHTML('beforeend',`<div class="viz-card" data-fi="${fi}">
             <div class="viz-card-actions"><button class="viz-fav-btn active" data-action="remove-favorite" data-arg="${escHtml(b.url)}" title="Убрать из избранного">&#9733;</button></div>
             <div class="viz-card-cover">${cover}</div>

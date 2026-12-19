@@ -58,6 +58,7 @@ function editContentBack(){
 }
 function renderEditContent(){
     const tbl=document.getElementById('edit-content-table');
+    const D=LLC.ui.dt;
     const changedCount=Array.from(editChangedRows).filter(i=>!editSearchResults[i]?.is_separator&&!editDeletedRows.has(i)).length;
     const batchBtn=document.getElementById('edit-batch-btn');
     if(batchBtn){
@@ -66,120 +67,86 @@ function renderEditContent(){
     }
     const activeCount=editItems.filter((_,i)=>!editDeletedRows.has(i)).length;
     document.getElementById('edit-content-count').textContent=activeCount;
-    // Check if translator column needed (any item has translator)
+    // необязательные колонки показываются, только если в них есть данные
     const hasAnyTranslator=editSearchResults.some(r=>r&&r.translator);
-    // Check if result column needed (any item has been searched)
     const hasAnySearched=editSearchResults.some(r=>r&&r.searched);
-    // Check if full_text column needed (any item loaded from site with metadata)
     const hasAnyFullText=editSearchResults.some(r=>r&&r.full_text&&r.full_text!==r.search_title);
-    let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
-    const thBase='padding:8px 8px;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)';
-    html+='<thead><tr>'
-        +'<th style="padding:8px 2px;width:20px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
-        +'<th style="width:28px;'+thBase+'">#</th>'
-        +(hasAnyFullText?'<th style="width:30%;'+thBase+'">С сайта</th>':'')
-        +'<th style="'+thBase+'">Поиск</th>'
-        +(hasAnyTranslator?'<th style="width:14%;'+thBase+'">Переводчик</th>':'')
-        +'<th style="width:130px;'+thBase+'">Тип</th>'
-        +(hasAnySearched?'<th style="width:22%;'+thBase+'">Результат поиска</th>':'')
-        +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
-        +'</tr></thead><tbody>';
+    let html='<table class="dt"><colgroup><col style="width:26px"><col style="width:46px">'
+        +(hasAnyFullText?'<col style="width:28%">':'')+'<col>'
+        +(hasAnyTranslator?'<col style="width:130px">':'')
+        +'<col style="width:180px">'+(hasAnySearched?'<col style="width:26%">':'')+'<col style="width:88px"></colgroup>'
+        +'<thead><tr><th></th><th class="c-num">#</th>'+(hasAnyFullText?'<th>С сайта</th>':'')+'<th>Поиск</th>'
+        +(hasAnyTranslator?'<th>Переводчик</th>':'')+'<th class="c-center">Тип</th>'
+        +(hasAnySearched?'<th>Результат поиска</th>':'')+'<th></th></tr></thead><tbody>';
     editItems.forEach((it,i)=>{
-        const bdr='border-bottom:1px solid var(--border);border-right:1px solid var(--border)';
         const isDel=editDeletedRows.has(i);
         const isChanged=editChangedRows.has(i);
         const r=editSearchResults[i];
-        const isSep=!!r?.is_separator;
-        const isTxt=!!r?.is_text;
-        const isWork=!!r?.is_work;
+        const type=D.typeOf(r);
+        const isSep=type==='sep';
         const isNew=!it._original;
-        let rowBg=isDel?'background:rgba(239,68,68,.08)':isChanged?'background:rgba(251,191,36,.12)':isNew?'background:rgba(34,197,94,.08)':isSep?'background:rgba(100,100,100,.06)':i%2===0?'':'background:var(--surface3)';
-        const searchDisp=escHtml(r?.search_title||it.search_title||'');
-        const pencil=isDel?'':`<span data-action="edit-edit-title" data-arg="${i}" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>`;
-        // Translator cell
-        const transDisp=escHtml(r?.translator||'');
-        const transPencil=isDel?'':`<span data-action="edit-edit-translator" data-arg="${i}" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>`;
-        // Type display as dropdown with color coding
-        let typeVal=isSep?'sep':isTxt?'text':'work';
-        const _seg=(v,l,c,title,sel)=>{
-            const dis=isDel?'disabled style2="opacity:.4"':'';
-            return `<button data-action="edit-set-type" data-arg="${i}" data-arg2="${v}" title="${title}" aria-label="${title}" aria-pressed="${sel}" ${isDel?'disabled':''} style="font-size:10px;padding:3px 7px;border:1px solid ${sel?c:'var(--border)'};background:${sel?c:'var(--surface)'};color:${sel?'#fff':'var(--text-dim)'};border-radius:5px;cursor:pointer;font-weight:600;${isDel?'opacity:.4;cursor:default':''}">${l}</button>`;
-        };
-        let typeHtml=`<div style="display:flex;gap:3px;justify-content:center" role="group" aria-label="Тип пункта">`
-            +_seg('work','Произв.','var(--accent)','Произведение — ищется на LiveLib',typeVal==='work')
-            +_seg('sep','Раздел','#e67e22','Разделитель — заголовок раздела',typeVal==='sep')
-            +_seg('text','Текст','#888','Текст — вставляется как есть',typeVal==='text')
-            +`</div>`;
-        // Result column content
-        let resultHtml='';
+        const raw=escHtml(r?.search_title||it.search_title||'');
+        const shown=!raw?'':isSep?D.sep(raw):type==='text'?`<span class="c-dim">${raw}</span>`:`<span class="fw5">${raw}</span>`;
+        let result='';
         if(hasAnySearched){
-            const best=r?.best_match;
-            const hasMatch=!!best;
-            const wasSearched=!!r?.searched;
-            if(isSep){
-                resultHtml='<span class="u-dim-11">—</span>';
-            }else if(hasMatch&&r?.options&&r.options.length>0){
-                resultHtml+=`<select id="edit-sel-${i}" onchange="editChangeOption(${i},this.value)" style="font-size:11px;width:100%;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px"${isDel?' disabled':''}>`;
-                r.options.forEach((o,oi)=>{
-                    const sel=best&&o.value===best.value?'selected':'';
-                    resultHtml+=`<option value="${oi}" ${sel}>${escHtml(o.text.substring(0,120))} (${o.score})</option>`;
-                });
-                resultHtml+='</select>';
-            }else if(isNew||isChanged){
-                resultHtml='<span class="u-dim-11">Нужен перепоиск</span>';
-            }else if(wasSearched){
-                resultHtml='<span class="u-dim-11">Не найдено — будет как текст</span>';
-            }else{
-                resultHtml='<span class="u-dim-11">—</span>';
+            if(isSep||isDel)result='<span class="c-dim">—</span>';
+            else if(r?.best_match&&r.options&&r.options.length){
+                result=`<div id="edit-best-${i}">${editBestHtml(i)}</div>`
+                    +`<select id="edit-sel-${i}" class="pm-select" onchange="editChangeOption(${i},this.value)" style="display:none">`
+                    +r.options.map((o,oi)=>`<option value="${oi}"${o.value===r.best_match.value?' selected':''}>${escHtml(o.text.substring(0,120))}</option>`).join('')
+                    +'</select>';
             }
+            else if(isNew||isChanged)result='<span class="pm-state pm-need">Нужен перепоиск</span>';
+            else if(r?.searched)result='<span class="pm-state pm-none">Не найдено — будет как текст</span>';
+            else result='<span class="c-dim">—</span>';
         }
-        // Title display
-        let titleHtml='';
-        if(isSep){
-            titleHtml=`<span class="u-dim">\u2014\u2014\u2014${searchDisp}\u2014\u2014\u2014</span>${pencil}`;
-        }else if(isTxt){
-            titleHtml=`<span class="u-dim">${searchDisp}</span>${pencil}`;
-        }else{
-            titleHtml=`<span style="font-weight:500">${searchDisp}</span>${pencil}`;
-        }
-        // Buttons
-        let btnsHtml='';
-        if(isDel){
-            btnsHtml=`<button data-action="edit-toggle-delete" data-arg="${i}" style="background:none;border:none;color:#22c55e;cursor:pointer;font-size:12px;padding:2px 3px" title="Восстановить">&#8634;</button>`;
-        }else{
-            if(!isSep&&!isTxt)btnsHtml+=`<button data-action="edit-research-row" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск">&#128269;</button>`;
-            btnsHtml+=`<button data-action="edit-insert-row" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:15px;padding:2px 3px;font-weight:700" title="Вставить строку ниже">+</button>`
-            +`<button data-action="edit-toggle-delete" data-arg="${i}" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 3px" title="Удалить">&times;</button>`;
-        }
-        // Full text from site (multi-line with <br>)
-        let fullTextHtml='';
-        if(hasAnyFullText){
-            const ft=r?.full_text||it.full_text||it.title||'';
-            fullTextHtml=isSep?'<span class="u-dim">—</span>':escHtml(ft).replace(/\n/g,'<br>');
-        }
-        const typeBorderColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        html+=`<tr style="${rowBg};${isDel?'opacity:0.4;text-decoration:line-through':''}" data-ei="${i}">`
-            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)">${isDel?'':'<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg>'}</td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeBorderColor}">${i+1}</td>`
-            +(hasAnyFullText?`<td style="padding:6px 8px;${bdr};font-size:11px;color:var(--text-dim);word-break:break-word;line-height:1.4">${fullTextHtml}</td>`:'')
-            +`<td id="edit-title-${i}" style="padding:6px 8px;${bdr};font-size:12px;word-break:break-word">${titleHtml}</td>`
-            +(hasAnyTranslator?`<td id="edit-trans-${i}" style="padding:6px 8px;${bdr};font-size:11px;color:var(--text-dim)">${isSep?'':(transDisp||'<span style="opacity:.3">—</span>')+(isDel?'':transPencil)}</td>`:'')
-            +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
-            +(hasAnySearched?`<td style="padding:6px 8px;${bdr};font-size:11px">${isDel?'':resultHtml}</td>`:'')
-            +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">${btnsHtml}</td></tr>`;
+        let btns;
+        if(isDel)btns=D.ib('edit-toggle-delete',i,'restore','Восстановить','ib-green');
+        else btns=(type==='work'?D.ib('edit-research-row',i,'search','Повторный поиск','ib-accent'):'')
+            +D.ib('edit-insert-row',i,'plus','Вставить строку ниже','ib-accent')
+            +D.ib('edit-toggle-delete',i,'x','Удалить','ib-red');
+        const ft=r?.full_text||it.full_text||it.title||'';
+        const rowCls=`t-${type}`+(isDel?' row-del':isChanged?' row-changed':isNew?' row-new':type!=='work'?' row-service':'');
+        const editCell=(id,action,content,label)=>isDel
+            ?`<td id="${id}">${content}</td>`
+            :`<td id="${id}" class="cell-edit" data-action="${action}" data-arg="${i}">${D.editable(content,label)}</td>`;
+        html+=`<tr class="${rowCls}" data-ei="${i}">`
+            +D.grip('pmod-drag-handle','ei',i,isDel)
+            +`<td class="c-num">${isChanged&&!isDel?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${i+1}</td>`
+            +(hasAnyFullText?`<td class="c-dim pre-line">${isSep?'—':escHtml(ft)}</td>`:'')
+            +editCell(`edit-title-${i}`,'edit-edit-title',shown,'ввести название')
+            +(hasAnyTranslator?(isSep?'<td></td>':editCell(`edit-trans-${i}`,'edit-edit-translator',escHtml(r?.translator||''))):'')
+            +`<td class="c-center">${D.seg('edit-set-type',i,type,isDel)}</td>`
+            +(hasAnySearched?`<td>${result}</td>`:'')
+            +`<td class="c-actions">${btns}</td></tr>`;
     });
     html+='</tbody></table>';
     tbl.innerHTML=html;
     initEditDragDrop();
 }
+/* лучшее совпадение строки редактирования (тот же вид, что в проверке совпадений) */
+function editBestHtml(i){
+    const r=editSearchResults[i];
+    const best=r&&r.best_match;
+    if(!best)return '';
+    let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${LLC.ui.dt.confidence(best.score||0,typeof premodFmtBreakdown==='function'?premodFmtBreakdown(best):'')}`;
+    if(r.options&&r.options.length>1)h+=`<button class="link-btn" data-action="edit-toggle-options" data-arg="${i}">Другие варианты (${r.options.length-1})</button>`;
+    return h+'</div>';
+}
 function editChangeOption(idx,optIdx){
     const r=editSearchResults[idx];
-    if(r&&r.options&&r.options[parseInt(optIdx)]){r.best_match=r.options[parseInt(optIdx)]}
+    if(r&&r.options&&r.options[parseInt(optIdx)]){
+        r.best_match=r.options[parseInt(optIdx)];
+        const box=document.getElementById('edit-best-'+idx);
+        if(box)box.innerHTML=editBestHtml(idx);
+    }
 }
 function editEditTitle(idx){
     const cell=document.getElementById('edit-title-'+idx);
+    // клик внутри уже открытого поля всплывает до ячейки — не пересоздаём его
+    if(!cell||cell.querySelector('input'))return;
     const cur=editSearchResults[idx]?.search_title||editItems[idx]?.search_title||'';
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:12px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter'){editSaveTitle(${idx},this.value)}" onblur="editSaveTitle(${idx},this.value)">`;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:12px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="editSaveTitle(${idx},this.value)">`;
     cell.querySelector('input').focus();
 }
 function editSaveTitle(idx,val){
@@ -195,9 +162,9 @@ function editSaveTitle(idx,val){
 }
 function editEditTranslator(idx){
     const cell=document.getElementById('edit-trans-'+idx);
-    if(!cell)return;
+    if(!cell||cell.querySelector('input'))return;
     const cur=editSearchResults[idx]?.translator||'';
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter'){editSaveTranslator(${idx},this.value)}" onblur="editSaveTranslator(${idx},this.value)">`;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="editSaveTranslator(${idx},this.value)">`;
     cell.querySelector('input').focus();
 }
 function editSaveTranslator(idx,val){
@@ -264,7 +231,7 @@ function _doEditResearch(indices){
     }));
     indices.forEach(i=>{
         const btn=document.querySelector(`tr[data-ei="${i}"] button[title="Повторный поиск"]`);
-        if(btn){btn.innerHTML='⏳';btn.disabled=true}
+        if(btn){btn.classList.add('ib-busy');btn.disabled=true}
     });
     const batchBtn=document.getElementById('edit-batch-btn');
     if(batchBtn&&indices.length>1){batchBtn.disabled=true;batchBtn.textContent='Поиск...'}
@@ -304,81 +271,20 @@ function editResearchChanged(){
     _doEditResearch(indices);
 }
 function initEditDragDrop(){
-    const tbl=document.querySelector('#edit-content-table table');
-    if(!tbl)return;
-    const tbody=tbl.querySelector('tbody');
-    if(!tbody)return;
-    let dragIdx=-1,cloneEl=null,startY=0;
-    function getRows(){return [...tbody.querySelectorAll('tr')];}
-    tbody.addEventListener('mousedown',function(e){
-        const handle=e.target.closest('.pmod-drag-handle');
-        if(!handle||e.button!==0)return;
-        e.preventDefault();
-        dragIdx=+handle.dataset.pi;
-        if(editDeletedRows.has(dragIdx)){dragIdx=-1;return}
-        startY=e.clientY;
-        document.addEventListener('mousemove',onMove);
-        document.addEventListener('mouseup',onUp);
-    });
-    function onMove(e){
-        if(dragIdx<0)return;
-        if(!cloneEl){
-            if(Math.abs(e.clientY-startY)<4)return;
-            const text=editSearchResults[dragIdx]?.search_title||'(пусто)';
-            cloneEl=document.createElement('div');
-            cloneEl.className='cnt-clone';
-            cloneEl.textContent=(dragIdx+1)+'. '+text;
-            cloneEl.style.left=(e.clientX+12)+'px';
-            cloneEl.style.top=(e.clientY-14)+'px';
-            document.body.appendChild(cloneEl);
-            const rows=getRows();
-            const row=rows.find(r=>+r.dataset.ei===dragIdx);
-            if(row)row.classList.add('cnt-row-dragging');
-            document.body.classList.add('cnt-dragging');
-        }
-        cloneEl.style.left=(e.clientX+12)+'px';
-        cloneEl.style.top=(e.clientY-14)+'px';
-        const rows=getRows();
-        rows.forEach(r=>{r.classList.remove('cnt-drop-above','cnt-drop-below')});
-        for(let i=0;i<rows.length;i++){
-            const ei=+rows[i].dataset.ei;
-            if(ei===dragIdx)continue;
-            const rect=rows[i].getBoundingClientRect();
-            if(e.clientY>=rect.top&&e.clientY<rect.bottom){
-                const mid=rect.top+rect.height/2;
-                if(e.clientY<mid)rows[i].classList.add('cnt-drop-above');
-                else rows[i].classList.add('cnt-drop-below');
-                break;
-            }
-        }
-    }
-    function onUp(){
-        document.removeEventListener('mousemove',onMove);
-        document.removeEventListener('mouseup',onUp);
-        document.body.classList.remove('cnt-dragging');
-        if(cloneEl){cloneEl.remove();cloneEl=null}
-        const rows=getRows();
-        let targetIdx=-1;
-        for(let i=0;i<rows.length;i++){
-            const ei=+rows[i].dataset.ei;
-            if(rows[i].classList.contains('cnt-drop-above')){targetIdx=ei;break}
-            if(rows[i].classList.contains('cnt-drop-below')){targetIdx=ei+1;break}
-        }
-        rows.forEach(r=>{r.classList.remove('cnt-row-dragging','cnt-drop-above','cnt-drop-below')});
-        if(dragIdx>=0&&targetIdx>=0&&targetIdx!==dragIdx&&targetIdx!==dragIdx+1){
-            const [item]=editItems.splice(dragIdx,1);
-            const [result]=editSearchResults.splice(dragIdx,1);
-            const insertAt=targetIdx>dragIdx?targetIdx-1:targetIdx;
-            editItems.splice(insertAt,0,item);
-            editSearchResults.splice(insertAt,0,result);
-            // Remap changed/deleted indices
-            function remap(s){const n=new Set();s.forEach(idx=>{let ni=idx;if(idx===dragIdx){n.add(insertAt);return}if(idx>dragIdx)ni--;if(ni>=insertAt)ni++;n.add(ni)});return n}
-            editChangedRows=remap(editChangedRows);
-            editDeletedRows=remap(editDeletedRows);
+    const tbody=document.querySelector('#edit-content-table tbody');
+    if(!tbody||!window.LLC||!LLC.ui)return;
+    LLC.ui.rowDrag(tbody,{
+        handle:'.pmod-drag-handle',attr:'ei',
+        enabled:i=>!editDeletedRows.has(i),
+        label:i=>(i+1)+'. '+(editSearchResults[i]?.search_title||'(пусто)'),
+        onDrop:(from,target)=>{
+            LLC.ui.moveIndex(editItems,from,target);
+            const at=LLC.ui.moveIndex(editSearchResults,from,target);
+            editChangedRows=LLC.ui.remapIndexSet(editChangedRows,from,at);
+            editDeletedRows=LLC.ui.remapIndexSet(editDeletedRows,from,at);
             renderEditContent();
         }
-        dragIdx=-1;
-    }
+    });
 }
 function confirmEditContent(){
     const err=document.getElementById('error-msg');err.textContent='';
@@ -482,6 +388,7 @@ LLC.bindings.register('edit-edit-translator',(e,el)=>editEditTranslator(parseInt
 LLC.bindings.register('edit-toggle-delete',(e,el)=>editToggleDelete(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-research-row',(e,el)=>editResearchRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-set-type',(e,el)=>{if(!el.disabled)editChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2);});
+LLC.bindings.register('edit-toggle-options',(e,el)=>{const sel=document.getElementById('edit-sel-'+el.dataset.arg);if(sel)sel.style.display=sel.style.display==='none'?'':'none';});
 LLC.bindings.register('edit-insert-row',(e,el)=>editInsertRow(parseInt(el.dataset.arg,10)));
 
 /* ── Restore from snapshot (LLC-093) ── */

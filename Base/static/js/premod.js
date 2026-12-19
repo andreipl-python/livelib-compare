@@ -61,23 +61,19 @@ function loadSearchResults(taskId){
 }
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
-    // сводка: пользователь должен видеть состояние всего списка без прокрутки
+    const D=LLC.ui.dt;
+    // сводка: состояние всего списка видно без прокрутки (в панели действий)
     const sumBox=document.getElementById('premod-summary');
     if(sumBox){
-        let nFound=0,nWeak=0,nNone=0,nSep=0,nTxt=0;
+        let nFound=0,nWeak=0,nNone=0,nSvc=0;
         premodSearchResults.forEach(r=>{
-            if(r.is_separator){nSep++;return}
-            if(r.is_text){nTxt++;return}
+            if(r.is_separator||r.is_text){nSvc++;return}
             if(!r.best_match){nNone++;return}
             if(r.best_match.score>=400)nFound++;else nWeak++;
         });
-        const chip=(color,count,label)=>count?`<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:8px;font-size:11px;font-weight:600;background:${color.bg};color:${color.fg};border:1px solid ${color.bd}">${count} ${label}</span>`:'';
-        sumBox.innerHTML='<div style="display:flex;gap:6px;flex-wrap:wrap">'
-            +chip({bg:'rgba(34,197,94,.12)',fg:'#22c55e',bd:'rgba(34,197,94,.35)'},nFound,'найдено')
-            +chip({bg:'rgba(251,191,36,.12)',fg:'#fbbf24',bd:'rgba(251,191,36,.35)'},nWeak,'сомнительно')
-            +chip({bg:'rgba(239,68,68,.12)',fg:'#ef4444',bd:'rgba(239,68,68,.35)'},nNone,'не найдено')
-            +chip({bg:'rgba(100,100,100,.12)',fg:'var(--text-dim)',bd:'var(--border)'},nSep+nTxt,'служебных')
-            +'</div>';
+        const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
+        sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+chip('warn',nWeak,'сомнительно')
+            +chip('bad',nNone,'не найдено')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
@@ -85,193 +81,70 @@ function renderPremodResults(){
         batchBtn.style.display=changedCount>0?'inline-flex':'none';
         batchBtn.textContent=`Перепоиск изменённых (${changedCount})`;
     }
-    let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
-    const thBase='padding:8px 8px;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)';
-    html+='<thead><tr>'
-        +'<th style="padding:8px 2px;width:20px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
-        +'<th style="padding:8px 6px;width:30px;'+thBase+'">#</th>'
-        +'<th style="width:20%;'+thBase+'">Оригинал</th>'
-        +'<th style="width:14%;'+thBase+'">Поиск</th>'
-        +'<th style="width:80px;'+thBase+'">Переводчик</th>'
-        +'<th style="'+thBase+'">Результат</th>'
-        +'<th style="width:130px;'+thBase+'">Тип</th>'
-        +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
-        +'</tr></thead><tbody>';
+    let html='<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:22%"><col style="width:17%"><col style="width:120px"><col><col style="width:180px"><col style="width:88px"></colgroup>'
+        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th><th>Переводчик</th><th>Результат</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
     premodSearchResults.forEach((r,i)=>{
-        const bdr='border-bottom:1px solid var(--border);border-right:1px solid var(--border)';
-        const isChanged=premodChangedRows.has(i);
         const ci=contentNormalizedItems[i]||{};
-        const origDisp=escHtml(ci.original||'');
-        const transDisp=escHtml(ci.translator||'');
-        const searchDisp=escHtml(r.search_title||'');
-        const isSep=!!r.is_separator;
-        const isTxt=!!r.is_text;
-        const changedMark=isChanged?'<span style="color:#f59e0b;font-size:9px;margin-right:2px" title="Изменено, нужен перепоиск">●</span>':'';
-        let typeVal=isSep?'sep':isTxt?'text':'work';
-        const typeColor=isSep?'#e67e22':isTxt?'#888':'var(--accent)';
-        // сегмент-контрол: все три состояния видны сразу, без раскрытия селекта
-        const seg=(val,label,title)=>{
-            const active=typeVal===val;
-            return `<button data-action="premod-set-type" data-arg="${i}" data-arg2="${val}" title="${title}" aria-label="${title}" aria-pressed="${active}" style="font-size:10px;padding:3px 7px;border:1px solid ${active?typeColor:'var(--border)'};background:${active?typeColor:'var(--surface)'};color:${active?'#fff':'var(--text-dim)'};border-radius:5px;cursor:pointer;font-weight:600">${label}</button>`;
-        };
-        const typeHtml=`<div style="display:flex;gap:3px;justify-content:center" role="group" aria-label="Тип пункта">`
-            +seg('work','Произв.','Произведение — ищется на LiveLib')
-            +seg('sep','Раздел','Разделитель — заголовок раздела')
-            +seg('text','Текст','Текст — вставляется как есть')
-            +'</div>';
-        const rowBg=isChanged?'background:rgba(251,191,36,.12)':isSep?'background:rgba(100,100,100,.06)':isTxt?'background:rgba(100,100,100,.04)':i%2===0?'':'background:var(--surface3)';
-        if(isSep||isTxt){
-            const sepPencil='<span data-action="premod-edit-search" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
-            let searchShow=isSep?'<span class="u-dim">\u2014\u2014\u2014'+searchDisp+'\u2014\u2014\u2014</span>':'<span class="u-dim">'+searchDisp+'</span>';
-            const statusLabel=isSep?'Разделитель':'Текст (без поиска)';
-            html+=`<tr style="${rowBg}" data-pi="${i}">`
-                +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg></td>`
-                +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${typeColor}">${i+1}</td>`
-                +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
-                +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr}">${searchShow}${sepPencil}</td>`
-                +`<td style="padding:6px 8px;${bdr}"></td>`
-                +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${statusLabel}</td>`
-                +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
-                +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
-                +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже" aria-label="Вставить строку ниже">+</button>`
-                +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить строку" aria-label="Удалить строку">&times;</button>`
-                +`</td></tr>`;
-            return;
-        }
-        const best=r.best_match;
-        const hasMatch=!!best;
-        const statusIcon=hasMatch?'':'<span style="color:var(--red);font-weight:700">✗</span> ';
-        let resultHtml='';
-        if(hasMatch&&r.options&&r.options.length>0){
-            // компактная строка лучшего совпадения + бейдж уверенности;
-            // список альтернатив скрыт и раскрывается кнопкой «Изменить»
-            const sc=best.score||0;
-            const conf=sc>=1000?{label:'Высокая',fg:'#22c55e',bg:'rgba(34,197,94,.12)',bd:'rgba(34,197,94,.35)'}
-                :sc>=400?{label:'Средняя',fg:'#fbbf24',bg:'rgba(251,191,36,.12)',bd:'rgba(251,191,36,.35)'}
-                :{label:'Низкая',fg:'#ef4444',bg:'rgba(239,68,68,.12)',bd:'rgba(239,68,68,.35)'};
-            const bdText=premodFmtBreakdown(best);
-            resultHtml+=`<div style="font-size:12px;line-height:1.3;word-break:break-word">${escHtml(best.text)}</div>`;
-            resultHtml+=`<div id="premod-bd-${i}" style="margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="display:inline-block;padding:1px 8px;border-radius:6px;font-size:10px;font-weight:600;background:${conf.bg};color:${conf.fg};border:1px solid ${conf.bd}" title="Уверенность совпадения. Score ${sc}${bdText?': '+bdText:''}">${conf.label}</span>`;
-            if(r.options.length>1){
-                resultHtml+=`<button data-action="premod-toggle-options" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:0" aria-label="Показать другие варианты">Другие варианты (${r.options.length-1})</button>`;
-            }
-            resultHtml+='</div>';
-            resultHtml+=`<select id="premod-sel-${i}" onchange="premodChangeOption(${i},this.value)" style="display:none;font-size:11px;width:100%;padding:3px 4px;margin-top:4px;background:var(--surface);color:var(--text);border:1px solid var(--accent);border-radius:4px">`;
-            r.options.forEach((o,oi)=>{
-                const sel=best&&o.value===best.value?'selected':'';
-                resultHtml+=`<option value="${oi}" ${sel}>${escHtml(o.text.substring(0,120))}</option>`;
-            });
-            resultHtml+='</select>';
+        const type=D.typeOf(r);
+        const isChanged=premodChangedRows.has(i);
+        const orig=escHtml(ci.original||'');
+        const raw=escHtml(r.search_title||'');
+        const svc=type!=='work';
+        const shown=!raw?'':type==='sep'?D.sep(raw):type==='text'?`<span class="c-dim">${raw}</span>`:`<span class="fw5">${raw}</span>`;
+        let result;
+        if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
+        else if(r.best_match&&r.options&&r.options.length){
+            result=`<div id="premod-best-${i}">${premodBestHtml(i)}</div>`
+                +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
+                +r.options.map((o,oi)=>`<option value="${oi}"${o.value===r.best_match.value?' selected':''}>${escHtml(o.text.substring(0,120))}</option>`).join('')
+                +'</select>';
         }else if(isChanged||(!r.options||!r.options.length)&&!r.search_title){
-            resultHtml='<span class="u-dim-11">Нужен перепоиск</span>';
+            result='<span class="pm-state pm-need">Нужен перепоиск</span>';
         }else{
-            resultHtml='<span class="u-dim-11">Не найдено — будет как текст</span>';
+            result='<span class="pm-state pm-none">Не найдено — будет как текст</span>';
         }
-        const pencil='<span data-action="premod-edit-search" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="Редактировать">&#9998;</span>';
-        const trPencil='<span data-action="premod-edit-translator" data-arg="'+i+'" style="cursor:pointer;color:var(--text-dim);font-size:11px;margin-left:3px;opacity:.5" title="'+(transDisp?'Редактировать':'Добавить переводчика')+'">&#9998;</span>';
-        html+=`<tr style="${rowBg}" data-pi="${i}">`
-            +`<td class="pmod-drag-handle" data-pi="${i}" title="Перетащить" aria-label="Перетащить строку" style="color:var(--text-dim)"><svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="7" cy="2" r="1.3"/><circle cx="3" cy="7" r="1.3"/><circle cx="7" cy="7" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg></td>`
-            +`<td style="padding:6px 6px;${bdr};color:var(--text-dim);border-left:3px solid ${hasMatch?'var(--accent)':'#888'}">${changedMark}${i+1}</td>`
-            +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px;word-break:break-word">${origDisp}</td>`
-            +`<td id="premod-search-${i}" style="padding:6px 8px;${bdr};font-weight:500;font-size:12px">${searchDisp}${pencil}</td>`
-            +`<td style="padding:6px 8px;${bdr};color:var(--text-dim);font-size:11px">${transDisp}${trPencil}</td>`
-            +`<td style="padding:6px 8px;${bdr};font-size:11px">${statusIcon} ${resultHtml}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center">${typeHtml}</td>`
-            +`<td style="padding:6px 4px;${bdr};text-align:center;white-space:nowrap">`
-            +`<button data-action="premod-research-row" data-arg="${i}" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:2px 3px" title="Повторный поиск" aria-label="Повторный поиск">&#128269;</button>`
-            +`<button data-action="premod-insert-row" data-arg="${i}" class="u-icon-btn-accent" title="Вставить строку ниже" aria-label="Вставить строку ниже">+</button>`
-            +`<button data-action="premod-remove-row" data-arg="${i}" class="u-icon-btn-red" title="Удалить строку" aria-label="Удалить строку">&times;</button>`
-            +`</td></tr>`;
+        const rowCls=`t-${type}${isChanged?' row-changed':svc?' row-service':''}`;
+        html+=`<tr class="${rowCls}" data-pi="${i}">`
+            +D.grip('pmod-drag-handle','pi',i)
+            +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${i+1}</td>`
+            +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}</td>`
+            +`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`
+            +`<td>${result}</td>`
+            +`<td class="c-center">${D.seg('premod-set-type',i,type)}</td>`
+            +`<td class="c-actions">${svc?'':D.ib('premod-research-row',i,'search','Повторный поиск','ib-accent')}`
+            +D.ib('premod-insert-row',i,'plus','Вставить строку ниже','ib-accent')
+            +D.ib('premod-remove-row',i,'x','Удалить строку','ib-red')
+            +'</td></tr>';
     });
     html+='</tbody></table>';
     tbl.innerHTML=html;
     document.getElementById('premod-count').textContent=premodSearchResults.length;
     initPremodDragDrop();
 }
+/* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
+function premodBestHtml(i){
+    const r=premodSearchResults[i];
+    const best=r&&r.best_match;
+    if(!best)return '';
+    let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best))}`;
+    if(r.options&&r.options.length>1)h+=`<button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Другие варианты (${r.options.length-1})</button>`;
+    return h+'</div>';
+}
 function initPremodDragDrop(){
-    const tbl=document.querySelector('#premod-table table');
-    if(!tbl)return;
-    const tbody=tbl.querySelector('tbody');
-    if(!tbody)return;
-    let dragIdx=-1,cloneEl=null,startY=0;
-    function getRows(){return [...tbody.querySelectorAll('tr')];}
-    tbody.addEventListener('mousedown',function(e){
-        const handle=e.target.closest('.pmod-drag-handle');
-        if(!handle||e.button!==0)return;
-        e.preventDefault();
-        dragIdx=+handle.dataset.pi;
-        startY=e.clientY;
-        document.addEventListener('mousemove',onMove);
-        document.addEventListener('mouseup',onUp);
-    });
-    function onMove(e){
-        if(dragIdx<0)return;
-        if(!cloneEl){
-            if(Math.abs(e.clientY-startY)<4)return;
-            const rows=getRows();
-            const row=rows.find(r=>+r.dataset.pi===dragIdx);
-            if(!row)return;
-            const text=premodSearchResults[dragIdx]?.search_title||'(пусто)';
-            cloneEl=document.createElement('div');
-            cloneEl.className='cnt-clone';
-            cloneEl.textContent=(dragIdx+1)+'. '+text;
-            cloneEl.style.left=(e.clientX+12)+'px';
-            cloneEl.style.top=(e.clientY-14)+'px';
-            document.body.appendChild(cloneEl);
-            if(row)row.classList.add('cnt-row-dragging');
-            document.body.classList.add('cnt-dragging');
-        }
-        cloneEl.style.left=(e.clientX+12)+'px';
-        cloneEl.style.top=(e.clientY-14)+'px';
-        const rows=getRows();
-        rows.forEach(r=>{r.classList.remove('cnt-drop-above','cnt-drop-below')});
-        for(let i=0;i<rows.length;i++){
-            const pi=+rows[i].dataset.pi;
-            if(pi===dragIdx)continue;
-            const rect=rows[i].getBoundingClientRect();
-            if(e.clientY>=rect.top&&e.clientY<rect.bottom){
-                const mid=rect.top+rect.height/2;
-                if(e.clientY<mid)rows[i].classList.add('cnt-drop-above');
-                else rows[i].classList.add('cnt-drop-below');
-                break;
-            }
-        }
-    }
-    function onUp(){
-        document.removeEventListener('mousemove',onMove);
-        document.removeEventListener('mouseup',onUp);
-        document.body.classList.remove('cnt-dragging');
-        if(cloneEl){cloneEl.remove();cloneEl=null}
-        const rows=getRows();
-        let targetIdx=-1;
-        for(let i=0;i<rows.length;i++){
-            const pi=+rows[i].dataset.pi;
-            if(rows[i].classList.contains('cnt-drop-above')){targetIdx=pi;break}
-            if(rows[i].classList.contains('cnt-drop-below')){targetIdx=pi+1;break}
-        }
-        rows.forEach(r=>{r.classList.remove('cnt-row-dragging','cnt-drop-above','cnt-drop-below')});
-        if(dragIdx>=0&&targetIdx>=0&&targetIdx!==dragIdx&&targetIdx!==dragIdx+1){
-            const [item]=contentNormalizedItems.splice(dragIdx,1);
-            const [result]=premodSearchResults.splice(dragIdx,1);
-            const insertAt=targetIdx>dragIdx?targetIdx-1:targetIdx;
-            contentNormalizedItems.splice(insertAt,0,item);
-            premodSearchResults.splice(insertAt,0,result);
-            // Update changed rows indices
-            const newChanged=new Set();
-            premodChangedRows.forEach(idx=>{
-                if(idx===dragIdx){newChanged.add(insertAt)}
-                else{
-                    let ni=idx;
-                    if(idx>dragIdx)ni--;
-                    if(ni>=insertAt)ni++;
-                    newChanged.add(ni);
-                }
-            });
-            premodChangedRows=newChanged;
+    const tbody=document.querySelector('#premod-table tbody');
+    if(!tbody||!window.LLC||!LLC.ui)return;
+    LLC.ui.rowDrag(tbody,{
+        handle:'.pmod-drag-handle',attr:'pi',
+        label:i=>(i+1)+'. '+(premodSearchResults[i]?.search_title||'(пусто)'),
+        onDrop:(from,target)=>{
+            // строки content и premod связаны индексами — переносятся синхронно
+            LLC.ui.moveIndex(contentNormalizedItems,from,target);
+            const at=LLC.ui.moveIndex(premodSearchResults,from,target);
+            premodChangedRows=LLC.ui.remapIndexSet(premodChangedRows,from,at);
             renderPremodResults();
         }
-        dragIdx=-1;
-    }
+    });
 }
 function premodFmtBreakdown(o){
     if(!o||!o.breakdown||!o.breakdown.length)return '';
@@ -290,15 +163,17 @@ function premodChangeOption(idx,optIdx){
     const r=premodSearchResults[idx];
     if(r&&r.options&&r.options[parseInt(optIdx)]){
         r.best_match=r.options[parseInt(optIdx)];
-        const bd=document.getElementById('premod-bd-'+idx);
-        if(bd)bd.textContent=premodFmtBreakdown(r.best_match);
+        const box=document.getElementById('premod-best-'+idx);
+        if(box)box.innerHTML=premodBestHtml(idx);
     }
 }
 function premodEditSearch(idx){
     const cell=document.getElementById('premod-search-'+idx);
+    // клик внутри уже открытого поля всплывает до ячейки — не пересоздаём его
+    if(!cell||cell.querySelector('input'))return;
     const r=premodSearchResults[idx];
     const cur=r.search_title||'';
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:12px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter'){premodSaveSearch(${idx},this.value)}" onblur="premodSaveSearch(${idx},this.value)">`;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:12px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSaveSearch(${idx},this.value)">`;
     cell.querySelector('input').focus();
 }
 function premodSaveSearch(idx,val){
@@ -329,11 +204,9 @@ function premodSaveSearch(idx,val){
 function premodEditTranslator(idx){
     const ci=contentNormalizedItems[idx];
     const cur=ci.translator||'';
-    const row=document.querySelector(`tr[data-pi="${idx}"]`);
-    if(!row)return;
-    const cell=row.querySelectorAll('td')[4];
-    if(!cell)return;
-    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter'){premodSaveTranslator(${idx},this.value)}" onblur="premodSaveTranslator(${idx},this.value)">`;
+    const cell=document.getElementById('premod-tr-'+idx);
+    if(!cell||cell.querySelector('input'))return;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSaveTranslator(${idx},this.value)">`;
     cell.querySelector('input').focus();
 }
 function premodSaveTranslator(idx,val){
@@ -396,7 +269,7 @@ function _doResearch(indices){
     // Mark rows as searching
     indices.forEach(i=>{
         const btn=document.querySelector(`tr[data-pi="${i}"] button[title="Повторный поиск"]`);
-        if(btn){btn.innerHTML='⏳';btn.disabled=true;}
+        if(btn){btn.classList.add('ib-busy');btn.disabled=true;}
     });
     const batchBtn=document.getElementById('premod-batch-btn');
     if(batchBtn&&indices.length>1){batchBtn.disabled=true;batchBtn.textContent='Поиск...';}
