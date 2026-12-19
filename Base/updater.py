@@ -252,17 +252,23 @@ def launch_installer():
     try:
         with open(helper, "w", newline="") as fh:
             fh.write("@echo off\r\n")
-            # timeout по полному пути — не зависит от PATH окружения
-            fh.write(r"%windir%\System32\timeout.exe /t 5 /nobreak >nul" + "\r\n")
+            # Задержка через ping, а не timeout: timeout.exe при отсутствии
+            # консольного stdin завершается мгновенно («Input redirection
+            # is not supported») и задержки не даёт — гонка mutex повторяется.
+            # ping -n 6 даёт ~5 секунд независимо от stdin. Проверено вживую
+            # в точных условиях боевого запуска (Popen, CREATE_NO_WINDOW).
+            fh.write(r"%windir%\System32\ping.exe -n 6 127.0.0.1 >nul" + "\r\n")
             fh.write(
-                'start "" "{}" /VERYSILENT /NORESTART /SUPPRESSMSGBOXES\r\n'.format(
-                    installer
+                'start "" "{}" /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /LOG="{}"\r\n'.format(
+                    installer,
+                    os.path.join(tempfile.gettempdir(), "llc_setup_log.txt"),
                 )
             )
         subprocess.Popen(
-            # кавычки обязательны: в temp-пути может быть пробел
-            # (имя пользователя Windows с пробелом)
-            ["cmd", "/c", f'"{helper}"'],
+            # Путь НЕ обрамлять кавычками вручную: subprocess сам экранирует
+            # аргумент при сборке командной строки, а ручные кавычки дают
+            # удвоение ""path"" — cmd такой batch не исполняет вовсе (rc=1).
+            ["cmd", "/c", helper],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
