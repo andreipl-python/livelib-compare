@@ -39,6 +39,17 @@ function startContentSearch(){
 function loadSearchResults(taskId){
     LLC.api.taskResults(taskId).then(data=>{
         premodSearchResults=data.search_results||[];
+        // Снапшот оригинальных поисковых данных для отката редактирования:
+        // если пользователь вернул название обратно, строка должна перестать
+        // считаться изменённой, а не навсегда оставаться в «Нужен перепоиск»
+        premodSearchResults.forEach(r=>{
+            r._origSearch={
+                search_title:r.search_title||'',
+                options:r.options||[],
+                best_match:r.best_match||null,
+                searched:!!r.searched,
+            };
+        });
         premodChangedRows.clear();
         showScreen('screen-input');
         switchMode('content');
@@ -57,18 +68,19 @@ function renderPremodResults(){
         batchBtn.textContent=`Перепоиск изменённых (${changedCount})`;
     }
     let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
-    html+='<thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">'
-        +'<th style="padding:8px 2px;border-bottom:1px solid var(--border);width:20px"></th>'
-        +'<th style="padding:8px 6px;text-align:left;border-bottom:1px solid var(--border);width:30px">#</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:20%">Оригинал</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:14%">Поиск</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:80px">Переводчик</th>'
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border)">Результат</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:70px"></th>'
+    const thBase='padding:8px 8px;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)';
+    html+='<thead><tr>'
+        +'<th style="padding:8px 2px;width:20px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
+        +'<th style="padding:8px 6px;width:30px;'+thBase+'">#</th>'
+        +'<th style="width:20%;'+thBase+'">Оригинал</th>'
+        +'<th style="width:14%;'+thBase+'">Поиск</th>'
+        +'<th style="width:80px;'+thBase+'">Переводчик</th>'
+        +'<th style="'+thBase+'">Результат</th>'
+        +'<th style="width:100px;'+thBase+'">Тип</th>'
+        +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
         +'</tr></thead><tbody>';
     premodSearchResults.forEach((r,i)=>{
-        const bdr='border-bottom:1px solid var(--border)';
+        const bdr='border-bottom:1px solid var(--border);border-right:1px solid var(--border)';
         const isChanged=premodChangedRows.has(i);
         const ci=contentNormalizedItems[i]||{};
         const origDisp=escHtml(ci.original||'');
@@ -252,15 +264,26 @@ function premodEditSearch(idx){
 }
 function premodSaveSearch(idx,val){
     val=val.trim();
-    if(val && val!==premodSearchResults[idx].search_title){
-        premodSearchResults[idx].search_title=val;
+    const r=premodSearchResults[idx];
+    if(val && val!==r.search_title){
+        r.search_title=val;
         contentNormalizedItems[idx].search_title=val;
         contentNormalizedItems[idx].title=val;
         contentNormalizedItems[idx].score_title=val;
-        premodSearchResults[idx].searched=false;
-        premodSearchResults[idx].best_match=null;
-        premodSearchResults[idx].options=[];
-        premodChangedRows.add(idx);
+        // Откат к оригиналу: восстанавливаем результаты первоначального поиска
+        // и снимаем пометку «изменено» — перепоиск не нужен, данные уже есть
+        const orig=r._origSearch;
+        if(orig && val===orig.search_title){
+            r.options=orig.options;
+            r.best_match=orig.best_match;
+            r.searched=orig.searched;
+            premodChangedRows.delete(idx);
+        }else{
+            r.searched=false;
+            r.best_match=null;
+            r.options=[];
+            premodChangedRows.add(idx);
+        }
     }
     renderPremodResults();
 }

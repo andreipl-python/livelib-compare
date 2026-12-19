@@ -6,7 +6,11 @@ including known quirks, so later domain extraction does not change it silently.
 
 import pytest
 
-from text_processing import normalize_content_list, score_content_option
+from text_processing import (
+    normalize_content_list,
+    score_content_option,
+    score_content_option_detailed,
+)
 
 pytestmark = pytest.mark.offline
 
@@ -171,13 +175,13 @@ def test_scoring_exact_author_and_title_baseline():
         score_content_option(
             "Николай Некрасов. «В дороге»", "В дороге", "Некрасов"
         )
-        == 1472
+        == 1500
     )
 
 
 def test_scoring_exact_title_without_author_baseline():
     assert (
-        score_content_option("Николай Некрасов. «В дороге»", "В дороге", "") == 472
+        score_content_option("Николай Некрасов. «В дороге»", "В дороге", "") == 500
     )
 
 
@@ -186,7 +190,7 @@ def test_scoring_wrong_author_is_strong_negative_baseline():
         score_content_option(
             "Александр Пушкин. «В дороге»", "В дороге", "Некрасов"
         )
-        == -1528
+        == -1500
     )
 
 
@@ -222,7 +226,7 @@ def test_scoring_translator_match_bonus_baseline():
             "Донн",
             "Шапиро",
         )
-        == 2253
+        == 2300
     )
 
 
@@ -234,7 +238,7 @@ def test_scoring_translator_mismatch_is_penalty_not_strict_reject():
             "Донн",
             "Шапиро",
         )
-        == 954
+        == 1000
     )
 
 
@@ -245,7 +249,7 @@ def test_scoring_yo_and_e_are_equivalent():
             "Песня Еремушке",
             "Некрасов",
         )
-        == 1466
+        == 1500
     )
 
 
@@ -254,18 +258,18 @@ def test_scoring_hyphenated_surname_requires_all_parts():
         score_content_option(
             "Анна Мария-Штерн. «Название»", "Название", "Мария-Штерн"
         )
-        == 1472
+        == 1500
     )
     assert (
         score_content_option("Анна Штерн. «Название»", "Название", "Мария-Штерн")
-        == -1522
+        == -1500
     )
 
 
 def test_scoring_exact_match_outranks_short_substring_match():
     exact = score_content_option("Автор. «Сон»", "Сон", "")
     short_substring = score_content_option("Автор. «Сонет»", "Сон", "")
-    assert exact == 488
+    assert exact == 500
     assert short_substring == 336
     assert exact > short_substring
 
@@ -291,9 +295,75 @@ def test_scoring_noncontiguous_significant_words_fallback_baseline():
 
 
 def test_scoring_length_penalty_is_capped_at_150():
+    # не-точное совпадение названия (подстрока): штраф за длину применяется,
+    # но ограничен сверху 150 даже для строки длиной более 150 символов
+    long_option = "Автор " + "x" * 160 + ". «В дороге домой»"
+    assert len(long_option) > 150
+    detail = score_content_option_detailed(long_option, "В дороге", "Автор")
+    length_entries = [pts for comp, pts, _n in detail["breakdown"] if comp == "length"]
+    assert length_entries == [-150]
+    assert detail["score"] == 1200
+
+
+def test_scoring_exact_title_exempt_from_length_penalty():
+    # точное совпадение названия не штрафуется за длину строки опции:
+    # автор и жанр в строке выдачи системно удлиняют её, и штраф занижал
+    # score заведомо правильных произведений
     long_option = "Автор " + "x" * 160 + ". «В дороге»"
     assert len(long_option) > 150
-    assert score_content_option(long_option, "В дороге", "Автор") == 1350
+    detail = score_content_option_detailed(long_option, "В дороге", "Автор")
+    assert not any(comp == "length" for comp, _p, _n in detail["breakdown"])
+    assert detail["score"] == 1500
+
+def test_normalization_author_caps_title_without_dot():
+    # формат «Борис Горбатов ОБЫКНОВЕННАЯ АРКТИКА» — автор без точки
+    # перед названием капсом должен извлекаться, а не уходить в поиск целиком
+    item = _single_item("Борис Горбатов ОБЫКНОВЕННАЯ АРКТИКА")
+    assert item["author"] == "Борис Горбатов"
+    assert "Горбатов" not in item["search_title"]
+    assert "ОБЫКНОВЕННАЯ АРКТИКА" in item["search_title"].upper() or "бькновенная" in item["search_title"]
+
+
+def test_normalization_section_author_inheritance():
+    # главы под заголовком «Автор. НАЗВАНИЕ» наследуют автора раздела
+    # до следующего заголовка с автором
+    text = """Олег Куваев. ТРОЙНОЙ ПОЛЯРНЫЙ СЮЖЕТ
+I. Упрямый капитан Росс......................... 5
+II. «Держать всё время к востоку».............. 36
+Юрий Казаков. СЕВЕРНЫЙ ДНЕВНИК.....................105
+Борис Горбатов ОБЫКНОВЕННАЯ АРКТИКА
+Большая вода.................................183
+Дружба...................................... 228
+Поединок.................................... 371"""
+    items = normalize_content_list(text)
+    by_title = {it["search_title"]: it for it in items}
+    assert by_title["Упрямый капитан Росс"]["author"] == "Олег Куваев"
+    assert by_title["«Держать всё время к востоку»"]["author"] == "Олег Куваев"
+    assert by_title["Большая вода"]["author"] == "Борис Горбатов"
+    assert by_title["Дружба"]["author"] == "Борис Горбатов"
+    assert by_title["Поединок"]["author"] == "Борис Горбатов"
+
+
+def test_normalization_inheritance_switches_at_next_section():
+    # автор не должен «протекать» через заголовок следующего раздела
+    text = """Олег Куваев. ТРОЙНОЙ ПОЛЯРНЫЙ СЮЖЕТ
+Упрямый капитан Росс.......... 5
+Юрий Казаков. СЕВЕРНЫЙ ДНЕВНИК.....105
+Северная часть.............. 110"""
+    items = normalize_content_list(text)
+    by_title = {it["search_title"]: it for it in items}
+    assert by_title["Упрямый капитан Росс"]["author"] == "Олег Куваев"
+    assert by_title["Северная часть"]["author"] == "Юрий Казаков"
+
+
+def test_normalization_no_inheritance_without_section_header():
+    # без заголовка раздела строки остаются безавторными — ложный автор
+    # хуже отсутствия автора (strict-режим отсекает правильные совпадения)
+    text = """Большая вода.......... 183
+Дружба.......... 228"""
+    items = normalize_content_list(text)
+    assert all(not it["author"] for it in items)
+
 
 def test_facade_reexports_domain_implementations():
     """text_processing — thin facade: те же function objects, что в domain."""

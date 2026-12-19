@@ -73,18 +73,19 @@ function renderEditContent(){
     // Check if full_text column needed (any item loaded from site with metadata)
     const hasAnyFullText=editSearchResults.some(r=>r&&r.full_text&&r.full_text!==r.search_title);
     let html='<table style="width:100%;border-collapse:collapse;font-size:12px">';
-    html+='<thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">'
-        +'<th style="padding:8px 2px;border-bottom:1px solid var(--border);width:20px"></th>'
-        +'<th style="padding:8px 6px;text-align:left;border-bottom:1px solid var(--border);width:28px">#</th>'
-        +(hasAnyFullText?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:30%">С сайта</th>':'')
-        +'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border)">Поиск</th>'
-        +(hasAnyTranslator?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:14%">Переводчик</th>':'')
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:100px">Тип</th>'
-        +(hasAnySearched?'<th style="padding:8px 8px;text-align:left;border-bottom:1px solid var(--border);width:22%">Результат поиска</th>':'')
-        +'<th style="padding:8px 4px;text-align:center;border-bottom:1px solid var(--border);width:70px"></th>'
+    const thBase='padding:8px 8px;text-align:center;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)';
+    html+='<thead><tr>'
+        +'<th style="padding:8px 2px;width:20px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
+        +'<th style="width:28px;'+thBase+'">#</th>'
+        +(hasAnyFullText?'<th style="width:30%;'+thBase+'">С сайта</th>':'')
+        +'<th style="'+thBase+'">Поиск</th>'
+        +(hasAnyTranslator?'<th style="width:14%;'+thBase+'">Переводчик</th>':'')
+        +'<th style="width:100px;'+thBase+'">Тип</th>'
+        +(hasAnySearched?'<th style="width:22%;'+thBase+'">Результат поиска</th>':'')
+        +'<th style="width:70px;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;background:var(--surface3)"></th>'
         +'</tr></thead><tbody>';
     editItems.forEach((it,i)=>{
-        const bdr='border-bottom:1px solid var(--border)';
+        const bdr='border-bottom:1px solid var(--border);border-right:1px solid var(--border)';
         const isDel=editDeletedRows.has(i);
         const isChanged=editChangedRows.has(i);
         const r=editSearchResults[i];

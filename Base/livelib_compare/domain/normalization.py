@@ -12,6 +12,7 @@ from config import (
     _NONFICTION_GENRES,
     RE_ANGLE_BRACKETS,
     RE_ASTERISKS,
+    RE_AUTHOR_CAPS_TITLE,
     RE_AUTHOR_FULLNAME,
     RE_AUTHOR_INITIALS,
     RE_DOT_LEADERS,
@@ -92,6 +93,12 @@ def normalize_content_list(raw_text):
         m = RE_AUTHOR_FULLNAME.match(cleaned)
         if not m:
             m = RE_AUTHOR_INITIALS.match(cleaned)
+        if not m:
+            # Автор без точки перед КАПС-названием: «Борис Горбатов ОБЫКНОВЕННАЯ
+            # АРКТИКА» — в антологиях точку после фамилии часто не ставят.
+            # КАПС-остаток — сильный сигнал, что первые 2-3 слова имя, а не часть
+            # названия (обычные названия так не выглядят).
+            m = RE_AUTHOR_CAPS_TITLE.match(cleaned)
         if m:
             author = m.group(1)
             title = m.group(2).strip()
@@ -164,4 +171,25 @@ def normalize_content_list(raw_text):
                 "is_separator": False,
             }
         )
+
+    # ── Секционное наследование автора ──
+    # Антологии и сборники устроены секциями: строка «Автор. НАЗВАНИЕ» —
+    # заголовок раздела, а следующие за ней безавторные строки (главы/рассказы)
+    # принадлежат тому же автору. Без наследования скоринг глав шёл без
+    # author-фильтра: чужие одноимённые произведения не получали -2000 и
+    # побеждали правильные (live-валидация: «Дружба», «Разговор», «Поединок»
+    # Горбатова заменялись чужими работами).
+    def _is_caps(text):
+        alpha = [c for c in text if c.isalpha()]
+        return len(alpha) >= 3 and sum(1 for c in alpha if c.isupper()) / len(alpha) > 0.7
+
+    section_author = ""
+    for item in items:
+        is_section_header = bool(item["author"]) and _is_caps(item["title"])
+        if is_section_header:
+            section_author = item["author"]
+        elif not item["author"] and section_author:
+            item["author"] = section_author
+            item["author_inherited"] = True
+
     return items

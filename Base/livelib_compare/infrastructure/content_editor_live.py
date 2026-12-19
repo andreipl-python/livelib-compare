@@ -755,9 +755,17 @@ class ContentEditor:
                     ":not([data-value='0'])"
                 )
                 opt_count = opts.count()
+                seen_values = set()
                 for oi in range(min(opt_count, 8)):
                     txt = (opts.nth(oi).text_content() or "").strip()
                     val = opts.nth(oi).get_attribute("data-value") or ""
+                    # Дубликаты work_id в выдаче не нужны: одно произведение
+                    # встречается несколько раз с одинаковым score и только
+                    # засоряет список вариантов в premod UI
+                    if val and val in seen_values:
+                        continue
+                    if val:
+                        seen_values.add(val)
                     detailed = score_content_option_detailed(
                         txt, score_title, filter_author, translator,
                         strict_author=strict_author,

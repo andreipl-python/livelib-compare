@@ -139,6 +139,27 @@ def test_research_items_error_contract_is_http200_with_results_key(client):
     assert resp.get_json() == {"error": "book_url и items обязательны", "results": {}}
 
 
+def test_research_items_valid_payload_creates_task(client):
+    # регрессия: endpoint использовал несуществующий container.launch_content
+    # вместо container.content_tasks и падал с 500 на валидном запросе
+    resp = client.post(
+        "/research_items",
+        json={"book_url": BOOK, "items": [{"title": "Упрямый капитан Росс"}]},
+    )
+    assert resp.status_code == 200
+    assert "task_id" in resp.get_json()
+
+
+def test_update_content_preview_valid_payload_creates_task(client):
+    # та же регрессия launch_content во втором endpoint
+    resp = client.post(
+        "/update_content_preview",
+        json={"url": BOOK, "items": [{"title": "Дружба"}]},
+    )
+    assert resp.status_code == 200
+    assert "task_id" in resp.get_json()
+
+
 # ── Typed payloads передаются внутрь ──
 
 

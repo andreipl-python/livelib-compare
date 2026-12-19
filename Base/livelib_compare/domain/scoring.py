@@ -206,8 +206,12 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
         s -= 500
         breakdown.append(("title", -500, "название не совпало"))
 
-    # Length penalty capped at 150
-    length_penalty = min(len(txt), 150)
+    # Length penalty capped at 150. Точное совпадение названия не штрафуется:
+    # опция уже валидирована самим совпадением, а штраф системно занижал
+    # score правильных произведений с длинными строками выдачи (автор+жанр),
+    # что в безавторном сценарии съедало отрыв от чужих работ
+    exact_title = any(pts == 500 for comp, pts, _n in breakdown if comp == "title")
+    length_penalty = 0 if exact_title else min(len(txt), 150)
     s -= length_penalty
     if length_penalty:
         breakdown.append(("length", -length_penalty, "штраф за длину строки опции"))

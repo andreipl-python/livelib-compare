@@ -76,7 +76,7 @@ def api_research_items():
     ключа research_results.
     """
     payload = parse_research_items_payload(request.json or {})
-    task_id = get_container().launch_content.launch_research(
+    task_id = get_container().content_tasks.launch_research(
         payload.book_url, payload.items
     )
     return jsonify({"task_id": task_id})
@@ -99,7 +99,7 @@ def api_update_content_preview():
     /results/<task_id> до появления ключа update_preview.
     """
     payload = parse_update_content_payload(request.json or {})
-    task_id = get_container().launch_content.launch_update_preview(
+    task_id = get_container().content_tasks.launch_update_preview(
         payload.url, payload.items
     )
     return jsonify({"task_id": task_id})

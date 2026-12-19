@@ -138,6 +138,9 @@ RE_AUTHOR_FULLNAME = re.compile(
 RE_AUTHOR_INITIALS = re.compile(
     r"^((?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
 )
+RE_AUTHOR_CAPS_TITLE = re.compile(
+    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\s+([А-ЯЁA-Z]{2,}.*)$"
+)
 RE_PAGE_REF = re.compile(r",?\s*стр\.\s*\d+(?:\s*[-–—]\s*\d+)?")
 RE_TRAILING_PAGE = re.compile(r"[\s.…·,*]{2,}\d{1,4}\s*$")
 RE_ANGLE_BRACKETS = re.compile(r"<([^>]+)>")
