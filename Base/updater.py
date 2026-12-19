@@ -15,6 +15,7 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,26 @@ import time
 import urllib.request
 
 from config import APP_VERSION
+
+# ── IPv4-first для исходящих соединений ──
+# На машинах с битым IPv6 (ISP выдаёт адрес, но трафик не ходит) браузеры
+# незаметно работают через Happy Eyeballs, а Python пробует IPv6 первым
+# и умирает по таймауту — при этом пользователь уверен, что «интернет есть».
+# Предпочтение IPv4 ничего не ломает: все используемые хосты (github,
+# livelib, telegram) доступны по IPv4.
+_orig_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_first_getaddrinfo(*args, **kwargs):
+    infos = _orig_getaddrinfo(*args, **kwargs)
+    infos.sort(key=lambda info: 0 if info[0] == socket.AF_INET else 1)
+    return infos
+
+
+def prefer_ipv4():
+    """Однократно подменяет getaddrinfo на вариант с IPv4 в начале списка."""
+    if socket.getaddrinfo is not _ipv4_first_getaddrinfo:
+        socket.getaddrinfo = _ipv4_first_getaddrinfo
 
 GITHUB_REPO = "andreipl-python/livelib-compare"
 API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -139,6 +160,7 @@ def _fetch_latest_release_fallback():
 
 def check_for_update():
     """Однократная проверка обновления; возвращает актуальное состояние."""
+    prefer_ipv4()
     _set(state="checking", error=None)
     try:
         tag, asset_url, page_url = _fetch_latest_release()
@@ -199,6 +221,7 @@ def start_download():
     # ссылка на installer в состоянии сохраняется
     if state["state"] not in ("available", "error") or not url or not url.startswith("http"):
         return False
+    prefer_ipv4()
     dest = os.path.join(
         tempfile.gettempdir(), f"LiveLibCompare-{state['latest']}-setup.exe"
     )

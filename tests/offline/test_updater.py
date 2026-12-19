@@ -144,3 +144,23 @@ def test_download_template_matches_release_naming():
     """Шаблон ссылки повторяет схему именования release.py/installer.iss."""
     url = updater.DOWNLOAD_TEMPLATE.format("3.2.10", "3.2.10")
     assert url.endswith("/download/v3.2.10/LiveLibCompare-3.2.10-setup.exe")
+
+
+def test_ipv4_first_sorting(monkeypatch):
+    """IPv4-адреса идут первыми, IPv6 сохраняются в конце как fallback."""
+    import socket as _socket
+
+    v4 = (_socket.AF_INET, 1, 2, "", ("1.2.3.4", 443))
+    v6 = (_socket.AF_INET6, 1, 2, "", ("::1", 443, 0, 0))
+    monkeypatch.setattr(updater, "_orig_getaddrinfo", lambda *a, **k: [v6, v4, v6])
+    result = updater._ipv4_first_getaddrinfo("host", 443)
+    assert result[0] == v4
+    assert len(result) == 3
+
+    updater.prefer_ipv4()
+    assert _socket.getaddrinfo is updater._ipv4_first_getaddrinfo
+    # повторный вызов не оборачивает дважды
+    updater.prefer_ipv4()
+    assert _socket.getaddrinfo is updater._ipv4_first_getaddrinfo
+    # глобальный monkeypatch не должен протекать в другие тесты
+    _socket.getaddrinfo = updater._orig_getaddrinfo
