@@ -18,6 +18,9 @@
 let pollTimer=null;
 let pollIntervalMs=30000;
 let applying=false;
+// версия сервера при загрузке страницы: если позже сервер начнёт отвечать
+// другой версией — приложение обновилось и перезапустилось, страница устарела
+let serverVersion=null;
 
 function el(id){return document.getElementById(id);}
 
@@ -46,11 +49,23 @@ function setProgress(pct){
 }
 
 async function refresh(){
-    if(applying)return;
     let st;
     try{
         st=await LLC.api.updateStatus();
     }catch(e){return;}
+    // watchdog перезапуска: сервер отвечает другой версией — значит приложение
+    // уже обновлено и запущено заново, а эта страница принадлежит старому UI.
+    // Перезагружаемся, чтобы подхватить свежий интерфейс; проверка стоит
+    // раньше флага applying, который иначе навсегда блокирует обновление баннера
+    if(st.current){
+        if(serverVersion===null){
+            serverVersion=st.current;
+        }else if(st.current!==serverVersion){
+            location.reload();
+            return;
+        }
+    }
+    if(applying)return;
     if(st.state==='available'){
         show('Доступна новая версия '+st.latest+' (у вас '+st.current+')','Скачать обновление');
         setProgress(null);
