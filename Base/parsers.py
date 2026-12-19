@@ -1105,6 +1105,7 @@ def run_author_parser(url, with_series, log_queue, result_holder, cancel_event):
         result_holder["books"] = all_books
         result_holder["author_name"] = author_name
         result_holder["source_url"] = url
+        result_holder["with_series"] = bool(with_series)
 
         log_queue.put("[+] Готово!")
         log_queue.put("__DONE__")

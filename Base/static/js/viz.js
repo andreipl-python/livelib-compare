@@ -23,6 +23,36 @@ let vizViewMode='grid';
 let vizUndoStack=[];      // {book, index}
 let vizUndoTimer=null;
 let _vizDrag=null;
+let vizWithSeries=true;   // собраны ли результаты с догрузкой серий
+
+/* Определение признака «с сериями»: явный ключ результатов/сохранения
+   в приоритете; для старых записей без ключа — эвристика по наличию
+   непустых серий хотя бы у одной книги */
+function resolveWithSeries(data,books){
+    if(typeof data.with_series==='boolean')return data.with_series;
+    return (books||[]).some(b=>b.series&&b.series.trim());
+}
+
+/* Видимость серийных контролов и бейджа в зависимости от vizWithSeries */
+function applyVizSeriesVisibility(){
+    const selS=document.getElementById('viz-filter-series');
+    if(selS){
+        selS.style.display=vizWithSeries?'':'none';
+        if(!vizWithSeries)selS.value='';
+    }
+    const sort=document.getElementById('viz-sort');
+    if(sort){
+        const opt=[...sort.options].find(o=>o.value==='series');
+        if(opt)opt.hidden=!vizWithSeries;
+        if(!vizWithSeries&&sort.value==='series')sort.value='default';
+    }
+    const badge=document.getElementById('viz-series-badge');
+    if(badge){
+        badge.style.display='';
+        badge.textContent=vizWithSeries?'с сериями':'без серий';
+        badge.classList.toggle('viz-badge-off',!vizWithSeries);
+    }
+}
 
 function startAuthorParsing(){
     const url=document.getElementById('viz-url-input').value.trim();
@@ -58,8 +88,10 @@ function loadVizResults(taskId){
         vizAuthorName=data.author_name||'';
         vizSourceUrl=data.source_url||'';
         vizSaveId=null;
+        vizWithSeries=resolveWithSeries(data,vizBooks);
         disableInputs(false);
         document.getElementById('viz-title').textContent=vizAuthorName?('Автор: '+vizAuthorName):'Автор';
+        applyVizSeriesVisibility();
         updateVizSaveButton(false);
         populateVizFilters();
         applyVizFilters();
@@ -292,7 +324,7 @@ function vizConfirmSave(){
     const name=document.getElementById('save-name-input').value.trim();
     if(!name){document.getElementById('save-name-input').style.borderColor='var(--red)';return}
     document.getElementById('save-name-input').style.borderColor='';
-    const body={name,author_name:vizAuthorName,source_url:vizSourceUrl,books:vizBooks};
+    const body={name,author_name:vizAuthorName,source_url:vizSourceUrl,books:vizBooks,with_series:vizWithSeries};
     if(vizSaveId)body.id=vizSaveId;
     LLC.api.saveViz(body)
     .then(data=>{
@@ -310,7 +342,9 @@ function loadVizSaved(id){
         vizAuthorName=data.author_name||'';
         vizSourceUrl=data.source_url||'';
         vizSaveId=data.id;
+        vizWithSeries=resolveWithSeries(data,vizBooks);
         document.getElementById('viz-title').textContent=vizAuthorName?('Автор: '+vizAuthorName):'Автор';
+        applyVizSeriesVisibility();
         updateVizSaveButton(true);
         populateVizFilters();
         applyVizFilters();

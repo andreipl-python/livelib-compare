@@ -207,7 +207,8 @@
         "source_url": "string",
         "books": "array of author_book_item",
         "created_at": "YYYY-MM-DD HH:MM:SS",
-        "updated_at": "YYYY-MM-DD HH:MM:SS"
+        "updated_at": "YYYY-MM-DD HH:MM:SS",
+        "with_series": "boolean"
       },
       "notes": []
     },
@@ -378,12 +379,14 @@
       "result_keys": [
         "books",
         "author_name",
-        "source_url"
+        "source_url",
+        "with_series"
       ],
       "result_shapes": {
         "books": "array of author_book_item",
         "author_name": "string",
-        "source_url": "string"
+        "source_url": "string",
+        "with_series": "boolean — собраны ли результаты с догрузкой серий"
       }
     },
     "fill_content": {

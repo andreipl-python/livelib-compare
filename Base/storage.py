@@ -231,6 +231,7 @@ def save_viz(body):
         "author_name": body.get("author_name", "") or old_data.get("author_name", ""),
         "source_url": body.get("source_url", "") or old_data.get("source_url", ""),
         "books": books if books else old_data.get("books", []),
+        "with_series": body.get("with_series", old_data.get("with_series", True)),
         "created_at": created_at,
         "updated_at": now,
         "schema_version": VIZ_SCHEMA_VERSION,

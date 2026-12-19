@@ -446,6 +446,7 @@ def test_save_viz_creates_canonical_record(viz_dir):
         "author_name": "Автор",
         "source_url": "source-url",
         "books": [{"title": "Book"}],
+        "with_series": True,
         "created_at": result["updated_at"],
         "updated_at": result["updated_at"],
         "schema_version": 1,
@@ -926,3 +927,28 @@ def test_logs_download_is_in_memory_and_leaves_no_temp_files(client, log_file, m
 def test_logs_download_empty_logs_returns_404(client, log_file):
     response = client.get("/logs/download")
     assert response.status_code == 404
+
+
+def test_save_viz_with_series_roundtrip_and_update_preserves(viz_dir):
+    """with_series сохраняется из body; при обновлении без ключа берётся старое значение."""
+    result, error = storage.save_viz(
+        {
+            "id": "viz-ns",
+            "name": "Без серий",
+            "author_name": "Автор",
+            "source_url": "u",
+            "books": [{"title": "B"}],
+            "with_series": False,
+        }
+    )
+    assert error is None
+    assert _read_json(viz_dir / "viz-ns.json")["with_series"] is False
+
+    # обновление без ключа with_series — значение не теряется
+    result, error = storage.save_viz(
+        {"id": "viz-ns", "name": "Без серий 2", "author_name": "", "source_url": "", "books": []}
+    )
+    assert error is None
+    record = _read_json(viz_dir / "viz-ns.json")
+    assert record["with_series"] is False
+    assert record["name"] == "Без серий 2"
