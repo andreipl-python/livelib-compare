@@ -27,7 +27,7 @@ from config import APP_VERSION
 GITHUB_REPO = "andreipl-python/livelib-compare"
 API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 INSTALLER_PREFIX = "LiveLibCompare-"
-CHECK_TIMEOUT = 10
+CHECK_TIMEOUT = 15
 
 # Состояния: idle → checking → none|available → downloading → ready → applying
 # error — сбой сети/скачивания, приложение продолжает работать
@@ -107,14 +107,49 @@ def _fetch_latest_release():
     return tag, asset_url, page_url
 
 
+RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
+DOWNLOAD_TEMPLATE = (
+    f"https://github.com/{GITHUB_REPO}/releases/download/v{{}}/"
+    "LiveLibCompare-{}-setup.exe"
+)
+
+
+def _fetch_latest_release_fallback():
+    """Запасной канал через HTML-страницу релизов.
+
+    github.com/releases/latest перенаправляет на /releases/tag/vX.Y.Z —
+    версия извлекается из финального URL, ссылка на установщик
+    реконструируется по шаблону (release.py всегда называет asset одинаково).
+    Работает, когда недоступен именно api.github.com: пользователь при этом
+    может спокойно скачивать релизы через браузер с github.com.
+    """
+    req = urllib.request.Request(
+        RELEASES_PAGE,
+        headers={"User-Agent": f"LiveLibCompare/{APP_VERSION}"},
+    )
+    with urllib.request.urlopen(req, timeout=CHECK_TIMEOUT) as resp:
+        final_url = resp.geturl()
+    if "/releases/tag/" not in final_url:
+        return None, None, None
+    tag = final_url.rsplit("/releases/tag/", 1)[1].strip("/").lstrip("vV")
+    if not tag:
+        return None, None, None
+    return tag, DOWNLOAD_TEMPLATE.format(tag, tag), final_url
+
+
 def check_for_update():
     """Однократная проверка обновления; возвращает актуальное состояние."""
     _set(state="checking", error=None)
     try:
         tag, asset_url, page_url = _fetch_latest_release()
     except Exception as exc:
-        _set(state="error", error=f"нет связи с сервером обновлений ({exc.__class__.__name__})")
-        return get_state()
+        # основной API недоступен — пробуем запасной канал через github.com
+        try:
+            tag, asset_url, page_url = _fetch_latest_release_fallback()
+        except Exception:
+            detail = str(exc) or exc.__class__.__name__
+            _set(state="error", error=f"нет связи с сервером обновлений ({exc.__class__.__name__}: {detail[:120]})")
+            return get_state()
     if not tag or not is_newer(tag, APP_VERSION):
         _set(state="none", latest=tag or None, installer=None, release_url=page_url)
         return get_state()

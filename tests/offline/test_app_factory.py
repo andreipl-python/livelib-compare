@@ -141,11 +141,37 @@ def test_entrypoint_frozen_path_delegates_to_tray_runner(monkeypatch):
     monkeypatch.setattr(app_module, "app", fake_app)
     monkeypatch.setattr(app_module, "log_startup", fake_log_startup)
     monkeypatch.setattr(tray, "run_with_tray", fake_run_with_tray)
+    # single-instance mutex изолирован от реальной системы: запущенный
+    # exe на машине разработчика не должен влиять на offline-тест
+    monkeypatch.setattr("single_instance.acquire_mutex", lambda: True)
     monkeypatch.setattr(sys, "_MEIPASS", str(ROOT / "frozen"), raising=False)
 
     app_module.main()
 
     assert calls == [("log_startup",), ("tray", fake_app, 5000)]
+
+
+def test_entrypoint_second_instance_only_opens_window(monkeypatch):
+    """Повторный запуск exe: mutex занят — окно открывается, сервер не стартует."""
+    import app as app_module
+    import tray
+
+    calls = []
+
+    monkeypatch.setattr(app_module, "log_startup", lambda: calls.append(("log",)))
+    monkeypatch.setattr(
+        tray, "run_with_tray", lambda *a: calls.append(("tray",))
+    )
+    monkeypatch.setattr("single_instance.acquire_mutex", lambda: False)
+    monkeypatch.setattr(
+        "appwindow.open_app_window", lambda url: calls.append(("open", url))
+    )
+    monkeypatch.setattr(sys, "_MEIPASS", str(ROOT / "frozen"), raising=False)
+
+    app_module.main()
+
+    assert ("tray",) not in calls
+    assert ("open", "http://127.0.0.1:5000") in calls
 
 
 def test_target_package_skeleton_layers_are_importable():

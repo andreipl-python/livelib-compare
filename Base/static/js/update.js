@@ -123,7 +123,7 @@ async function manualCheck(){
             if(msg){
                 if(st.state==='available'||st.state==='ready')msg.textContent='есть новая версия '+st.latest;
                 else if(st.state==='none')msg.textContent='у вас последняя версия';
-                else if(st.state==='error')msg.textContent='нет связи с сервером обновлений';
+                else if(st.state==='error')msg.textContent=st.error||'нет связи с сервером обновлений';
                 else msg.textContent='';
             }
         }catch(e){if(msg)msg.textContent='';}

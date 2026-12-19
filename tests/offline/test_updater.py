@@ -55,6 +55,7 @@ def test_check_network_error(monkeypatch):
         raise OSError("offline")
 
     monkeypatch.setattr(updater, "_fetch_latest_release", boom)
+    monkeypatch.setattr(updater, "_fetch_latest_release_fallback", boom)
     state = updater.check_for_update()
     assert state["state"] == "error"
     assert state["error"]
@@ -110,3 +111,36 @@ def test_apply_conflict_when_not_ready(client):
         headers={"Host": "127.0.0.1:5000"},
     )
     assert resp.status_code == 409
+
+
+def test_fallback_used_when_api_fails(monkeypatch):
+    """api.github.com недоступен — срабатывает html-канал github.com."""
+    def boom():
+        raise OSError("api blocked")
+
+    monkeypatch.setattr(updater, "_fetch_latest_release", boom)
+    monkeypatch.setattr(
+        updater,
+        "_fetch_latest_release_fallback",
+        lambda: ("99.0.0", updater.DOWNLOAD_TEMPLATE.format("99.0.0", "99.0.0"), "https://example.com"),
+    )
+    state = updater.check_for_update()
+    assert state["state"] == "available"
+    assert state["latest"] == "99.0.0"
+
+
+def test_error_when_both_channels_fail(monkeypatch):
+    def boom():
+        raise OSError("offline")
+
+    monkeypatch.setattr(updater, "_fetch_latest_release", boom)
+    monkeypatch.setattr(updater, "_fetch_latest_release_fallback", boom)
+    state = updater.check_for_update()
+    assert state["state"] == "error"
+    assert "нет связи" in state["error"]
+
+
+def test_download_template_matches_release_naming():
+    """Шаблон ссылки повторяет схему именования release.py/installer.iss."""
+    url = updater.DOWNLOAD_TEMPLATE.format("3.2.10", "3.2.10")
+    assert url.endswith("/download/v3.2.10/LiveLibCompare-3.2.10-setup.exe")

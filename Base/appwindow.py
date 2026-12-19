@@ -64,6 +64,33 @@ def find_app_browser():
 WINDOW_TITLE = "LiveLib — Сравнение изданий"
 
 
+def force_dark_titlebar(hwnd):
+    """Тёмная строка заголовка окна через DwmSetWindowAttribute.
+
+    DWMWA_USE_IMMERSIVE_DARK_MODE работает на Windows 10 1809+ и Windows 11
+    независимо от темы системы: пользователь со светлой Windows всё равно
+    получает тёмный интерфейс приложения целиком. Вызов cross-process —
+    в худшем случае молча не сработает, поведение не ухудшится.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        value = ctypes.c_int(1)
+        # 20 — Windows 11 и поздние Windows 10; 19 — ранние сборки Win10
+        for attr in (20, 19):
+            hr = dwmapi.DwmSetWindowAttribute(
+                hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)
+            )
+            if hr == 0:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def activate_existing_window(title=WINDOW_TITLE):
     """Выводит на передний план уже открытое app-окно. True, если найдено.
 
@@ -98,6 +125,7 @@ def activate_existing_window(title=WINDOW_TITLE):
     if not found:
         return False
     hwnd = found[0]
+    force_dark_titlebar(hwnd)
     SW_RESTORE = 9
     u32.ShowWindow(hwnd, SW_RESTORE)
     # SetForegroundWindow часто блокируется для фоновых процессов —
@@ -128,8 +156,51 @@ def open_app_window(url):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            _paint_titlebar_when_window_appears()
             return True
         except OSError:
             pass
     webbrowser.open(url)
     return False
+
+
+def _paint_titlebar_when_window_appears():
+    """Ждёт появления app-окна и применяет тёмный заголовок."""
+    import threading
+    import time
+
+    def worker():
+        for _ in range(40):
+            time.sleep(0.25)
+            if _paint_first_matching_window():
+                return
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def _paint_first_matching_window(title=WINDOW_TITLE):
+    """Находит app-окно по точному заголовку и красит строку заголовка."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    u32 = ctypes.windll.user32
+    found = []
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def callback(hwnd, lparam):
+        length = u32.GetWindowTextLengthW(hwnd)
+        if length:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            u32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value == title:
+                found.append(hwnd)
+                return False
+        return True
+
+    u32.EnumWindows(enum_proc(callback), 0)
+    if not found:
+        return False
+    force_dark_titlebar(found[0])
+    return True
