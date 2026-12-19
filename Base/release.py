@@ -194,10 +194,14 @@ def publish_with_token(tag, installer):
     print("[release] asset загружен:", name)
 
 
-def publish(tag, installer):
-    # релиз должен существовать на GitHub — пушим коммит и тег
+def push_refs(tag):
+    """Лёгкий пуш коммитов и тега — работает и через медленную сеть."""
     run(["git", "push", "origin", "main"], cwd=REPO_ROOT)
     run(["git", "push", "origin", tag], cwd=REPO_ROOT)
+
+
+def publish(tag, installer):
+    push_refs(tag)
     if gh_cli_available():
         publish_with_gh(tag, installer)
     else:
@@ -220,7 +224,17 @@ def main():
         return
     version = read_version()
     tag = git_tag(version)
-    publish(tag, installer)
+    if "--publish" in args:
+        publish(tag, installer)
+    else:
+        # только лёгкий пуш: загрузка 49 МБ установщика через медленную сеть
+        # (VPN) надолго подвисает — публикация выполняется отдельной командой
+        # `release.py --publish` в быстрой сети
+        push_refs(tag)
+        print(
+            "[release] сборка и пуш готовы; публикация (загрузка установщика): "
+            "venv312\\Scripts\\python.exe Base\\release.py --publish"
+        )
 
 
 if __name__ == "__main__":
