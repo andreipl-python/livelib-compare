@@ -87,3 +87,14 @@ def test_no_one_time_scripts_in_root():
         if f.is_file() and (f.name.startswith("_") and f.name.endswith(".py") or f.name.startswith("C:Temp"))
     ]
     assert stray == [], f"одноразовые файлы в корне: {stray}"
+
+def test_release_pipeline_cleans_build_outputs_after_publish():
+    """release.py убирает build/ и dist/ после успешной публикации,
+    чтобы инвариант чистоты дерева не падал после каждого релиза."""
+    src = (ROOT / "Base" / "release.py").read_text(encoding="utf-8")
+    assert "def cleanup_build_outputs" in src
+    # вызов — именно в publish (после загрузки), а не в build: до публикации
+    # артефакты нужны для повторной попытки
+    publish_body = src.split("def publish(", 1)[1]
+    assert "cleanup_build_outputs()" in publish_body
+

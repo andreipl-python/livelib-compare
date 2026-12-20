@@ -200,6 +200,24 @@ def push_refs(tag):
     run(["git", "push", "origin", tag], cwd=REPO_ROOT)
 
 
+def cleanup_build_outputs():
+    """Убирает регенерируемые артефакты сборки после успешной публикации.
+
+    Установщик к этому моменту уже на GitHub — локальные build/ и dist/
+    только ломают инвариант чистоты дерева
+    (test_no_stray_build_artifacts_in_tree). Вызывается строго после
+    успешной загрузки: при падении публикации артефакты остаются
+    для повторной попытки.
+    """
+    import shutil
+    for name in ("build", "dist"):
+        path = os.path.join(BASE_DIR, name)
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+            print(f"[release] убрано Base/{name} — пересоздаётся сборкой, "
+                  "установщик доступен в GitHub Releases")
+
+
 def publish(tag, installer):
     push_refs(tag)
     if gh_cli_available():
@@ -207,6 +225,7 @@ def publish(tag, installer):
     else:
         publish_with_token(tag, installer)
     print(f"[release] опубликовано: https://github.com/{GITHUB_REPO}/releases/tag/{tag}")
+    cleanup_build_outputs()
 
 
 def main():
