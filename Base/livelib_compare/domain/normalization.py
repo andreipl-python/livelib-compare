@@ -9,15 +9,16 @@ import re
 
 from config import (
     _GENRE_TAGS,
-    _NONFICTION_GENRES,
     RE_ANGLE_BRACKETS,
     RE_ASTERISKS,
     RE_AUTHOR_CAPS_TITLE,
     RE_AUTHOR_FULLNAME,
     RE_AUTHOR_INITIALS,
+    RE_AUTHOR_NAME_PATRONYMIC,
     RE_DOT_LEADERS,
     RE_INCIPIT_PAREN,
     RE_PAGE_REF,
+    RE_PAGES_TAIL,
     RE_QUOTED_START,
     RE_ROMAN_PREFIX,
     RE_SPACED_YEAR_LINE,
@@ -53,6 +54,18 @@ def normalize_content_list(raw_text):
             if digits.isdigit() and 1000 <= int(digits) <= 2100:
                 cleaned = cleaned[m_year.end() :]
         cleaned = RE_DOT_LEADERS.sub("", cleaned)
+
+        # Страницы из библиографической записи «с. 9-10» в конце строки —
+        # данные содержания сборника, а не мусор: извлекаются в поле pages
+        # и возвращаются при заполнении на LiveLib. Латинская «c.» — для
+        # OCR-текстов (FineReader часто подменяет кириллическую «с»).
+        pages = ""
+        m_pages = RE_PAGES_TAIL.search(cleaned)
+        if m_pages:
+            pages = re.sub(r"\s*[-–—]\s*", "-", m_pages.group(1))
+            pages = re.sub(r"\s*,\s*", ", ", pages)
+            cleaned = cleaned[: m_pages.start()].strip().rstrip(",;.")
+
         cleaned = RE_PAGE_REF.sub("", cleaned)
         cleaned = RE_TRAILING_PAGE.sub("", cleaned)
         cleaned = RE_ASTERISKS.sub(" ", cleaned)
@@ -90,7 +103,9 @@ def normalize_content_list(raw_text):
         author = ""
         title = cleaned
 
-        m = RE_AUTHOR_FULLNAME.match(cleaned)
+        m = RE_AUTHOR_NAME_PATRONYMIC.match(cleaned)
+        if not m:
+            m = RE_AUTHOR_FULLNAME.match(cleaned)
         if not m:
             m = RE_AUTHOR_INITIALS.match(cleaned)
         if not m:
@@ -107,12 +122,9 @@ def normalize_content_list(raw_text):
         search = title
         search = RE_ROMAN_PREFIX.sub("", search)
 
-        had_nonfiction_genre = False
         for g in _GENRE_TAGS:
             pattern = r"\s*\(" + re.escape(g) + r"\w*\)"
             if re.search(pattern, search, re.IGNORECASE):
-                if g in _NONFICTION_GENRES:
-                    had_nonfiction_genre = True
                 search = re.sub(pattern, "", search, flags=re.IGNORECASE)
 
         search = RE_PAGE_REF.sub("", search)
@@ -152,12 +164,34 @@ def normalize_content_list(raw_text):
                 search = search[:paren]
 
         search = search.strip().rstrip(",;.")
+
+        def _strip_outer_quotes(text):
+            pairs = {"«": "»", "\u201c": "\u201d", "\u201e": "\u201c", '"': '"'}
+            if len(text) >= 2 and text[0] in pairs and text[-1] == pairs[text[0]]:
+                return text[1:-1].strip()
+            return text
+
+        search = _strip_outer_quotes(search)
         # Strip trailing punctuation that may confuse LiveLib search
         score_title = search
         search_clean = re.sub(r"[!?…]+$", "", search).strip()
 
-        if had_nonfiction_genre and author:
-            search_clean = author + ". " + search_clean
+
+        # Сигналы качества разбора для подсветки строк в премодерации:
+        # человек не обязан глазами проверять каждую строку — машина знает,
+        # где сомневалась, и обязана сказать.
+        warnings = []
+        alpha_len = len([c for c in search_clean if c.isalpha()])
+        if 0 < alpha_len < 4:
+            warnings.append(
+                "подозрительно короткий поисковый запрос — вероятно, разбор сломан"
+            )
+        if not author and re.match(
+            r"^[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+\.", original
+        ):
+            warnings.append(
+                "строка начинается похожим на автора образцом, но автор не распознан"
+            )
 
         items.append(
             {
@@ -168,6 +202,8 @@ def normalize_content_list(raw_text):
                 "score_title": score_title,
                 "search_alt": search_alt,
                 "translator": translator,
+                "pages": pages,
+                "warnings": warnings,
                 "is_separator": False,
             }
         )

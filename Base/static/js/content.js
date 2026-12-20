@@ -47,6 +47,7 @@ function goToCopyContent(sourceUrl,targetUrl){
 }
 /* ===== CONTENT FILL ===== */
 let contentNormalizedItems=[];
+let showTranslatorColPreview=false;
 function normalizeContent(){
     const url=document.getElementById('content-url-input').value.trim();
     const worksText=document.getElementById('content-works-input').value.trim();
@@ -74,19 +75,31 @@ function normalizeContent(){
 function renderContentPreview(){
     const tbl=document.getElementById('content-preview-table');
     const D=LLC.ui.dt;
-    let html='<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:32%"><col><col style="width:150px"><col style="width:180px"><col style="width:64px"></colgroup>'
-        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th><th>Переводчик</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
+    // колонка переводчика автоскрывается, когда пуста у всех строк — в многоавторских
+    // сборниках переводчиков нет вовсе, а пустая колонка съедает ширину
+    const anyTr=contentNormalizedItems.some(it=>(it.translator||'').trim());
+    const showTr=anyTr||showTranslatorColPreview;
+    let html=(!showTr?'<div class="tr-toggle"><button class="link-btn" data-action="toggle-translator-col-preview">переводчиков нет — показать колонку</button></div>':'')
+        +'<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:30%"><col>'
+        +(showTr?'<col style="width:130px">':'')
+        +'<col style="width:74px"><col style="width:180px"><col style="width:64px"></colgroup>'
+        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th>'
+        +(showTr?'<th>Переводчик</th>':'')
+        +'<th>Страницы</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
     contentNormalizedItems.forEach((it,i)=>{
         const type=D.typeOf(it);
         const raw=escHtml(it.search_title||it.title||'');
         const shown=!raw?'':type==='sep'?D.sep(raw):type==='text'?`<span class="c-dim">${raw}</span>`:`<span class="fw5">${raw}</span>`;
         const orig=escHtml(it.original||'');
-        html+=`<tr class="t-${type}${type!=='work'?' row-service':''}" data-ci="${i}">`
+        const warns=(it.warnings||[]).filter(Boolean);
+        const warnHtml=warns.length?`<span class="warn-ico" title="${escHtml(warns.join('\n'))}">!</span>`:'';
+        html+=`<tr class="t-${type}${type!=='work'?' row-service':''}${warns.length?' row-warn':''}" data-ci="${i}">`
             +D.grip('cnt-drag-handle','ci',i)
-            +`<td class="c-num">${i+1}</td>`
+            +`<td class="c-num">${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}</td>`
-            +`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`
+            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${D.authorLine(it)}</td>`
+            +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`:'')
+            +`<td id="cnt-pg-${i}" class="cell-edit c-dim" data-action="edit-pages" data-arg="${i}" title="Страницы в сборнике, например 9-10">${D.editable(escHtml(it.pages||''))}</td>`
             +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`
             +`<td class="c-actions">${D.ib('insert-content-item',i,'plus','Вставить строку ниже','ib-accent')}${D.ib('remove-content-item',i,'x','Удалить строку','ib-red')}</td>`
             +'</tr>';
@@ -125,6 +138,17 @@ function editTranslator(idx){
     const cur=contentNormalizedItems[idx].translator||'';
     cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid #e67e22;border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')this.blur()" onblur="saveTranslatorEdit(${idx},this.value)" autofocus>`;
     cell.querySelector('input').focus();
+}
+function editPages(idx){
+    const cell=document.getElementById('cnt-pg-'+idx);
+    if(!cell||cell.querySelector('input'))return;
+    const cur=contentNormalizedItems[idx].pages||'';
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;padding:3px 6px;font-size:12px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')this.blur()" onblur="savePagesEdit(${idx},this.value)" autofocus>`;
+    cell.querySelector('input').focus();
+}
+function savePagesEdit(idx,val){
+    contentNormalizedItems[idx].pages=val.trim();
+    renderContentPreview();
 }
 function saveTranslatorEdit(idx,val){
     contentNormalizedItems[idx].translator=val.trim();
@@ -209,6 +233,8 @@ function doContentFill(url){
 // LLC-075 bindings: делегированные обработчики динамической разметки
 LLC.bindings.register('edit-content-item',(e,el)=>editContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-translator',(e,el)=>editTranslator(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('edit-pages',(e,el)=>editPages(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('toggle-translator-col-preview',()=>{showTranslatorColPreview=!showTranslatorColPreview;renderContentPreview()});
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));
 LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(el.dataset.arg,10)));

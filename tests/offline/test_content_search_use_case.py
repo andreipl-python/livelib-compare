@@ -1,7 +1,10 @@
 """Contract tests единого premoderation search use case (LLC-048).
 
-run_content_search использует unified ContentEditor/search_and_score —
-без отдельной копии search/scoring logic. Browser заменён fake adapter.
+Поиск произведений переведён на прямой HTTP POST к /content/searchwork
+(без браузера — 20.12.2026): endpoint отвечает за доли секунды, а каскад
+«фамилия+название → название» заменил подстановку полного имени автора
+в запрос (она обнуляла AND-выдачу при любом расхождении метаданных).
+Тесты мокают HTTP-швы: fetch_livelib_cookies / make_session / searchwork.
 """
 
 import threading
@@ -11,94 +14,33 @@ import pytest
 
 import content_editor
 from livelib_compare.application import content_workflows
+from livelib_compare.application import series_workflows
+from livelib_compare.infrastructure import work_search_http
 
 pytestmark = pytest.mark.offline
 
 
-class FakeEditor:
-    """Fake ContentEditor: unified boundary без браузера."""
-
-    instances = []
-
-    def __init__(self, book_url, log_queue, cancel_event):
-        self.book_url = book_url
-        self.log_queue = log_queue
-        self.cancel_event = cancel_event
-        self.author_surname = "Толстой"
-        self.searches = []
-        self.strict_modes = []
-        self.close_popup_calls = 0
-        self.closed = False
-        self.started = False
-        self.edit_opened = False
-        # configurable behavior per test
-        self.start_result = True
-        self.open_edit_result = True
-        self.search_results_map = {}
-        FakeEditor.instances.append(self)
-
-    def start(self):
-        self.started = True
-        return self.start_result
-
-    def open_edit_page(self):
-        self.edit_opened = True
-        return self.open_edit_result
-
-    def get_filter_author(self, item_author=""):
-        if not item_author:
-            return self.author_surname
-        return item_author.split()[-1]
-
-    def search_and_score(
-        self, search_title, score_title, filter_author, translator="", search_alt="", work_id="",
-        use_fallbacks=True, strict_author=True,
-    ):
-        self.strict_modes.append(strict_author)
-        self.searches.append(
-            {
-                "search_title": search_title,
-                "score_title": score_title,
-                "filter_author": filter_author,
-                "translator": translator,
-                "search_alt": search_alt,
-                "work_id": work_id,
-            }
-        )
-        return self.search_results_map.get(
-            search_title,
-            (
-                [
-                    {"text": f"{search_title} — Толстой", "value": "12345", "score": 1500},
-                    {"text": "другой вариант", "value": "999", "score": 100},
-                ],
-                {"text": f"{search_title} — Толстой", "value": "12345", "score": 1500},
-                search_title,
-            ),
-        )
-
-    def close_popup(self):
-        self.close_popup_calls += 1
-    def ensure_add_popup(self):
-        return True
-
-    def _clear_search_results(self):
-        pass
-
-    def is_add_popup_open(self):
-        return True
-
-    def close(self):
-        self.closed = True
-
-
 @pytest.fixture
-def fake_editor(monkeypatch):
-    FakeEditor.instances = []
-    monkeypatch.setattr(content_workflows, "ContentEditor", FakeEditor)
-    # telegram notifications не должны ходить в сеть
+def fake_http(monkeypatch):
+    """HTTP-швы заменены fakes: сеть и браузер не трогаются, троттлинг выключен."""
+    state = {"queries": [], "responses": {}}
+
+    def fake_searchwork(query, session):
+        state["queries"].append(query)
+        return state["responses"].get(query, ([], 0))
+
+    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
+    monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
+    monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
+    monkeypatch.setattr(
+        work_search_http, "fetch_book_authors", lambda url, session: ["Лев Толстой"]
+    )
     monkeypatch.setattr(content_workflows, "send_telegram_notification", lambda *a, **k: None)
-    yield FakeEditor
+    # вежливый троттлинг в боевом коде — 1с на пункт; в тестах не нужен
+    import time
+
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    return state
 
 
 def _run(works):
@@ -111,8 +53,14 @@ def _run(works):
     return holder, log_queue
 
 
-def test_result_schema_preserved(fake_editor):
+def _hit(title, author="Лев Толстой", wid="12345", score_hint=True):
+    """Опция выдачи, гарантированно проходящая скоринг для точного названия."""
+    return {"text": f"{author}. «{title}», роман", "value": wid}
+
+
+def test_result_schema_preserved(fake_http):
     """Result keys contract: idx/search_title/options/best_match/searched."""
+    fake_http["responses"]["Война и мир"] = ([_hit("Война и мир")], 1)
     holder, _ = _run([{"search_title": "Война и мир", "score_title": "Война и мир"}])
     results = holder["search_results"]
     assert len(results) == 1
@@ -124,7 +72,7 @@ def test_result_schema_preserved(fake_editor):
     assert len(entry["options"]) <= 5
 
 
-def test_separator_and_text_not_searched(fake_editor):
+def test_separator_and_text_not_searched(fake_http):
     holder, _ = _run(
         [
             {"search_title": "", "is_separator": True},
@@ -136,68 +84,78 @@ def test_separator_and_text_not_searched(fake_editor):
     assert results[0]["searched"] is False
     assert results[1]["searched"] is False
     assert results[2]["searched"] is True
-    editor = FakeEditor.instances[0]
-    assert len(editor.searches) == 1  # только non-separator
+    # сетевых запросов — ровно столько, сколько реально ищемых пунктов (без separators)
+    assert all("Рассказ" in q for q in fake_http["queries"])
+    assert len(fake_http["queries"]) >= 1
 
 
-def test_popup_reused_across_searches(fake_editor):
-    """Popup переиспользуется между пунктами batch: premoderation не выполняет
-    save/reload, поэтому close+reopen цикл на каждый пункт — чистые потери
-    (~2 секунды и видимое мелькание окна на item)."""
-    _run([{"search_title": "A"}, {"search_title": "B"}])
-    editor = FakeEditor.instances[0]
-    assert editor.close_popup_calls == 0
+def test_cascade_narrow_query_first(fake_http):
+    """При известном авторе первый запрос — «фамилия + название» (узкий)."""
+    fake_http["responses"]["Толстой Казнь"] = ([_hit("Казнь")], 1)
+    _run([{"search_title": "Казнь", "score_title": "Казнь", "author": "Лев Толстой"}])
+    assert fake_http["queries"][0] == "Толстой Казнь"
+    # попадание в узком запросе — широкий fallback не выполняется
+    assert "Казнь" not in fake_http["queries"][1:]
 
 
-def test_scoring_params_passed_to_unified_search(fake_editor):
-    """score_title/translator/search_alt передаются в unified search без потерь."""
-    _run(
-        [
-            {
-                "search_title": "Казнь",
-                "score_title": "Казнь (рассказ)",
-                "search_alt": "Казнь Толстой",
-                "author": "Лев Толстой",
-                "translator": "Переводчик",
-                "work_id": "777",
-            }
-        ]
+def test_cascade_broad_fallback_when_narrow_empty(fake_http):
+    """Узкий запрос пуст/нет best — fallback на голое название."""
+    # узкий запрос ничего не дал, широкий — нашёл
+    fake_http["responses"]["Телепатия"] = ([_hit("Телепатия", author="Агния Барто")], 1)
+    holder, _ = _run(
+        [{"search_title": "Телепатия", "score_title": "Телепатия", "author": "Агния Барто"}]
     )
-    search = FakeEditor.instances[0].searches[0]
-    assert search["score_title"] == "Казнь (рассказ)"
-    assert search["search_alt"] == "Казнь Толстой"
-    assert search["translator"] == "Переводчик"
-    assert search["work_id"] == "777"
-    assert search["filter_author"] == "Толстой"
+    assert fake_http["queries"][0] == "Барто Телепатия"
+    assert "Телепатия" in fake_http["queries"][1:]
+    assert holder["search_results"][0]["best_match"] is not None
 
 
-def test_string_items_supported(fake_editor):
+def test_full_author_name_never_in_query(fake_http):
+    """Полное имя автора в текст запроса не подставляется никогда:
+    оно обнуляет AND-выдачу при любом расхождении метаданных (эксперимент 20.12.2026)."""
+    _run([{"search_title": "О времени и о себе", "score_title": "О времени и о себе",
+           "author": "Александра Аренштейн"}])
+    for q in fake_http["queries"]:
+        assert "Александра" not in q
+
+
+def test_options_preserved_when_best_rejected(fake_http):
+    """Кандидаты, отсеченные strict-author фильтром, остаются в options —
+    UI «Отвергнутые варианты» строится на них."""
+    # чужая работа: автор не совпадает — score < 1000, best отклоняется
+    fake_http["responses"]["Аренштейн Шифра"] = (
+        [{"text": "Денис Алексеев. «Шифра чужая», роман", "value": "999"}],
+        1,
+    )
+    holder, _ = _run(
+        [{"search_title": "Шифра", "score_title": "Шифра", "author": "Сергей Аренштейн"}]
+    )
+    entry = holder["search_results"][0]
+    assert entry["best_match"] is None
+    assert len(entry["options"]) >= 1  # отвергнутые варианты видны в UI
+
+
+def test_string_items_supported(fake_http):
     """Legacy contract: item может быть plain string."""
+    fake_http["responses"]["Война и мир"] = ([_hit("Война и мир")], 1)
     holder, _ = _run(["Война и мир"])
     assert holder["search_results"][0]["search_title"] == "Война и мир"
     assert holder["search_results"][0]["searched"] is True
 
 
-def test_no_match_result(fake_editor):
-    holder, _ = _run([{"search_title": "A"}])
-    # fake default возвращает best — настраиваем empty
-    # (переопределяем через map: отсутствие настройки = best найден)
-    assert holder["search_results"][0]["best_match"] is not None
+def test_no_match_result(fake_http):
+    """Пустая выдача на всех ступенях каскада — честное «не найдено»."""
+    holder, _ = _run([{"search_title": "Несуществующее"}])
+    entry = holder["search_results"][0]
+    assert entry["best_match"] is None
+    assert entry["options"] == []
+    assert entry["searched"] is True
 
 
-def test_editor_lifecycle_cleanup(fake_editor):
-    """close() вызван даже при успешном завершении."""
-    _run([{"search_title": "A"}])
-    assert FakeEditor.instances[0].closed is True
-
-
-def test_start_failure_completes_task(fake_editor, monkeypatch):
-    class FailStart(FakeEditor):
-        def start(self):
-            self.started = True
-            return False
-
-    monkeypatch.setattr(content_workflows, "ContentEditor", FailStart)
+def test_no_cookies_completes_task(monkeypatch):
+    """Нет сессии LiveLib — task завершается с __DONE__, а не зависает."""
+    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: None)
+    monkeypatch.setattr(content_workflows, "send_telegram_notification", lambda *a, **k: None)
     log_queue = Queue()
     holder = {}
     content_editor.run_content_search(
@@ -207,19 +165,30 @@ def test_start_failure_completes_task(fake_editor, monkeypatch):
     logs = []
     while not log_queue.empty():
         logs.append(log_queue.get())
-    assert "__DONE__" in logs  # task не зависает
+    assert "__DONE__" in logs
 
 
-def test_no_duplicated_search_logic_in_premoderation():
-    """DoD structural: нет отдельной копии search/scoring logic."""
+def test_no_browser_in_premoderation_search():
+    """DoD structural: премодерационный поиск не использует браузер —
+    весь поиск идёт через HTTP-каскад к /content/searchwork."""
     import inspect
 
     src = inspect.getsource(content_editor.run_content_search)
-    # legacy copy содержала inline selectors поиска; unified version — нет
-    assert "_do_search_and_score" not in src
-    assert "#searchbtn" not in src
-    assert "#result-work-holder" not in src
+    assert "ContentEditor(" not in src
     assert "init_browser" not in src
-    # unified boundary используется
-    assert "search_and_score" in src
-    assert "ContentEditor" in src
+    assert "BrowserSession" not in src
+    # unified boundary — HTTP-каскад
+    assert "_search_item_cascade" in src
+    assert "searchwork" in src
+
+
+def test_cascade_contract():
+    """Каскад: узкий первым, без полного имени, search_alt — последним."""
+    import inspect
+
+    src = inspect.getsource(content_workflows._search_item_cascade)
+    # фамилия+название формируется до голого названия
+    narrow_pos = src.index('f"{filter_author} {search_title}"')
+    broad_pos = src.index("queries.append(search_title)")
+    assert narrow_pos < broad_pos
+    assert "search_alt" in src

@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+"""Разбор оглавлений многоавторских сборников.
+
+Регрессионный полигон — реальное оглавление детского сборника (формат
+«Автор. Название (жанр), с. NN-NN»), на котором разбор массово ломался:
+страницы оставались в поисковом запросе, отчество «П.» съедалось как
+пометка переводчика, формат «Имя О. Фамилия» не распознавался.
+"""
+
+import pytest
+
+from text_processing import normalize_content_list
+
+pytestmark = pytest.mark.offline
+
+
+def _single(text):
+    items = normalize_content_list(text)
+    assert len(items) == 1
+    return items[0]
+
+
+@pytest.mark.parametrize(
+    ("raw", "author", "search", "pages"),
+    [
+        (
+            "Лев Кассиль. Бумбараш зовет на сбор (приложение), с.4-6",
+            "Лев Кассиль",
+            "Бумбараш зовет на сбор",
+            "4-6",
+        ),
+        (
+            "Яков Аким. История глиняной дудочки (рассказ), с. 9-10",
+            "Яков Аким",
+            "История глиняной дудочки",
+            "9-10",
+        ),
+        (
+            "Сергей П. Алексеев. Шифра (микрорассказ), с. 13",
+            "Сергей П. Алексеев",
+            "Шифра",
+            "13",
+        ),
+        (
+            "Сергей П. Алексеев. Валерик и Петька (отрывок), с. 15-22",
+            "Сергей П. Алексеев",
+            "Валерик и Петька",
+            "15-22",
+        ),
+        (
+            "Сергей Ф. Антонов. Вредный жук (рассказ), с. 25-28",
+            "Сергей Ф. Антонов",
+            "Вредный жук",
+            "25-28",
+        ),
+        (
+            "Агния Барто. Телепатия (стихотворение), с. 46",
+            "Агния Барто",
+            "Телепатия",
+            "46",
+        ),
+    ],
+)
+def test_anthology_lines_parse_clean(raw, author, search, pages):
+    item = _single(raw)
+    assert item["author"] == author
+    assert item["search_title"] == search
+    assert item["pages"] == pages
+    assert item["translator"] == ""
+    assert item["warnings"] == []
+
+
+def test_patronymic_initial_is_not_a_translator_note():
+    """«П.» в отчестве — не пометка перевода: регрессия потери данных,
+    при которой от строки оставалось только имя «Сергей», а фамилия
+    автора уезжала в поле переводчика."""
+    item = _single("Сергей П. Алексеев. Шифра (рассказ), с. 13")
+    assert item["translator"] == ""
+    assert item["author"] == "Сергей П. Алексеев"
+    assert item["search_title"] != "Сергей"
+
+
+def test_real_translator_still_extracted():
+    item = _single("Сонет. Перевод Л. Шапиро")
+    assert item["translator"] == "Шапиро"
+    assert item["search_title"] == "Сонет"
+
+
+def test_single_page_not_half_eaten():
+    """«с. 46» извлекается целиком: раньше trailing-page regex съедал
+    только «. 46», оставляя мусор «Телепатия, с» в поисковом запросе."""
+    item = _single("Агния Барто. Телепатия (стихотворение), с. 46")
+    assert item["search_title"] == "Телепатия"
+    assert item["pages"] == "46"
+
+
+def test_pages_range_with_spaces_normalized():
+    item = _single("Яков Аким. В путь (рассказ), с. 21 – 23")
+    assert item["pages"] == "21-23"
+
+
+def test_legacy_str_format_also_captured():
+    item = _single("В дороге, стр. 21-23")
+    assert item["pages"] == "21-23"
+    assert item["search_title"] == "В дороге"
+
+
+def test_latin_c_from_ocr_accepted():
+    """FineReader подменяет кириллическую «с» латинской «c»."""
+    item = _single("Яков Аким. В путь (рассказ), c. 9-10")
+    assert item["pages"] == "9-10"
+
+
+def test_dot_leader_trailing_number_still_stripped_without_pages():
+    """«В дороге .... 23» — без явного «с.» страницы не извлекаются,
+    но по-прежнему вычищаются из запроса."""
+    item = _single("В дороге .... 23")
+    assert item["search_title"] == "В дороге"
+    assert item["pages"] == ""

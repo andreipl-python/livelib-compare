@@ -145,10 +145,16 @@ RE_AUTHOR_FULLNAME = re.compile(
 RE_AUTHOR_INITIALS = re.compile(
     r"^((?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
 )
+RE_AUTHOR_NAME_PATRONYMIC = re.compile(
+    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z]\.){1,2}\s+[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
+)
 RE_AUTHOR_CAPS_TITLE = re.compile(
     r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\s+([А-ЯЁA-Z]{2,}.*)$"
 )
 RE_PAGE_REF = re.compile(r",?\s*стр\.\s*\d+(?:\s*[-–—]\s*\d+)?")
+RE_PAGES_TAIL = re.compile(
+    r",?\s*(?:стр|[cс])\.\s*(\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)*)\s*$"
+)
 RE_TRAILING_PAGE = re.compile(r"[\s.…·,*]{2,}\d{1,4}\s*$")
 RE_ANGLE_BRACKETS = re.compile(r"<([^>]+)>")
 RE_ASTERISKS = re.compile(r"\s*\*+\s*")
@@ -158,10 +164,9 @@ RE_SPACED_YEAR_LINE = re.compile(
 )
 RE_SPACED_YEAR_PREFIX = re.compile(r"^(\d{1,2}(?:\s+\d{1,2}){2,})\s+")
 RE_TRANSLATOR = re.compile(
-    r"(?:перевод(?:чик)?|пер\.|п\.)\s+"
+    r"(?:(?i:перевод(?:чик)?|пер\.)|п\.)\s+"
     r"(?:с\s+[а-яё]+\s+)?"
-    r"((?:[А-ЯЁ]\.\s*){0,2}[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё]+)?)",
-    re.IGNORECASE,
+    r"((?:[А-ЯЁ]\.\s*){0,2}[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё]+)?)"
 )
 RE_INCIPIT_PAREN = re.compile(r"\(«([^»]+)»\)")
 RE_QUOTED_START = re.compile(r'^[«"„]')

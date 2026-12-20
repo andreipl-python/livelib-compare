@@ -434,11 +434,19 @@ const dt={
         return `<button class="ib ${cls||''}" data-action="${action}" data-arg="${idx}" title="${title}" aria-label="${title}"${disabled?' disabled':''}>${ICONS[icon]}</button>`;
     },
     /* содержимое редактируемой ячейки: клик по ячейке открывает поле ввода */
+    /* строка прозрачности нормализации: по какому автору идёт поиск и как —
+       фильтром, в тексте запроса (nonfiction) или унаследован от раздела */
+    authorLine:function(it){
+        if(!it||!it.author)return '';
+        let t='автор: '+escHtml(it.author);
+        if(it.author_inherited)t+=' · по разделу';
+        return '<div class="pm-author">'+t+'</div>';
+    },
     editable:function(html,emptyLabel){
         return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+'<span class="pen" aria-hidden="true">&#9998;</span>';
     },
     /* текст разделителя */
-    sep:function(text){return `<span class="sep-title">${text||'&nbsp;'}</span>`},
+    sep:function(text){return `<span class="sep-title">------ ${text||''} ------</span>`},
     typeOf:function(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':'work'},
     /* бейдж уверенности совпадения по score */
     confidence:function(score,detail){

@@ -972,17 +972,59 @@ def run_content_search(
     выполняется через `ContentEditor` — без отдельной устаревшей копии
     search/scoring logic. Result keys и thresholds сохранены.
     """
-    editor = ContentEditor(book_url, log_queue, cancel_event)
     try:
-        if not editor.start():
+        # Поиск произведений — прямой HTTP без браузера: endpoint
+        # /content/searchwork обслуживает тот же popup редактора, но отвечает
+        # за доли секунды и не требует окон. Cookies — из профиля приложения.
+        from livelib_compare.application.series_workflows import (
+            fetch_livelib_cookies,
+        )
+        from livelib_compare.infrastructure.work_search_http import (
+            fetch_book_authors,
+            make_session,
+            searchwork,
+        )
+
+        cookies = fetch_livelib_cookies()
+        if not cookies:
+            log_queue.put(
+                "[!] Нет сессии LiveLib (cookies не прочитаны) — "
+                "нужен вход в браузерном профиле приложения"
+            )
             log_queue.put("__DONE__")
             return
+        session = make_session(cookies)
 
-        if not editor.open_edit_page():
-            log_queue.put("__DONE__")
-            return
+        # авторы книги — для наследования фильтра безавторными строками
+        page_authors = fetch_book_authors(book_url, session)
+        book_surname = ""
+        if page_authors:
+            book_surname = page_authors[0].split()[-1]
+            if len(page_authors) == 1:
+                log_queue.put(f"[+] Автор: {page_authors[0]}")
+            else:
+                log_queue.put(
+                    f"[+] Соавторы ({len(page_authors)}): "
+                    f"{', '.join(page_authors[:5])}"
+                    f"{'...' if len(page_authors) > 5 else ''}"
+                )
 
-        log_queue.put(f"[*] Поиск {len(works)} пунктов...\n")
+        def _filter_author(item_author):
+            """Семантика ContentEditor.get_filter_author без браузера."""
+            if not item_author:
+                if len(page_authors) <= 1:
+                    return book_surname
+                return ""
+            parts = item_author.split()
+            surname = parts[-1] if parts else ""
+            if surname and book_surname:
+                if surname.lower().replace("ё", "е") == book_surname.lower().replace(
+                    "ё", "е"
+                ):
+                    return book_surname
+            return surname
+
+        log_queue.put(f"[*] Поиск {len(works)} пунктов (HTTP)...\n")
         log_queue.put(f"[phase:search] Поиск — {len(works)} пунктов")
 
         search_results = []
@@ -1025,24 +1067,22 @@ def run_content_search(
                 )
                 continue
 
+            if idx > 1:
+                import time as _time
+
+                _time.sleep(1.0)  # вежливый троттлинг между пунктами
             log_queue.put(f"[{idx}/{total}] {search_title}")
 
-            filter_author = editor.get_filter_author(item_author)
+            filter_author = _filter_author(item_author)
             if filter_author:
                 log_queue.put(f"  [debug] filter_author={filter_author}")
 
             try:
-                options_list, best, _winning_query = editor.search_and_score(
-                    search_title,
-                    score_title,
-                    filter_author,
-                    translator=item_translator,
-                    search_alt=search_alt,
-                    work_id=work_id,
-                    strict_author=bool(item_author),
+                options_list, best = _search_item_cascade(
+                    session, searchwork, search_title, score_title,
+                    filter_author, item_translator, search_alt, work_id,
+                    log_queue, strict_author=bool(item_author),
                 )
-                # premoderation не заполняет: popup остаётся открытым и
-                # переиспользуется следующим пунктом — нет save/reload циклов
                 search_results.append(
                     {
                         "idx": idx - 1,
@@ -1077,10 +1117,6 @@ def run_content_search(
                         "searched": True,
                     }
                 )
-                try:
-                    editor.close_popup()
-                except Exception:
-                    pass
 
         result_holder["search_results"] = search_results
         log_queue.put(f"\n[+] Поиск завершён: {len(search_results)} пунктов")
@@ -1093,8 +1129,97 @@ def run_content_search(
         log_queue.put(f"\n[!] Критическая ошибка: {e}")
         send_telegram_notification(f"❌ Ошибка премодерации: {e}")
         log_queue.put("__DONE__")
-    finally:
-        editor.close()
+
+
+def _search_item_cascade(
+    session, searchwork, search_title, score_title,
+    filter_author, item_translator, search_alt, work_id,
+    log_queue, strict_author=True,
+):
+    """Каскад запросов к /content/searchwork: узкий — первый.
+
+    AND-матчинг LiveLib: каждое слово запроса сужает выдачу. Поэтому при
+    известном авторе первым идёт «фамилия + название» (точность: 17 вместо
+    6323 шумовых результатов — эксперимент 20.12.2026), при неудаче —
+    fallback на голое название (отзывчивость), затем search_alt. Полное имя
+    автора в текст запроса не подставляется никогда: оно обнуляет выдачу при
+    любом расхождении метаданных, а фильтрацию честно выполняет скоринг.
+    """
+    import time
+
+    from livelib_compare.infrastructure.content_editor_live import (
+        _clean_search_query,
+    )
+
+    queries = []
+    if filter_author:
+        queries.append(f"{filter_author} {search_title}")
+    if search_title not in queries:
+        queries.append(search_title)
+    if search_alt and search_alt not in queries:
+        queries.append(search_alt)
+    queries = [_clean_search_query(q) for q in queries]
+
+    # кэш подтверждённых соответствий — как в browser-пути
+    cached_wid = None
+    try:
+        from livelib_compare.infrastructure.match_cache import get_match_cache
+
+        cached_wid = get_match_cache().get(score_title, filter_author)
+    except Exception:
+        pass
+
+    first_options = []
+    for qi, query in enumerate(queries):
+        if qi:
+            time.sleep(1.0)  # троттлинг между fallback-запросами
+        log_queue.put(f"  [debug] query='{query}'")
+        options, _total = searchwork(query, session)
+        scored = []
+        for o in options:
+            sc = score_content_option(
+                o["text"], score_title, filter_author, item_translator
+            )
+            scored.append({**o, "score": sc})
+        scored.sort(key=lambda x: -x["score"])
+        if scored and not first_options:
+            first_options = scored
+
+        best = scored[0] if scored else None
+        if best and filter_author and strict_author and best["score"] < 1000:
+            best = None
+        if best and best["score"] < 0:
+            best = None
+
+        # прямое попадание по известному work_id
+        if not best and work_id:
+            for o in scored:
+                if o["value"] == work_id:
+                    best = o
+                    break
+        # кэш: подтверждённое ранее соответствие в этой выдаче
+        if not best and cached_wid:
+            for o in scored:
+                if o["value"] == cached_wid:
+                    best = o
+                    log_queue.put(
+                        f"  [cache] подтверждённое соответствие: work_id={cached_wid}"
+                    )
+                    break
+
+        if best:
+            if cached_wid is None and best["score"] >= 1000:
+                try:
+                    from livelib_compare.infrastructure.match_cache import (
+                        get_match_cache,
+                    )
+
+                    get_match_cache().put(score_title, filter_author, best["value"])
+                except Exception:
+                    pass
+            return scored, best
+
+    return first_options, None
 
 
 def run_update_preview(book_url, items, log_queue, result_holder, cancel_event):
@@ -1759,25 +1884,43 @@ def run_copy_content(source_url, target_url, log_queue, result_holder, cancel_ev
 def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
     """Re-search one or more items как background task (LLC-049).
 
-    Единый search/scoring через `ContentEditor` — без отдельной копии logic.
-    Logical result сохранён: results mapping str(idx) → {options[:5], best_match};
-    research выполняет single search без fallback-chain, как legacy sync version.
+    HTTP-каскад как в премодерационном поиске (без браузера): тот же
+    `_search_item_cascade` гарантирует, что перепоиск и первоначальный поиск
+    дают согласованные результаты. Logical result сохранён: mapping
+    str(idx) → {options[:5], best_match}.
     """
     log_info(f"[run_research_items] url={book_url} items={len(items)}")
     results = {}
-    editor = ContentEditor(book_url, log_queue, cancel_event)
     try:
-        if not editor.start():
-            result_holder["research_results"] = results
-            log_queue.put("__DONE__")
-            return
+        from livelib_compare.application.series_workflows import (
+            fetch_livelib_cookies,
+        )
+        from livelib_compare.infrastructure.work_search_http import (
+            fetch_book_authors,
+            make_session,
+            searchwork,
+        )
 
-        if not editor.open_edit_page():
+        cookies = fetch_livelib_cookies()
+        if not cookies:
+            log_queue.put("[!] Нет сессии LiveLib (cookies не прочитаны)")
             result_holder["research_results"] = results
             log_queue.put("__DONE__")
             return
+        session = make_session(cookies)
+
+        page_authors = fetch_book_authors(book_url, session)
+        book_surname = page_authors[0].split()[-1] if page_authors else ""
+
+        def _filter_author(item_author):
+            if not item_author:
+                return book_surname if len(page_authors) <= 1 else ""
+            parts = item_author.split()
+            return parts[-1] if parts else ""
 
         log_queue.put(f"[phase:search] Поиск — {len(items)} пунктов")
+        import time as _time
+
         for res_i, item in enumerate(items, 1):
             if cancel_event.is_set():
                 log_queue.put("[!] Отменено пользователем.")
@@ -1793,25 +1936,17 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
                 results[str(idx)] = {"options": [], "best_match": None}
                 continue
 
+            if res_i > 1:
+                _time.sleep(1.0)  # вежливый троттлинг, как в основном поиске
             log_queue.put(f"[{res_i}/{len(items)}] {search_title[:60]}")
 
             try:
-                filter_author = editor.get_filter_author(item_author)
-                # research: single search без fallback retries (legacy semantics)
-                options_list, best, _wq = editor.search_and_score(
-                    search_title,
-                    score_title,
-                    filter_author,
-                    translator=item_translator,
-                    use_fallbacks=False,
-                    strict_author=bool(item_author),
+                filter_author = _filter_author(item_author)
+                options_list, best = _search_item_cascade(
+                    session, searchwork, search_title, score_title,
+                    filter_author, item_translator, "", "",
+                    log_queue, strict_author=bool(item_author),
                 )
-
-                for oi, opt in enumerate(options_list[:3]):
-                    log_info(
-                        f"[research] idx={idx} opt{oi}: score={opt['score']} "
-                        f"filter_author={filter_author} text={opt['text'][:80]}"
-                    )
                 log_info(
                     f"[research] idx={idx} result={'MATCH:'+best['text'][:60] if best else 'NONE'} "
                     f"opts={len(options_list)}"
@@ -1821,17 +1956,12 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
                     "best_match": best,
                 }
 
-            except Exception:
+            except Exception as e:
+                log_info(f"[research] idx={idx} error: {e}")
                 results[str(idx)] = {"options": [], "best_match": None}
-                try:
-                    editor.close_popup()
-                except Exception:
-                    pass
 
-    except Exception:
-        pass
-    finally:
-        editor.close()
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка перепоиска: {e}")
 
     result_holder["research_results"] = results
     log_queue.put("__DONE__")

@@ -1,4 +1,9 @@
-"""Contract tests research_items background workflow (LLC-049)."""
+"""Contract tests research_items background workflow (LLC-049).
+
+Перепоиск переведён на HTTP-каскад (без браузера — 20.12.2026): тот же
+`_search_item_cascade`, что и в премодерационном поиске, — результаты
+перепоиска согласованы с первоначальным поиском.
+"""
 
 import threading
 from queue import Queue
@@ -6,61 +11,32 @@ from queue import Queue
 import pytest
 
 import content_editor
-from livelib_compare.application import content_workflows
+from livelib_compare.application import series_workflows
+from livelib_compare.infrastructure import work_search_http
 
 pytestmark = pytest.mark.offline
 
 
-class FakeEditor:
-    instances = []
-
-    def __init__(self, book_url, log_queue, cancel_event):
-        self.book_url = book_url
-        self.log_queue = log_queue
-        self.cancel_event = cancel_event
-        self.author_surname = "Толстой"
-        self.searches = []
-        self.closed = False
-        self.close_popup_calls = 0
-        FakeEditor.instances.append(self)
-
-    def start(self):
-        return True
-
-    def open_edit_page(self):
-        return True
-
-    def get_filter_author(self, item_author=""):
-        return self.author_surname
-
-    def search_and_score(self, search_title, score_title, filter_author, translator="", search_alt="", work_id="", use_fallbacks=True, strict_author=True):
-        self.searches.append({"search_title": search_title, "use_fallbacks": use_fallbacks})
-        return (
-            [{"text": f"{search_title} — совпадение", "value": "555", "score": 1200}],
-            {"text": f"{search_title} — совпадение", "value": "555", "score": 1200},
-            search_title,
-        )
-
-    def close_popup(self):
-        self.close_popup_calls += 1
-    def ensure_add_popup(self):
-        return True
-
-    def _clear_search_results(self):
-        pass
-
-    def is_add_popup_open(self):
-        return True
-
-    def close(self):
-        self.closed = True
-
-
 @pytest.fixture
-def fake_editor(monkeypatch):
-    FakeEditor.instances = []
-    monkeypatch.setattr(content_workflows, "ContentEditor", FakeEditor)
-    yield FakeEditor
+def fake_http(monkeypatch):
+    state = {"queries": [], "responses": {}, "fail_on": set()}
+
+    def fake_searchwork(query, session):
+        state["queries"].append(query)
+        if query in state["fail_on"]:
+            raise RuntimeError("search crashed")
+        return state["responses"].get(query, ([], 0))
+
+    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
+    monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
+    monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
+    monkeypatch.setattr(
+        work_search_http, "fetch_book_authors", lambda url, session: ["Лев Толстой"]
+    )
+    import time
+
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    return state
 
 
 def _run(items):
@@ -73,29 +49,38 @@ def _run(items):
     return holder, log_queue
 
 
-def test_logical_result_preserved(fake_editor):
+def _hit(title, author="Лев Толстой", wid="555"):
+    return {"text": f"{author}. «{title}», роман", "value": wid}
+
+
+def test_logical_result_preserved(fake_http):
     """Logical result: mapping str(idx) → {options, best_match} — как legacy sync."""
-    holder, _ = _run([{"idx": 3, "search_title": "Рассказ"}])
+    fake_http["responses"]["Рассказ"] = ([_hit("Рассказ")], 1)
+    holder, _ = _run([{"idx": 3, "search_title": "Рассказ", "author": "Лев Толстой"}])
     results = holder["research_results"]
     assert "3" in results
     assert results["3"]["best_match"]["value"] == "555"
     assert len(results["3"]["options"]) <= 5
 
 
-def test_single_search_without_fallbacks(fake_editor):
-    """Research не использует fallback retries — legacy sync semantics."""
-    _run([{"idx": 0, "search_title": "Казнь"}])
-    search = FakeEditor.instances[0].searches[0]
-    assert search["use_fallbacks"] is False
+def test_research_uses_http_cascade_not_browser():
+    """DoD structural: перепоиск не использует браузер — тот же HTTP-каскад,
+    что и премодерационный поиск, иначе результаты разойдутся."""
+    import inspect
+
+    src = inspect.getsource(content_editor.run_research_items)
+    assert "ContentEditor(" not in src
+    assert "search_and_score" not in src
+    assert "_search_item_cascade" in src
 
 
-def test_empty_search_title_skipped(fake_editor):
+def test_empty_search_title_skipped(fake_http):
     holder, _ = _run([{"idx": 1, "search_title": ""}])
     assert holder["research_results"]["1"] == {"options": [], "best_match": None}
-    assert FakeEditor.instances[0].searches == []
+    assert fake_http["queries"] == []
 
 
-def test_cancellation_breaks_loop(fake_editor):
+def test_cancellation_breaks_loop(fake_http):
     """Research отменяется через cancel_event — требование DoD."""
     cancel = threading.Event()
     cancel.set()
@@ -111,19 +96,12 @@ def test_cancellation_breaks_loop(fake_editor):
     assert holder["research_results"] == {}  # ни один item не обработан
 
 
-def test_editor_cleanup_on_completion(fake_editor):
-    _run([{"idx": 0, "search_title": "A"}])
-    assert FakeEditor.instances[0].closed is True
-
-
-def test_result_written_even_when_editor_start_fails(monkeypatch):
+def test_result_written_even_without_cookies(monkeypatch):
     """Polling contract: ключ research_results появляется даже при failure."""
-    class FailStart(FakeEditor):
-        def start(self):
-            return False
+    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: None)
+    import time
 
-    monkeypatch.setattr(content_workflows, "ContentEditor", FailStart)
-    FakeEditor.instances = []
+    monkeypatch.setattr(time, "sleep", lambda s: None)
     holder, log_queue = _run([{"idx": 0, "search_title": "A"}])
     assert holder["research_results"] == {}
     logs = []
@@ -132,16 +110,10 @@ def test_result_written_even_when_editor_start_fails(monkeypatch):
     assert "__DONE__" in logs
 
 
-def test_error_in_one_item_does_not_stop_others(fake_editor, monkeypatch):
-    """Legacy behavior: ошибка одного item → empty result для него, остальные обрабатываются."""
-    original = FakeEditor.search_and_score
-
-    def flaky(self, search_title, *args, **kwargs):
-        if search_title == "FAIL":
-            raise RuntimeError("search crashed")
-        return original(self, search_title, *args, **kwargs)
-
-    monkeypatch.setattr(FakeEditor, "search_and_score", flaky)
+def test_error_in_one_item_does_not_stop_others(fake_http):
+    """Ошибка одного item → empty result для него, остальные обрабатываются."""
+    fake_http["responses"]["OK"] = ([_hit("OK")], 1)
+    fake_http["fail_on"].add("FAIL")
     holder, _ = _run(
         [{"idx": 0, "search_title": "FAIL"}, {"idx": 1, "search_title": "OK"}]
     )

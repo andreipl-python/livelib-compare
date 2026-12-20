@@ -55,6 +55,8 @@ def test_normalization_simple_item_has_full_current_schema():
         "score_title": "В дороге",
         "search_alt": "",
         "translator": "",
+        "pages": "",
+        "warnings": [],
         "is_separator": False,
     }
 
@@ -110,28 +112,33 @@ def test_normalization_removes_genre_labels(raw, expected_search):
     assert item["score_title"] == expected_search
 
 
-def test_normalization_nonfiction_genre_adds_author_to_search_title_only():
+def test_normalization_nonfiction_genre_does_not_inject_author_into_query():
+    """Nonfiction-жанры НЕ подставляют автора в поисковый запрос: полное имя
+    обнуляет AND-выдачу LiveLib при любом расхождении метаданных. Точность
+    обеспечивает каскад поиска «фамилия+название → название» (20.12.2026)."""
     item = _single_item("Николай Некрасов. Обзор (статья)")
     assert item["author"] == "Николай Некрасов"
     assert item["title"] == "Обзор (статья)"
-    assert item["search_title"] == "Николай Некрасов. Обзор"
+    assert item["search_title"] == "Обзор"
     assert item["score_title"] == "Обзор"
 
 
-def test_normalization_quoted_title_without_remainder_is_preserved():
+def test_normalization_quoted_title_is_unquoted_for_search():
+    """Кавычки вокруг названия обнажаются для поиска: в каталоге они есть,
+    но в запросе — визуальный шум; скоринг работает и без них."""
     raw = "«Когда из мрака заблужденья...»"
     item = _single_item(raw)
     assert item["title"] == raw
-    assert item["search_title"] == raw
-    assert item["score_title"] == raw
+    assert item["search_title"] == "Когда из мрака заблужденья..."
+    assert item["score_title"] == "Когда из мрака заблужденья..."
     assert item["search_alt"] == ""
 
 
 def test_normalization_quoted_title_with_remainder_uses_quote_and_search_alt():
     item = _single_item("«Название» дополнительная часть")
     assert item["title"] == "«Название» дополнительная часть"
-    assert item["search_title"] == "«Название»"
-    assert item["score_title"] == "«Название»"
+    assert item["search_title"] == "Название"
+    assert item["score_title"] == "Название"
     assert item["search_alt"] == "«Название» дополнительная часть"
 
 
@@ -338,7 +345,7 @@ II. «Держать всё время к востоку».............. 36
     items = normalize_content_list(text)
     by_title = {it["search_title"]: it for it in items}
     assert by_title["Упрямый капитан Росс"]["author"] == "Олег Куваев"
-    assert by_title["«Держать всё время к востоку»"]["author"] == "Олег Куваев"
+    assert by_title["Держать всё время к востоку"]["author"] == "Олег Куваев"
     assert by_title["Большая вода"]["author"] == "Борис Горбатов"
     assert by_title["Дружба"]["author"] == "Борис Горбатов"
     assert by_title["Поединок"]["author"] == "Борис Горбатов"

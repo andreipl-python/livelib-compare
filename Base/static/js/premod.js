@@ -20,6 +20,7 @@ let premodSearchResults=[];
 let premodBookUrl='';
 let premodChangedRows=new Set();
 let premodSearching=false;
+let showTranslatorColPremod=false;
 function startContentSearch(){
     const url=document.getElementById('content-url-input').value.trim();
     const err=document.getElementById('error-msg');err.textContent='';
@@ -81,8 +82,15 @@ function renderPremodResults(){
         batchBtn.style.display=changedCount>0?'inline-flex':'none';
         batchBtn.textContent=`Перепоиск изменённых (${changedCount})`;
     }
-    let html='<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:22%"><col style="width:17%"><col style="width:120px"><col><col style="width:180px"><col style="width:88px"></colgroup>'
-        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th><th>Переводчик</th><th>Результат</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
+    const anyTr=contentNormalizedItems.some(it=>(it.translator||'').trim());
+    const showTr=anyTr||showTranslatorColPremod;
+    let html=(!showTr?'<div class="tr-toggle"><button class="link-btn" data-action="toggle-translator-col-premod">переводчиков нет — показать колонку</button></div>':'')
+        +'<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:20%"><col style="width:16%">'
+        +(showTr?'<col style="width:110px">':'')
+        +'<col style="width:70px"><col><col style="width:180px"><col style="width:88px"></colgroup>'
+        +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th>'
+        +(showTr?'<th>Переводчик</th>':'')
+        +'<th>Страницы</th><th>Результат</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
     premodSearchResults.forEach((r,i)=>{
         const ci=contentNormalizedItems[i]||{};
         const type=D.typeOf(r);
@@ -98,18 +106,30 @@ function renderPremodResults(){
                 +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
                 +r.options.map((o,oi)=>`<option value="${oi}"${o.value===r.best_match.value?' selected':''}>${escHtml(o.text.substring(0,120))}</option>`).join('')
                 +'</select>';
-        }else if(isChanged||(!r.options||!r.options.length)&&!r.search_title){
+        }else if(r.options&&r.options.length){
+            // совпадения по автору нет, но кандидаты есть: показываем отвергнутые
+            // варианты — Архивариус решает, прав фильтр или произведение существует
+            result=`<div id="premod-best-${i}"><div class="pm-best"><span class="pm-state pm-none">Не найдено — будет как текст</span></div>`
+                +`<div class="pm-meta"><button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Отвергнутые варианты (${r.options.length})</button></div></div>`
+                +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
+                +'<option value="-1" selected disabled>— выбрать вручную —</option>'
+                +r.options.map((o,oi)=>`<option value="${oi}">${escHtml(o.text.substring(0,120))}</option>`).join('')
+                +'</select>';
+        }else if(isChanged||!r.search_title){
             result='<span class="pm-state pm-need">Нужен перепоиск</span>';
         }else{
             result='<span class="pm-state pm-none">Не найдено — будет как текст</span>';
         }
-        const rowCls=`t-${type}${isChanged?' row-changed':svc?' row-service':''}`;
+        const warns=(ci.warnings||[]).filter(Boolean);
+        const warnHtml=warns.length?`<span class="warn-ico" title="${escHtml(warns.join('\n'))}">!</span>`:'';
+        const rowCls=`t-${type}${isChanged?' row-changed':svc?' row-service':''}${warns.length?' row-warn':''}`;
         html+=`<tr class="${rowCls}" data-pi="${i}">`
             +D.grip('pmod-drag-handle','pi',i)
-            +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${i+1}</td>`
+            +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}</td>`
-            +`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':D.authorLine(ci)}</td>`
+            +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`:'')
+            +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
             +`<td class="c-center">${D.seg('premod-set-type',i,type)}</td>`
             +`<td class="c-actions">${svc?'':D.ib('premod-research-row',i,'search','Повторный поиск','ib-accent')}`
@@ -129,6 +149,8 @@ function premodBestHtml(i){
     if(!best)return '';
     let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best))}`;
     if(r.options&&r.options.length>1)h+=`<button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Другие варианты (${r.options.length-1})</button>`;
+    // ручной выбор из отвергнутых вариантов обратим: возврат к «не найдено»
+    if(r._manualPick)h+=`<button class="link-btn" data-action="premod-reset-pick" data-arg="${i}" title="Сбросить выбор — строка снова будет записана текстом">отменить выбор</button>`;
     return h+'</div>';
 }
 function initPremodDragDrop(){
@@ -161,11 +183,30 @@ function premodToggleOptions(idx){
 }
 function premodChangeOption(idx,optIdx){
     const r=premodSearchResults[idx];
+    const had=!!(r&&r.best_match);
     if(r&&r.options&&r.options[parseInt(optIdx)]){
         r.best_match=r.options[parseInt(optIdx)];
+        // запоминаем ручное происхождение выбора — для ссылки «отменить выбор»
+        r._manualPick=!had;
+        if(!had){
+            // переход «не найдено → выбрано вручную»: меняется вся ячейка результата
+            renderPremodResults();
+            return;
+        }
         const box=document.getElementById('premod-best-'+idx);
         if(box)box.innerHTML=premodBestHtml(idx);
     }
+}
+/* отмена ручного выбора: строка возвращается в состояние «не найдено — как текст»,
+   отвергнутые варианты остаются доступными для повторного выбора */
+function premodResetPick(idx){
+    const r=premodSearchResults[idx];
+    if(!r)return;
+    r.best_match=null;
+    r._manualPick=false;
+    const sel=document.getElementById('premod-sel-'+idx);
+    if(sel)sel.selectedIndex=0;
+    renderPremodResults();
 }
 function premodEditSearch(idx){
     const cell=document.getElementById('premod-search-'+idx);
@@ -176,26 +217,34 @@ function premodEditSearch(idx){
     cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:12px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSaveSearch(${idx},this.value)">`;
     cell.querySelector('input').focus();
 }
+/* нормализация для сравнения правки с оригиналом: невидимые различия
+   (лишние пробелы) не должны навсегда помечать строку как изменённую */
+function _premodNormCmp(s){
+    return (s||'').replace(/\s+/g,' ').trim();
+}
 function premodSaveSearch(idx,val){
     val=val.trim();
     const r=premodSearchResults[idx];
-    if(val && val!==r.search_title){
+    if(val && _premodNormCmp(val)!==_premodNormCmp(r.search_title)){
         r.search_title=val;
         contentNormalizedItems[idx].search_title=val;
         contentNormalizedItems[idx].title=val;
         contentNormalizedItems[idx].score_title=val;
-        // Откат к оригиналу: восстанавливаем результаты первоначального поиска
-        // и снимаем пометку «изменено» — перепоиск не нужен, данные уже есть
+        // Откат к оригиналу: состояние «изменено» вычисляется сравнением
+        // с исходным запросом, а не липким флагом — если текст совпал
+        // с первоначальным, перепоиск не нужен независимо от истории правок
         const orig=r._origSearch;
-        if(orig && val===orig.search_title){
+        if(orig && _premodNormCmp(val)===_premodNormCmp(orig.search_title)){
             r.options=orig.options;
             r.best_match=orig.best_match;
             r.searched=orig.searched;
+            r._manualPick=false;
             premodChangedRows.delete(idx);
         }else{
             r.searched=false;
             r.best_match=null;
             r.options=[];
+            r._manualPick=false;
             premodChangedRows.add(idx);
         }
     }
@@ -208,6 +257,18 @@ function premodEditTranslator(idx){
     if(!cell||cell.querySelector('input'))return;
     cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSaveTranslator(${idx},this.value)">`;
     cell.querySelector('input').focus();
+}
+function premodEditPages(idx){
+    const ci=contentNormalizedItems[idx];
+    const cur=ci.pages||'';
+    const cell=document.getElementById('premod-pg-'+idx);
+    if(!cell||cell.querySelector('input'))return;
+    cell.innerHTML=`<input type="text" value="${escHtml(cur)}" style="width:100%;font-size:11px;padding:3px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSavePages(${idx},this.value)">`;
+    cell.querySelector('input').focus();
+}
+function premodSavePages(idx,val){
+    contentNormalizedItems[idx].pages=val.trim();
+    renderPremodResults();
 }
 function premodSaveTranslator(idx,val){
     val=val.trim();
@@ -222,14 +283,23 @@ function premodChangeType(idx,type){
     const isSep=(type==='sep');
     const isTxt=(type==='text');
     const isWork=(type==='work');
-    premodSearchResults[idx].is_separator=isSep;
-    premodSearchResults[idx].is_text=isTxt;
-    premodSearchResults[idx].is_work=isWork;
+    const r=premodSearchResults[idx];
+    r.is_separator=isSep;
+    r.is_text=isTxt;
+    r.is_work=isWork;
     contentNormalizedItems[idx].is_separator=isSep;
     contentNormalizedItems[idx].is_text=isTxt;
     contentNormalizedItems[idx].is_work=isWork;
-    if(isSep||isTxt){premodChangedRows.delete(idx);premodSearchResults[idx].best_match=null;}
-    else{premodChangedRows.add(idx);}
+    // переключение типа не трогает поисковые данные: best_match и options
+    // сохраняются, поэтому возврат к «произведению» бесплатен и не требует
+    // перепоиска. Перепоиск нужен, только если поисковых данных нет вовсе —
+    // строка никогда не искалась (служебная изначально, вставленная вручную)
+    // либо правка запроса обесценила результаты (searched сброшен)
+    if(isSep||isTxt){
+        premodChangedRows.delete(idx);
+    }else if(!r.searched){
+        premodChangedRows.add(idx);
+    }
     renderPremodResults();
 }
 function premodInsertRow(idx){
@@ -285,6 +355,7 @@ function _doResearch(indices){
             if(isNaN(idx))continue;
             premodSearchResults[idx].options=val.options||[];
             premodSearchResults[idx].best_match=val.best_match||null;
+            premodSearchResults[idx].searched=true;
             premodChangedRows.delete(idx);
         }
         renderPremodResults();
@@ -336,8 +407,11 @@ function doPremodFill(){
 // LLC-075 bindings: делегированные обработчики динамической разметки
 LLC.bindings.register('premod-edit-search',(e,el)=>premodEditSearch(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('toggle-translator-col-premod',()=>{showTranslatorColPremod=!showTranslatorColPremod;renderPremodResults()});
 LLC.bindings.register('premod-insert-row',(e,el)=>premodInsertRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-research-row',(e,el)=>premodResearchRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-toggle-options',(e,el)=>premodToggleOptions(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-reset-pick',(e,el)=>premodResetPick(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-set-type',(e,el)=>premodChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2));
