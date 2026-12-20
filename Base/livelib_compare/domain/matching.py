@@ -131,7 +131,14 @@ def find_candidates(source, rows, used_content_ids=None):
         if not row_norm:
             continue
 
+        # non-work rows на сайте — единый тип «не произведение»: separators и
+        # текстовые строки неразличимы по типу записи (различие — только
+        # тире-оформление названия, срезаемое нормализацией). Source item
+        # is_separator=False может быть записан текстом (force_text) — поэтому
+        # для non-work rows type-совместимость не ограничивает fuzzy.
+        row_is_work = bool(row.work_id)
         same_type = source.is_separator == row.is_section
+        fuzzy_compatible = same_type or not row_is_work
 
         # 2. exact normalized title
         if src_norm == row_norm:
@@ -150,8 +157,8 @@ def find_candidates(source, rows, used_content_ids=None):
             )
             continue
 
-        # fuzzy уровни — только same-type, как в текущем same-type pass
-        if not same_type:
+        # fuzzy уровни — same-type либо non-work row (см. комментарий выше)
+        if not fuzzy_compatible:
             continue
 
         if is_substr_match(src_norm, row_norm):

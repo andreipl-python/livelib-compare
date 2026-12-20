@@ -22,7 +22,7 @@ def test_registry_covers_all_inventory_keys():
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     inventory_keys = sorted(e["key"] for e in inventory["entries"])
     assert keys() == inventory_keys
-    assert len(keys()) == 58
+    assert len(keys()) == 59
 
 
 def test_registry_entries_match_inventory_variants_exactly():

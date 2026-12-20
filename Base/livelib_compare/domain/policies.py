@@ -41,8 +41,11 @@ def _as_row(row):
 def _match_items(items, rows):
     """Сопоставляет items с rows через engine с consume-once semantics.
 
-    Выбор кандидата: best-confidence доступный; при равной confidence —
-    меньшая position (стабильность обеспечена сортировкой engine).
+    Позиционное выравнивание: предпочитаются кандидаты ВПЕРЕДИ последней
+    consume-нутой позиции — сценарий прерванного заполнения (existing =
+    префикс source в том же порядке) выравнивается монотонно, а повторяющиеся
+    названия не перескакивают на уже пройденные строки. Если forward-кандидатов
+    нет, разрешается любой — порядок existing мог быть изменён вручную.
     Возвращает {item_index: best_candidate}, all_candidates для uncertainty
     анализа и список нормализованных rows.
     """
@@ -50,13 +53,31 @@ def _match_items(items, rows):
     used = set()
     best = {}
     all_candidates = {}
+    last_pos = -1
     for index, raw_item in enumerate(items):
         candidates = find_candidates(raw_item, rows, used_content_ids=used)
         all_candidates[index] = candidates
         if candidates:
-            best[index] = candidates[0]
-            used.add(candidates[0].row.content_id)
+            forward = [c for c in candidates if c.row.position > last_pos]
+            chosen = (forward or candidates)[0]
+            best[index] = chosen
+            used.add(chosen.row.content_id)
+            last_pos = max(last_pos, chosen.row.position)
     return best, all_candidates, rows
+
+
+
+def _pages_differ(source_pages, row_pages):
+    """Pages считаются различающимися только по факту: нормализованное
+    сравнение (пробелы/тире/префикс «с.» не значимы). Пустые pages строки при
+    непустых source — расхождение: страницу надо проставить."""
+    def _norm(p):
+        # без regex: domain-слой не должен тащить stdlib re (purity gate)
+        return "".join(
+            ch for ch in (p or "").replace("–", "-").replace("—", "-")
+            if ch.isdigit() or ch == "-"
+        )
+    return _norm(source_pages) != _norm(row_pages)
 
 
 def plan_smart_merge(items, rows):
@@ -107,7 +128,7 @@ def plan_smart_merge(items, rows):
             )
             continue
 
-        if item.pages:
+        if item.pages and _pages_differ(item.pages, candidate.row.pages):
             plan.actions.append(
                 MergeAction(
                     action=MergeActionType.REPLACE,
@@ -116,8 +137,8 @@ def plan_smart_merge(items, rows):
                     target_position=index,
                     confidence=candidate.score,
                     reason=(
-                        f"confirmed match ({candidate.kind.value}) + source pages — "
-                        "обновление pages"
+                        f"confirmed match ({candidate.kind.value}), pages "
+                        f"«{candidate.row.pages or '—'}» → «{item.pages}» — обновление"
                     ),
                 )
             )
@@ -129,7 +150,10 @@ def plan_smart_merge(items, rows):
                     row=candidate.row,
                     target_position=index,
                     confidence=candidate.score,
-                    reason=f"confirmed match ({candidate.kind.value}), source без pages",
+                    reason=(
+                        f"confirmed match ({candidate.kind.value}), "
+                        + ("pages совпадают" if item.pages else "source без pages")
+                    ),
                 )
             )
 

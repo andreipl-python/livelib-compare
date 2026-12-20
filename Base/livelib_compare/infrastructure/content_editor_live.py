@@ -966,10 +966,44 @@ class ContentEditor:
             return False, sel_text
         return True, sel_text
 
+    def update_row_pages_in_place(self, content_id, pages):
+        """Обновить страницы существующей строки через popup редактирования,
+        без удаления и пересоздания. Возвращает True при успехе."""
+        try:
+            row = self.page.locator(f"tr#content-tr{content_id}")
+            edit_link = row.locator("a.action:has-text('редактировать')").first
+            edit_link.click()
+            self.page.wait_for_timeout(1000)
+            pages_input = self.page.locator(
+                "input[name='content\\[pages\\]'], input[name='pages'], #content-pages"
+            )
+            if not (pages_input.count() > 0 and pages_input.first.is_visible(timeout=1000)):
+                self.log_queue.put(f"  [!] Строка {content_id}: поле страниц не найдено в popup")
+                self.close_popup()
+                return False
+            pages_input.first.fill(pages)
+            self.page.wait_for_timeout(200)
+            self.page.locator("input[name='btn_save']").click()
+            self.page.wait_for_timeout(1500)
+            return True
+        except Exception as e:
+            self.log_queue.put(f"  [!] Строка {content_id}: ошибка обновления страниц: {e}")
+            try:
+                self.close_popup()
+            except Exception:
+                pass
+            return False
+
     # ── Read existing content rows ──
 
     def read_existing_rows(self):
-        """Read content rows from the edit page. Returns list of dicts."""
+        """Read content rows from the edit page. Returns list of dicts.
+
+        Разметка подтверждена recon 21.12.2026 (книга 1000741549): у non-work
+        строк td1 = «Название<br>Автор» (автор plain text после <br>) — в title
+        попадает только первая строка, иначе exact matching текстовых строк
+        ломался об автора и merge плодил дубликаты; td2 = «стр. N-N».
+        """
         return self.page.evaluate(
             """
             () => {
@@ -979,11 +1013,36 @@ class ContentEditor:
                     const workLink = tr.querySelector('a[href*="/work/"]');
                     const wm = workLink ? (workLink.getAttribute('href') || '').match(/\\/work\\/(\\d+)/) : null;
                     const workId = wm ? wm[1] : '';
+                    const tds = tr.querySelectorAll('td');
                     const titleTd = tr.querySelectorAll('td.p')[0];
                     let title = '';
-                    if (workLink) { title = workLink.textContent.trim(); }
-                    else if (titleTd) { title = titleTd.textContent.trim().replace(/\\n/g, ' ').replace(/\\s+/g, ' '); }
-                    return { content_id: id, work_id: workId, title: title, is_section: !workLink, position: idx };
+                    let author = '';
+                    if (workLink) {
+                        title = workLink.textContent.trim();
+                        const authorLink = titleTd ? titleTd.querySelector('a.small') : null;
+                        author = authorLink ? authorLink.textContent.trim() : '';
+                    } else if (titleTd) {
+                        // title — содержимое до первого <br>; автор — после него
+                        const before = [], after = [];
+                        let seenBr = false;
+                        for (const node of titleTd.childNodes) {
+                            if (node.nodeName === 'BR') { seenBr = true; continue; }
+                            (seenBr ? after : before).push(node.textContent);
+                        }
+                        title = before.join('').trim().replace(/\\s+/g, ' ');
+                        author = after.join('').trim().replace(/\\s+/g, ' ');
+                    }
+                    const infoTd = tds[2];
+                    const typeInfo = infoTd ? infoTd.textContent.trim().replace(/\\s+/g, ' ') : '';
+                    let pages = '';
+                    const pm = typeInfo.match(/(?:стр\\.|с\\.)\\s*(\\d+(?:\\s*[-–—]\\s*\\d+)?)/)
+                             || typeInfo.match(/\\b(\\d+\\s*[-–—]\\s*\\d+)\\b/);
+                    if (pm) pages = pm[1].replace(/\\s+/g, '');
+                    return {
+                        content_id: id, work_id: workId, title: title, author: author,
+                        type_info: typeInfo, pages: pages,
+                        is_section: !workLink, position: idx
+                    };
                 });
             }
             """

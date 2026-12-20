@@ -1073,6 +1073,20 @@
       "querySelectorAll"
      ],
      "value": "td.p"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelectorAll"
+     ],
+     "value": "td"
+    },
+    {
+     "kind": "embedded_js",
+     "methods": [
+      "querySelector"
+     ],
+     "value": "a.small"
     }
    ],
    "uses": [
@@ -1890,6 +1904,36 @@
       603,
       610,
       612
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.row_edit_action",
+   "description": "строка содержания и ссылка редактирования в ней; in-place обновление страниц через popup",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "tr#content-tr{dynamic}"
+    },
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "a.action:has-text('редактировать')"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "update_row_pages_in_place",
+     "lines": [
+      969
      ]
     }
    ]

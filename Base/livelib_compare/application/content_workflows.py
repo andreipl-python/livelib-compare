@@ -155,8 +155,52 @@ def _smart_merge_content(
         log_queue.put("[+] Содержание полностью совпадает, проверяю порядок...")
         # Skip to reorder phase
     else:
-        # ── PHASE 2: Delete only items being replaced (need re-add with pages) ──
-        replace_delete = [er for a, _, er in actions if a == "replace"]
+        # ── PHASE 2: обновление страниц in-place для REPLACE — без удаления
+        # строк (idempotent resume: гиперссылка/текст остаются на месте, меняются
+        # только страницы). Fallback на delete+re-add только если popup
+        # редактирования не дал обновить поле.
+        replace_items = [(item, er) for a, item, er in actions if a == "replace"]
+        replace_delete = []
+        in_place_done = set()
+        if replace_items:
+            log_queue.put(
+                f"\n[*] Обновляю страницы у {len(replace_items)} пунктов (in-place)..."
+            )
+            updated = 0
+            for item, er in replace_items:
+                if cancel_event.is_set():
+                    log_queue.put("[!] Отменено")
+                    _persist_report()
+                    log_queue.put("__DONE__")
+                    return
+                item_pages = item.get("pages", "") if isinstance(item, dict) else ""
+                log_queue.put(f"  [~] {er['title'][:60]} → стр. {item_pages}")
+                try:
+                    ok = editor.update_row_pages_in_place(er["content_id"], item_pages)
+                except Exception as e:
+                    log_queue.put(f"  [!] Ошибка обновления {er['content_id']}: {e}")
+                    ok = False
+                if ok:
+                    updated += 1
+                    smart_merge_report["phases"]["delete"]["executed"].append(
+                        {
+                            "content_id": str(er["content_id"]),
+                            "title": er["title"][:120],
+                            "in_place_pages": item_pages,
+                        }
+                    )
+                    # обновлено на месте — delete/re-add не нужны, но action
+                    # в отчёте остаётся «replace»: решение planner'а не меняется
+                    in_place_done.add(er["content_id"])
+                else:
+                    replace_delete.append(er)
+            log_queue.put(f"[+] Обновлено на месте: {updated} из {len(replace_items)}")
+            if replace_delete:
+                log_queue.put(
+                    f"[!] {len(replace_delete)} пунктов не удалось обновить — "
+                    "пересоздаю (delete+add)"
+                )
+
         if replace_delete:
             log_queue.put(
                 f"\n[*] Удаляю {len(replace_delete)} пунктов для обновления страниц..."
@@ -202,10 +246,16 @@ def _smart_merge_content(
                 editor.page.wait_for_timeout(2000)
 
         # ── PHASE 3: Add new + replaced items ──
+        # replace, обновлённые in-place, в re-add не идут
         items_to_add = [
             (i, item)
-            for i, (action, item, _) in enumerate(actions)
+            for i, (action, item, matched_er) in enumerate(actions)
             if action in ("add", "replace")
+            and not (
+                action == "replace"
+                and matched_er
+                and matched_er["content_id"] in in_place_done
+            )
         ]
 
         added_works = 0

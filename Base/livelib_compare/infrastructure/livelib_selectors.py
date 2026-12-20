@@ -268,11 +268,17 @@ REGISTRY = {
         risk='high',
         variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#content-tr{dynamic} .handle-drag-content"}]),
     ),
+    'content_edit.row_edit_action': SelectorEntry(
+        key='content_edit.row_edit_action',
+        description='строка содержания и ссылка редактирования в ней; in-place обновление страниц через popup',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "tr#content-tr{dynamic}"}, {"kind": "direct", "methods": ["locator"], "value": "a.action:has-text('редактировать')"}]),
+    ),
     'content_edit.row_title_cell': SelectorEntry(
         key='content_edit.row_title_cell',
         description='страница или popup редактирования содержания; логическая DOM-зависимость текущего кода',
         risk='high',
-        variants=_v([{"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "td.p"}]),
+        variants=_v([{"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "td.p"}, {"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "td"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a.small"}]),
     ),
     'content_edit.rows_js': SelectorEntry(
         key='content_edit.rows_js',

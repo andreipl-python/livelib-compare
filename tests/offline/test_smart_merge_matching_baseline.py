@@ -52,6 +52,7 @@ class FakeEditor:
     def __init__(self, rows):
         self.page = MagicMock()
         self._rows = list(rows)
+        self.in_place_updates = []
 
     def read_existing_rows(self):
         return list(self._rows)
@@ -85,6 +86,10 @@ class FakeEditor:
     def add_as_text(self, *args, **kwargs):
         return True
 
+    def update_row_pages_in_place(self, content_id, pages):
+        self.in_place_updates.append((str(content_id), pages))
+        return True
+
 
 @pytest.fixture
 def run_smart_merge(monkeypatch):
@@ -101,14 +106,16 @@ def run_smart_merge(monkeypatch):
 
     def run(works, existing_rows):
         result_holder = {}
+        editor = FakeEditor(existing_rows)
         content_editor._smart_merge_content(
-            FakeEditor(existing_rows),
+            editor,
             works,
             existing_rows,
             queue.Queue(),
             threading.Event(),
             result_holder,
         )
+        result_holder["fake_editor"] = editor
         return result_holder
 
     return run
@@ -467,12 +474,100 @@ def test_smart_merge_title_matches_even_when_work_ids_differ(run_smart_merge):
     assert _actions(result) == [("keep", "В дороге")]
 
 
-def test_smart_merge_whitespace_only_pages_is_truthy_and_causes_replace(run_smart_merge):
+def test_smart_merge_whitespace_only_pages_normalizes_to_empty_and_keeps(run_smart_merge):
+    # поведение изменено осознанно: whitespace-only pages нормализуется к пустым
+    # и НЕ считается расхождением — replace по факту разницы, а не по наличию
+    # любого непустого значения (старая семантика «truthy → replace» убрана).
     result = run_smart_merge(
         [_source("В дороге", pages=" ")],
         [_existing("В дороге", "101")],
     )
+    assert _actions(result) == [("keep", "В дороге")]
+
+
+def test_smart_merge_interrupted_fill_resume_is_prefix(run_smart_merge):
+    """Сценарий прерванного заполнения: existing = префикс source в том же
+    порядке (текстовые строки с совпадающими страницами). Повторный запуск
+    обязан быть идемпотентным: все совпавшие — keep, хвост — add, ни одного
+    delete/replace."""
+    existing = [
+        _existing("Бумбараш зовет на сбор", "201", is_section=True),
+        _existing("История глиняной дудочки", "202", is_section=True),
+    ]
+    existing[0]["pages"] = "4-6"
+    existing[1]["pages"] = "9-10"
+    result = run_smart_merge(
+        [
+            _source("Бумбараш зовет на сбор", is_text=True, pages="4-6"),
+            _source("История глиняной дудочки", is_text=True, pages="9-10"),
+            _source("Дети растут во сне", is_text=True, pages="10-11"),
+        ],
+        existing,
+    )
+    assert _actions(result) == [
+        ("keep", "Бумбараш зовет на сбор"),
+        ("keep", "История глиняной дудочки"),
+        ("add", "Дети растут во сне"),
+    ]
+
+
+def test_smart_merge_pages_difference_causes_replace(run_smart_merge):
+    existing = [_existing("В дороге", "101")]
+    existing[0]["pages"] = "21-22"
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+    )
     assert _actions(result) == [("replace", "В дороге")]
+
+
+def test_smart_merge_pages_replace_goes_in_place_not_delete(run_smart_merge):
+    """REPLACE исполняется обновлением страниц на месте: ни одного перехода
+    на /content/delete — строка не удаляется и не пересоздаётся."""
+    existing = [_existing("В дороге", "101")]
+    existing[0]["pages"] = "21-22"
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+    )
+    editor = result["fake_editor"]
+    assert ("101", "21-23") in editor.in_place_updates
+    delete_urls = [
+        c.args[0]
+        for c in editor.page.goto.call_args_list
+        if c.args and "/content/delete/" in str(c.args[0])
+    ]
+    assert delete_urls == []
+
+
+def test_smart_merge_pages_equal_no_replace(run_smart_merge):
+    existing = [_existing("В дороге", "101")]
+    existing[0]["pages"] = "21-23"
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+    )
+    assert _actions(result) == [("keep", "В дороге")]
+
+
+def test_smart_merge_duplicate_titles_align_positionally(run_smart_merge):
+    """Одинаковые названия не перескакивают на уже пройденные строки:
+    positional alignment consume-ит их по порядку."""
+    existing = [
+        _existing("Вступление", "301", is_section=True),
+        _existing("Вступление", "302", is_section=True),
+    ]
+    result = run_smart_merge(
+        [
+            _source("Вступление", is_text=True),
+            _source("Вступление", is_text=True),
+        ],
+        existing,
+    )
+    assert _actions(result) == [
+        ("keep", "Вступление"),
+        ("keep", "Вступление"),
+    ]
 
 
 def test_smart_merge_real_nekrasov_scenario(run_smart_merge):
