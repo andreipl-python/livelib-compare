@@ -726,6 +726,10 @@ def run_content_filler(
                 is_text = item.get("is_text", False)
                 item_work_id = item.get("work_id", "")
                 item_pages = item.get("pages", "")
+                # выбор премодерации (LLC-055): подтверждённый work_id либо
+                # решение «записать текстом» — второй браузерный поиск не нужен
+                premod_value = item.get("_premod_value", "")
+                force_text = item.get("_force_text", False)
             else:
                 search_title = str(item).strip()
                 display_title = search_title
@@ -738,6 +742,8 @@ def run_content_filler(
                 is_text = False
                 item_work_id = ""
                 item_pages = ""
+                premod_value = ""
+                force_text = False
 
             if not search_title and not display_title:
                 continue
@@ -762,7 +768,7 @@ def run_content_filler(
                             pass
                     continue
 
-                if not is_work or is_text:
+                if not is_work or is_text or force_text:
                     editor.ensure_add_popup()
                     try:
                         if editor.add_as_text(
@@ -788,30 +794,53 @@ def run_content_filler(
                 found_work = False
                 item_skipped = False
 
+                # подтверждённый премодерацией вариант идёт прямым путём work_id:
+                # повторный поиск-скоринг в браузере мог бы выбрать другой
+                # вариант, чем утвердил пользователь
+                if not item_work_id and premod_value:
+                    item_work_id = premod_value
+
                 if item_work_id:
-                    # ── Direct add by work_id (copy scenario) ──
+                    # ── Direct add by work_id (copy/premod scenario) ──
                     try:
                         editor.ensure_add_popup()
                         editor.page.locator(
                             "input[name='content\\[is_section\\]'][value='0']"
                         ).check()
                         editor.page.wait_for_timeout(500)
-                        editor._clear_search_results()
-                        search_inp = editor.page.locator("#search-work")
-                        search_inp.wait_for(state="visible", timeout=5000)
-                        search_inp.click()
-                        search_inp.fill(_clean_search_query(search_title))
-                        editor.page.wait_for_timeout(300)
-                        editor.page.locator("#searchbtn").click()
-                        try:
-                            editor.page.locator(
-                                "#result-work-holder span.select-option[data-value]"
-                                ":not([data-value='0'])"
-                            ).first.wait_for(state="attached", timeout=5000)
-                        except Exception:
-                            editor.page.wait_for_timeout(1500)
+                        # каскад запросов для вызова опции в DOM: узкий
+                        # «фамилия+название» первым — при generic-названиях
+                        # голый запрос даёт тысячи результатов, и подтверждённая
+                        # работа может не попасть в видимые опции попапа
+                        _wid_queries = []
+                        if item_author:
+                            _wid_queries.append(
+                                f"{item_author.split()[-1]} {search_title}"
+                            )
+                        if search_title not in _wid_queries:
+                            _wid_queries.append(search_title)
 
-                        wid_idx = editor.find_by_work_id(item_work_id)
+                        wid_idx = None
+                        for _wq in _wid_queries:
+                            editor._clear_search_results()
+                            search_inp = editor.page.locator("#search-work")
+                            search_inp.wait_for(state="visible", timeout=5000)
+                            search_inp.click()
+                            search_inp.fill(_clean_search_query(_wq))
+                            editor.page.wait_for_timeout(300)
+                            editor.page.locator("#searchbtn").click()
+                            try:
+                                editor.page.locator(
+                                    "#result-work-holder span.select-option[data-value]"
+                                    ":not([data-value='0'])"
+                                ).first.wait_for(state="attached", timeout=5000)
+                            except Exception:
+                                editor.page.wait_for_timeout(1500)
+
+                            wid_idx = editor.find_by_work_id(item_work_id)
+                            if wid_idx is not None:
+                                break
+
                         if wid_idx is not None:
                             ok = editor.click_option_and_save(
                                 item_work_id, pages=item_pages
