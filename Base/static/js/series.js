@@ -3,8 +3,12 @@
  *
  * Эпик упорядочивания серий, MVP-инкремент 1:
  * - сбор индекса серии фоновой задачей (SSE-прогресс в терминале);
- * - экран результата: панель аудита + таблица изданий;
+ * - экран результата: находки аудита + таблица изданий;
  * - список сохранённых индексов на панели ввода, повторное открытие.
+ *
+ * Принцип экрана: каждая находка аудита отвечает на три вопроса —
+ * что не так, почему это важно, куда смотреть. Списки книг не раздувают
+ * панель: кнопка «Показать» фильтрует таблицу до проблемных строк.
  */
 
 let seriesCards=[];
@@ -12,6 +16,11 @@ let seriesMeta={};
 let seriesAudit=null;
 let seriesSourceUrl='';
 let seriesId='';
+let seriesHistory=null;
+/* Активный фильтр находки: {kind, label, ids:Set} или null */
+let seriesFindingFilter=null;
+/* Сортировка таблицы: ключ и направление; по умолчанию — порядковый номер */
+let seriesSort={key:'number',dir:1};
 
 function startSeriesIndex(){
     const url=document.getElementById('series-url-input').value.trim();
@@ -44,13 +53,15 @@ function applySeriesData(data){
     if(seriesAudit)seriesAudit.audit_lines=data.audit_lines||[];
     seriesSourceUrl=data.source_url||'';
     seriesId=data.series_id||'';
-    const title=seriesMeta.title||'Серия';
-    document.getElementById('series-title').textContent=title;
+    seriesHistory=data.history||null;
+    seriesFindingFilter=null;
+    seriesSort={key:'number',dir:1};
+    document.getElementById('series-title').textContent=seriesMeta.title||'Серия';
     const badge=document.getElementById('series-owner-badge');
     if(badge){
         if(seriesMeta.owner){
             badge.style.display='';
-            badge.textContent='владелец: '+seriesMeta.owner;
+            badge.textContent='курирует '+seriesMeta.owner;
         }else badge.style.display='none';
     }
     const link=document.getElementById('series-open-link');
@@ -61,51 +72,260 @@ function applySeriesData(data){
     if(flt)flt.value='';
 }
 
+/* ── Находки аудита ──
+   Каждая находка: severity (ok/warn/info), title — что обнаружено,
+   hint — почему это важно и что с этим делать, опционально action —
+   кнопка фильтрации таблицы до проблемных строк или внешняя ссылка. */
+function buildSeriesFindings(){
+    const a=seriesAudit;
+    if(!a)return[];
+    const out=[];
+    const num=a.numbering||{};
+    const pub=a.publishers||{};
+    const miss=a.missing||{};
+
+    // Счётчик серии
+    if(a.declared_count!=null){
+        if(a.counter_diff){
+            const cf={
+                severity:'warn',
+                title:`В оглавлении заявлено ${a.declared_count} книг, в списке — ${a.actual_count}`,
+                hint:`${Math.abs(a.counter_diff)} книг числятся в серии, но отсутствуют на всех её страницах — в таблице их показать нельзя, потому что их нет в списке. Обычно это удалённые или слитые с дубликатами издания.`,
+                link:{href:`https://www.livelib.ru/selection/${seriesId}/history`,label:'История серии ↗'}
+            };
+            // форензика истории: что стало с книгами вне списка
+            if(seriesHistory&&seriesHistory.fetched){
+                const absent=seriesHistory.absent_events||[];
+                if(absent.length){
+                    cf.details='<b>События истории о книгах вне списка ('+absent.length+')</b> — самое свежее на каждую книгу:<br>'
+                        +absent.map(ev=>{
+                            const d=ev.date_text?(', '+escHtml(ev.date_text)):'';
+                            const auth=ev.author?escHtml(ev.author)+' — ':'';
+                            const num=ev.number!=null?(' №'+ev.number):'';
+                            return `• ${auth}«${escHtml(ev.title||('издание '+ev.edition_id))}» — ${escHtml(ev.operation)}${num}${d}`;
+                        }).join('<br>');
+                    cf.hint+=' В истории серии найдены события об этих книгах — разверните, чтобы увидеть, что с ними стало.';
+                }else{
+                    cf.hint+=' История серии разобрана ('+seriesHistory.total_events+' событий), но событий о книгах вне списка не найдено — вероятно, фантомы старше видимой истории.';
+                }
+            }else if(seriesHistory&&seriesHistory.note){
+                cf.hint+=' История не разобрана: '+seriesHistory.note+'.';
+            }
+            out.push(cf);
+        }else{
+            out.push({severity:'ok',title:`Счётчик серии сходится: ${a.actual_count} книг в оглавлении и в списке`});
+        }
+    }
+
+    // Нумерация
+    const dupNums=num.duplicate_numbers||{};
+    const dupNumCount=Object.keys(dupNums).length;
+    if(num.gaps&&num.gaps.length){
+        out.push({
+            severity:'warn',
+            title:`В нумерации пропуски (${num.gaps.length}): ${num.gaps.slice(0,20).join(', ')}${num.gaps.length>20?', …':''}`,
+            hint:'Номера пропущены — либо книги с этими номерами не добавлены в серию, либо нумерация сбита при исключении изданий. В таблице этих книг нет: проверять по эталонному составу серии.'
+        });
+    }
+    if(dupNumCount){
+        const ids=new Set();
+        Object.values(dupNums).flat().forEach(e=>ids.add(e));
+        out.push({
+            severity:'warn',
+            title:`Номера-дубликаты (${dupNumCount}): ${Object.keys(dupNums).map(n=>'№'+n).join(', ')}`,
+            hint:'Один и тот же порядковый номер записан у нескольких изданий — нумерацию нужно поправить вручную на LiveLib.',
+            action:{kind:'dup-numbers',label:'номера-дубликаты',ids:ids}
+        });
+    }
+    if(num.without_number){
+        out.push({
+            severity:'warn',
+            title:`Без порядкового номера: ${num.without_number} ${_plural(num.without_number,'книга','книги','книг')}`,
+            hint:'Книги включены в серию, но номер им не присвоен — в оглавлении они висят в конце без позиции.',
+            action:{kind:'unnumbered',label:'без номера',ids:new Set(num.without_number_editions||[])}
+        });
+    }
+    if(!(num.gaps&&num.gaps.length)&&!dupNumCount&&!(num.without_number)&&num.with_number){
+        out.push({severity:'ok',title:`Нумерация непрерывна: все ${num.with_number} книг пронумерованы подряд 1…${num.max_number}`});
+    }
+
+    // Дубликаты изданий и ISBN
+    const dupEds=(pub.duplicate_editions)||{};
+    if(Object.keys(dupEds).length){
+        out.push({
+            severity:'warn',
+            title:`Одно и то же издание включено в серию несколько раз: ${Object.keys(dupEds).length}`,
+            hint:'Точный дубликат привязки — лишние включения нужно снять на LiveLib.',
+            action:{kind:'dup-editions',label:'дубли изданий',ids:new Set(Object.keys(dupEds))}
+        });
+    }
+    const dupIsbns=(pub.duplicate_isbns)||{};
+    if(Object.keys(dupIsbns).length){
+        const isbnSet=new Set(Object.keys(dupIsbns));
+        const ids=new Set(seriesCards.filter(c=>isbnSet.has(c.isbn)).map(c=>c.edition_id));
+        out.push({
+            severity:'warn',
+            title:`Один ISBN у нескольких изданий: ${Object.keys(dupIsbns).join(', ')}`,
+            hint:'У двух разных карточек один и тот же ISBN — скорее всего на LiveLib заведён дубликат издания, одна из карточек лишняя (или ISBN ошибочен).',
+            action:{kind:'dup-isbn',label:'дубликаты ISBN',ids:ids}
+        });
+    }
+
+    // Варианты написания одного издательства — actionable грязь данных
+    for(const v of (pub.variants||[])){
+        const spellList=Object.entries(v.spellings||{}).map(([raw,cnt])=>`«${raw}» (${cnt})`).join(', ');
+        out.push({
+            severity:'warn',
+            title:`Издательство «${v.canonical}» записано ${Object.keys(v.spellings||{}).length} способами`,
+            hint:`Варианты: ${spellList}. Это одно издательство, набранное по-разному (опечатки, латинские буквы вместо кириллицы, лишняя пунктуация) — правится в карточках изданий на LiveLib.`,
+            action:{kind:'pub-variant-'+v.canonical,label:'варианты написания «'+v.canonical+'»',ids:new Set(v.noncanonical_editions||[])}
+        });
+    }
+
+    // Издательства — факт, а не аларм: кросс-издательскость не обязательно ошибка
+    const dist=pub.distribution||{};
+    const distKeys=Object.keys(dist);
+    if(distKeys.length>1){
+        const majority=pub.majority;
+        const majorityCount=dist[majority]||0;
+        const rest=a.actual_count-majorityCount;
+        const top=distKeys.slice(0,4).map(k=>`${k} (${dist[k]})`).join(', ');
+        const foreignIds=new Set((pub.foreign||[]).map(f=>f.edition_id));
+        out.push({
+            severity:'info',
+            title:`Серия кросс-издательская: ${_plural(distKeys.length,'издательство','издательства','издательств')} (${distKeys.length})`,
+            hint:`Чаще всего: ${top}${distKeys.length>4?', …':''}. Книги не основного издательства — не обязательно ошибка, но для издательской серии стоит проверить: иногда в серию привязывают одноимённые издания других издательств по ошибке.`,
+            action:{kind:'foreign',label:'не основного издательства',ids:foreignIds,count:rest}
+        });
+    }else if(distKeys.length===1){
+        out.push({severity:'ok',title:`Все книги одного издательства: ${distKeys[0]}`});
+    }
+
+    // Неполные карточки
+    if(miss.no_isbn&&miss.no_isbn.length){
+        out.push({
+            severity:'info',
+            title:`Без ISBN: ${miss.no_isbn.length} ${_plural(miss.no_isbn.length,'карточка','карточки','карточек')}`,
+            hint:'ISBN не заполнен в карточке издания на LiveLib — без него сопоставление с эталонным составом серии менее надёжно.',
+            action:{kind:'no-isbn',label:'без ISBN',ids:new Set(miss.no_isbn)}
+        });
+    }
+    if(miss.no_year&&miss.no_year.length){
+        out.push({
+            severity:'info',
+            title:`Без года издания: ${miss.no_year.length} ${_plural(miss.no_year.length,'карточка','карточки','карточек')}`,
+            hint:'Год не заполнен в карточке издания на LiveLib.',
+            action:{kind:'no-year',label:'без года',ids:new Set(miss.no_year)}
+        });
+    }
+    return out;
+}
+
+function _plural(n,one,few,many){
+    const n10=n%10,n100=n%100;
+    if(n10===1&&n100!==11)return one;
+    if(n10>=2&&n10<=4&&(n100<12||n100>14))return few;
+    return many;
+}
+
 function renderSeriesAudit(){
     const panel=document.getElementById('series-audit-panel');
     if(!panel)return;
-    if(!seriesAudit){panel.innerHTML='';return}
-    const lines=(seriesAudit.audit_lines)||[];
-    let html='<div style="padding:14px 18px;background:var(--surface2);border:1px solid var(--border);border-radius:12px">';
-    html+='<div style="font-size:13px;font-weight:600;margin-bottom:8px">Аудит самосогласованности</div>';
-    const src=lines.length?lines:buildAuditLinesLocal(seriesAudit);
-    src.forEach(l=>{
-        const cls=l.startsWith('[!]')?'color:#f59e0b':(l.startsWith('[ok]')?'color:#22c55e':'color:var(--text-dim)');
-        html+=`<div style="font-size:12px;${cls};padding:1px 0">${escHtml(l)}</div>`;
+    const findings=buildSeriesFindings();
+    if(!findings.length){panel.innerHTML='';return}
+    const icons={ok:'✓',warn:'!',info:'i'};
+    let html='';
+    findings.forEach((f,i)=>{
+        html+=`<div class="series-finding series-finding-${f.severity}">`;
+        html+=`<span class="series-finding-icon">${icons[f.severity]}</span>`;
+        html+='<div class="series-finding-body">';
+        html+=`<div class="series-finding-title">${escHtml(f.title)}</div>`;
+        if(f.hint)html+=`<div class="series-finding-hint">${escHtml(f.hint)}</div>`;
+        if(f.details)html+=`<details class="series-finding-details"><summary>Показать разбор</summary><div class="series-finding-hint" style="margin-top:6px">${f.details}</div></details>`;
+        html+='</div>';
+        html+='<div class="series-finding-action">';
+        if(f.action){
+            const n=f.action.count!=null?f.action.count:f.action.ids.size;
+            const active=seriesFindingFilter&&seriesFindingFilter.kind===f.action.kind;
+            html+=`<button class="series-show-btn${active?' active':''}" data-action="series-toggle-finding" data-arg="${f.action.kind}" data-arg2="${i}">Показать ${n}</button>`;
+        }
+        if(f.link)html+=`<a class="series-show-btn" style="text-decoration:none;display:inline-block" href="${f.link.href}">${escHtml(f.link.label)}</a>`;
+        html+='</div></div>';
     });
-    html+='</div>';
     panel.innerHTML=html;
 }
 
-/* Локальная сборка строк аудита из структуры отчёта (для сохранённых индексов) */
-function buildAuditLinesLocal(a){
-    const out=[];
-    if(a.declared_count!=null){
-        if(a.counter_diff)out.push(`[!] Счётчик серии: заявлено ${a.declared_count}, фактически собрано ${a.actual_count} (расхождение ${a.counter_diff>0?'+':''}${a.counter_diff})`);
-        else out.push(`[ok] Счётчик серии сходится: ${a.actual_count} книг`);
+/* Клик по «Показать N»: фильтруем таблицу до строк находки, повторный клик — сброс */
+function toggleSeriesFinding(kind,findIndex){
+    const findings=buildSeriesFindings();
+    const f=findings[findIndex];
+    if(!f||!f.action||f.action.kind!==kind)return;
+    if(seriesFindingFilter&&seriesFindingFilter.kind===kind){
+        seriesFindingFilter=null;
+    }else{
+        seriesFindingFilter={kind:kind,label:f.action.label,ids:f.action.ids};
     }
-    const n=a.numbering||{};
-    if(n.gaps&&n.gaps.length)out.push(`[!] Пропущенные номера (${n.gaps.length}): ${n.gaps.slice(0,15).join(', ')}${n.gaps.length>15?', …':''}`);
-    if(n.duplicate_numbers&&Object.keys(n.duplicate_numbers).length)Object.keys(n.duplicate_numbers).forEach(k=>out.push(`[!] Номер №${k} встречается несколько раз`));
-    if(n.without_number)out.push(`[!] Карточек без номера в серии: ${n.without_number}`);
-    if(!(n.gaps&&n.gaps.length)&&!(n.duplicate_numbers&&Object.keys(n.duplicate_numbers).length)&&n.with_number)out.push(`[ok] Нумерация непрерывна: 1..${n.max_number}`);
-    const p=a.publishers||{};
-    const dist=p.distribution||{};
-    if(Object.keys(dist).length>1)out.push('[!] В серии несколько издательств — '+Object.entries(dist).map(([k,v])=>`${k}: ${v}`).join(', '));
-    if(p.duplicate_editions&&Object.keys(p.duplicate_editions).length)out.push('[!] Издания-дубликаты в серии: '+Object.keys(p.duplicate_editions).join(', '));
-    if(p.duplicate_isbns&&Object.keys(p.duplicate_isbns).length)out.push('[!] ISBN встречаются повторно: '+Object.keys(p.duplicate_isbns).join(', '));
-    const m=a.missing||{};
-    if(m.no_isbn&&m.no_isbn.length)out.push(`Без ISBN: ${m.no_isbn.length} карточек`);
-    if(m.no_year&&m.no_year.length)out.push(`Без года издания: ${m.no_year.length} карточек`);
-    return out;
+    renderSeriesAudit();
+    renderSeriesTable();
+}
+
+/* ── Таблица изданий ── */
+
+function seriesSortValue(c,key){
+    if(key==='number')return c.number!=null?c.number:null;
+    if(key==='year'){const m=(c.year||'').match(/\d{4}/);return m?parseInt(m[0],10):null}
+    if(key==='title')return (c.title||'').toLowerCase();
+    if(key==='author')return (c.author||'').toLowerCase();
+    if(key==='isbn')return c.isbn||'';
+    if(key==='publisher')return (c.publisher||'').toLowerCase();
+    return '';
+}
+
+function sortSeriesCards(cards){
+    const key=seriesSort.key;
+    const dir=seriesSort.dir;
+    const numeric=(key==='number'||key==='year');
+    return cards.slice().sort((a,b)=>{
+        const va=seriesSortValue(a,key),vb=seriesSortValue(b,key);
+        // пустые значения всегда в конец, независимо от направления
+        const ea=(va===null||va===''),eb=(vb===null||vb==='');
+        if(ea&&eb)return 0;
+        if(ea)return 1;
+        if(eb)return -1;
+        let cmp;
+        if(numeric)cmp=va-vb;
+        else cmp=String(va).localeCompare(String(vb),'ru');
+        return cmp*dir;
+    });
+}
+
+function toggleSeriesSort(key){
+    if(seriesSort.key===key){
+        seriesSort.dir=-seriesSort.dir;
+    }else{
+        seriesSort={key:key,dir:1};
+    }
+    renderSeriesTable();
 }
 
 function renderSeriesTable(){
     const body=document.getElementById('series-body');
     const stats=document.getElementById('series-stats');
-    const filter=(document.getElementById('series-filter')||{}).value||'';
-    const q=filter.trim().toLowerCase();
+    const banner=document.getElementById('series-filter-banner');
+    const q=((document.getElementById('series-filter')||{}).value||'').trim().toLowerCase();
+
+    // 1. фильтр находки (если активен)
     let cards=seriesCards;
+    if(seriesFindingFilter){
+        cards=cards.filter(c=>seriesFindingFilter.ids.has(c.edition_id));
+        if(banner){
+            banner.innerHTML=`<div class="series-banner">Показаны только: <b>${escHtml(seriesFindingFilter.label)}</b> (${cards.length})<button class="series-banner-clear" data-action="series-clear-finding">Сбросить</button></div>`;
+        }
+    }else if(banner){
+        banner.innerHTML='';
+    }
+
+    // 2. текстовый фильтр поверх
     if(q)cards=cards.filter(c=>
         (c.title||'').toLowerCase().includes(q)||
         (c.author||'').toLowerCase().includes(q)||
@@ -113,36 +333,56 @@ function renderSeriesTable(){
         (c.year||'').includes(q)||
         (c.publisher||'').toLowerCase().includes(q)
     );
+
+    // 3. сортировка
+    cards=sortSeriesCards(cards);
+
     if(stats)stats.textContent=`Изданий: ${cards.length} из ${seriesCards.length}`;
+
+    // проблемные строки — постоянная подсветка из аудита
     const problem={};
     if(seriesAudit){
         const n=seriesAudit.numbering||{};
-        (n.without_number_editions||[]).forEach(e=>problem[e]='без номера');
-        Object.values(n.duplicate_numbers||{}).flat().forEach(e=>problem[e]='дубликат номера');
-        (seriesAudit.publishers&&seriesAudit.publishers.foreign||[]).forEach(f=>problem[f.edition_id]='не основного издательства');
+        (n.without_number_editions||[]).forEach(e=>problem[e]='нет порядкового номера');
+        Object.keys(n.duplicate_numbers||{}).forEach(num=>{
+            (n.duplicate_numbers[num]||[]).forEach(e=>problem[e]='номер №'+num+' встречается несколько раз');
+        });
+        const dupIsbns=(seriesAudit.publishers||{}).duplicate_isbns||{};
+        if(Object.keys(dupIsbns).length){
+            const isbnSet=new Set(Object.keys(dupIsbns));
+            seriesCards.forEach(c=>{if(isbnSet.has(c.isbn))problem[c.edition_id]='ISBN повторяется у другой карточки'});
+        }
     }
-    let html='<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:10px">';
-    html+='<thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">';
-    const heads=['№','Название','Автор','Год','ISBN','Издательство',''];
-    const widths=['40px','','','60px','130px','','30px'];
-    heads.forEach((h,i)=>{
-        html+=`<th style="padding:7px 8px;text-align:left;border-bottom:1px solid var(--border);width:${widths[i]}">${h}</th>`;
+
+    const heads=[
+        ['number','№','44px'],
+        ['title','Название',''],
+        ['author','Автор',''],
+        ['year','Год','60px'],
+        ['isbn','ISBN','130px'],
+        ['publisher','Издательство',''],
+    ];
+    let html='<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">';
+    html+='<thead><tr style="background:var(--surface3)">';
+    heads.forEach(([key,label,w])=>{
+        const arrow=seriesSort.key===key?`<span class="sort-arrow">${seriesSort.dir>0?'▲':'▼'}</span>`:'';
+        html+=`<th class="series-th" data-action="series-sort" data-arg="${key}" style="padding:7px 8px;text-align:left;border-bottom:1px solid var(--border);${w?'width:'+w:''}">${label}${arrow}</th>`;
     });
-    html+='</tr></thead><tbody>';
+    html+='<th style="padding:7px 8px;border-bottom:1px solid var(--border);width:30px"></th></tr></thead><tbody>';
     const bdr='border-bottom:1px solid var(--border)';
     cards.forEach(c=>{
         const warn=problem[c.edition_id];
         const rowStyle=warn?'background:rgba(245,158,11,.07)':'';
-        const num=c.number!=null?('№'+c.number):'<span style="color:#f59e0b">—</span>';
+        const num=c.number!=null?c.number:'<span style="color:#f59e0b">—</span>';
         const url='https://www.livelib.ru/book/'+c.edition_id;
-        html+=`<tr style="${rowStyle}" title="${warn?escHtml(warn):''}">`;
+        html+=`<tr style="${rowStyle}"${warn?` title="${escHtml(warn)}"`:''}>`;
         html+=`<td style="padding:5px 8px;${bdr};color:var(--text-dim)">${num}</td>`;
         html+=`<td style="padding:5px 8px;${bdr}"><a href="${url}" style="color:var(--text);text-decoration:none">${escHtml(c.title||'')}</a></td>`;
         html+=`<td style="padding:5px 8px;${bdr};color:var(--text-dim)">${escHtml(c.author||'')}</td>`;
         html+=`<td style="padding:5px 8px;${bdr}">${escHtml(c.year||'')}</td>`;
         html+=`<td style="padding:5px 8px;${bdr};color:var(--text-dim);font-size:11px">${escHtml(c.isbn||'')}</td>`;
         html+=`<td style="padding:5px 8px;${bdr};color:var(--text-dim)">${escHtml(c.publisher||'')}</td>`;
-        html+=`<td style="padding:5px 8px;${bdr}">${warn?'<span style="color:#f59e0b" title="'+escHtml(warn)+'">⚠</span>':''}</td>`;
+        html+=`<td style="padding:5px 8px;${bdr}">${warn?`<span style="color:#f59e0b" title="${escHtml(warn)}">⚠</span>`:''}</td>`;
         html+='</tr>';
     });
     html+='</tbody></table>';
@@ -152,7 +392,45 @@ function renderSeriesTable(){
 
 function applySeriesFilter(){renderSeriesTable()}
 
-/* Список сохранённых индексов на панели ввода */
+function clearSeriesFinding(){
+    seriesFindingFilter=null;
+    renderSeriesAudit();
+    renderSeriesTable();
+}
+
+/* Экспорт индекса текстом для сверки с внешними источниками:
+   человекочитаемые строки «№N. Автор — Название (год)» в порядке нумерации. */
+function exportSeriesList(btn){
+    if(!seriesCards.length)return;
+    const sorted=seriesCards.slice().sort((a,b)=>(a.number==null?1e9:a.number)-(b.number==null?1e9:b.number));
+    const lines=sorted.map(c=>{
+        const num=c.number!=null?('№'+c.number+'. '):'';
+        const auth=c.author?c.author+' — ':'';
+        const year=c.year?(' ('+c.year+')'):'';
+        const isbn=c.isbn?(' [ISBN '+c.isbn+']'):'';
+        return num+auth+(c.title||'')+year+isbn;
+    });
+    const head='Серия «'+(seriesMeta.title||'')+'» — '+seriesCards.length+' изданий, выгрузка LiveLib Compare';
+    const text=head+'\n'+'='.repeat(Math.min(head.length,60))+'\n\n'+lines.join('\n');
+    const done=()=>{
+        if(!btn)return;
+        const orig=btn.textContent;
+        btn.textContent='Скопировано ✓';
+        setTimeout(()=>{btn.textContent=orig},1500);
+    };
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text,done));
+    }else fallbackCopy(text,done);
+}
+function fallbackCopy(text,done){
+    const ta=document.createElement('textarea');
+    ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');done()}catch(e){}
+    document.body.removeChild(ta);
+}
+
+/* ── Список сохранённых индексов на панели ввода ── */
 function refreshSeriesIndexesList(){
     const host=document.getElementById('series-indexes-list');
     if(!host)return;

@@ -97,6 +97,10 @@ R('switch-mode',(e,el)=>switchMode(el.dataset.arg));
 R('start-series-index',()=>startSeriesIndex());
 R('open-series-index',(e,el)=>openSeriesIndex(el.dataset.arg));
 R('apply-series-filter',()=>applySeriesFilter());
+R('series-toggle-finding',(e,el)=>toggleSeriesFinding(el.dataset.arg,parseInt(el.dataset.arg2,10)));
+R('series-clear-finding',()=>clearSeriesFinding());
+R('series-sort',(e,el)=>toggleSeriesSort(el.dataset.arg));
+R('series-export',(e,el)=>exportSeriesList(el));
 R('show-favs-screen',lazy(()=>showFavsScreen()));
 // input flows
 R('start-parsing',lazy(()=>startParsing()));

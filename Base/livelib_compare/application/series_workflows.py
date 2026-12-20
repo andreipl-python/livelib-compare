@@ -20,6 +20,7 @@ import requests
 from livelib_compare.domain.series_audit import audit_series_index, audit_summary_lines
 from livelib_compare.infrastructure.parsing_extraction import (
     extract_series_cards,
+    extract_series_history,
     extract_series_page_meta,
 )
 
@@ -50,6 +51,108 @@ def canonical_series_url(url):
     if not series_id:
         return ""
     return f"https://www.livelib.ru/pubseries/{series_id}"
+
+
+def fetch_livelib_cookies():
+    """Cookies LiveLib из персистентного профиля браузера приложения.
+
+    Headless-запуск на секунды только ради доступа к cookie-хранилищу —
+    навигации нет, поэтому VPN не мешает. Без профиля/при занятом профиле
+    возвращает пустой список: история тогда просто не обогащается.
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+
+        from browser import _cleanup_profile_locks
+        from config import PW_PROFILE_DIR
+
+        if not os.path.isdir(PW_PROFILE_DIR):
+            return []
+        _cleanup_profile_locks()
+        with sync_playwright() as pw:
+            ctx = pw.chromium.launch_persistent_context(
+                PW_PROFILE_DIR, headless=True, timeout=20000
+            )
+            try:
+                return ctx.cookies("https://www.livelib.ru")
+            finally:
+                ctx.close()
+    except Exception:
+        return []
+
+
+def collect_history_forensics(series_id, present_ids, log_queue, cancel_event):
+    """Форензика фантомов счётчика: события истории серии о книгах, которых
+    нет в текущем списке.
+
+    История серии доступна только авторизованным — cookies поднимаются из
+    браузерного профиля приложения. События идут от новых к старым; для каждой
+    отсутствующей книги берётся самое свежее событие — оно и объясняет её судьбу.
+    """
+    out = {"fetched": False, "absent_events": [], "total_events": 0, "note": ""}
+    cookies = fetch_livelib_cookies()
+    if not cookies:
+        out["note"] = "нет сессии LiveLib (cookies не прочитаны)"
+        return out
+    http = requests.Session()
+    http.headers.update({"User-Agent": SERIES_HTTP_UA})
+    for c in cookies:
+        http.cookies.set(c["name"], c["value"], domain=c["domain"].lstrip("."))
+
+    base = f"https://www.livelib.ru/selection/{series_id}/history"
+    try:
+        resp = http.get(base, timeout=30)
+    except requests.RequestException:
+        out["note"] = "история недоступна (сеть)"
+        return out
+    if resp.status_code != 200:
+        out["note"] = f"история недоступна: HTTP {resp.status_code}"
+        return out
+
+    events = extract_series_history(resp.text)
+    if not events:
+        out["note"] = "история пуста или нужна авторизация на LiveLib"
+        return out
+
+    # шаблон пагинации из ссылки вида /series/<id>/history-<slug>/~N
+    template = ""
+    m = re.search(r'href="(/series/[^"]*?/~)\d+"', resp.text)
+    if m:
+        template = "https://www.livelib.ru" + m.group(1) + "{n}"
+
+    page_no = 1
+    while template and page_no < SERIES_MAX_PAGES:
+        if cancel_event.is_set():
+            break
+        page_no += 1
+        try:
+            r = http.get(template.format(n=page_no), timeout=30)
+        except requests.RequestException:
+            break
+        if r.status_code == 404:
+            break
+        if r.status_code != 200:
+            break
+        page_events = extract_series_history(r.text)
+        if not page_events:
+            break
+        events.extend(page_events)
+        time.sleep(SERIES_PAGE_DELAY)
+
+    out["total_events"] = len(events)
+
+    # события о книгах вне текущего списка — самое свежее на каждую книгу
+    seen = set()
+    for ev in events:
+        eid = ev.get("edition_id")
+        if not eid or eid in present_ids or eid in seen:
+            continue
+        seen.add(eid)
+        out["absent_events"].append(ev)
+        if len(out["absent_events"]) >= 50:
+            break
+    out["fetched"] = True
+    return out
 
 
 def run_series_index(url, log_queue, result_holder, cancel_event):
@@ -148,11 +251,30 @@ def run_series_index(url, log_queue, result_holder, cancel_event):
     for line in lines:
         log_queue.put("    " + line)
 
+    # форензика фантомов: только когда счётчик расходится — тогда история
+    # объясняет, что стало с книгами, которых нет в списке
+    history_report = {"fetched": False, "absent_events": [], "total_events": 0, "note": ""}
+    if report.get("counter_diff"):
+        log_queue.put("\n[*] Расхождение счётчика — разбираю историю изменений серии…")
+        history_report = collect_history_forensics(
+            series_id, set(cards_by_row.keys()) | {c.get("edition_id") for c in cards},
+            log_queue, cancel_event,
+        )
+        if history_report["fetched"]:
+            n = len(history_report["absent_events"])
+            log_queue.put(
+                f"[+] История: событий {history_report['total_events']}, "
+                f"из них о книгах вне списка — {n}"
+            )
+        else:
+            log_queue.put(f"[!] История не разобрана: {history_report['note']}")
+
     result_holder["series_id"] = series_id
     result_holder["series"] = meta
     result_holder["cards"] = cards
     result_holder["audit"] = report
     result_holder["audit_lines"] = lines
+    result_holder["history"] = history_report
     result_holder["source_url"] = url
 
     record = {
@@ -162,6 +284,7 @@ def run_series_index(url, log_queue, result_holder, cancel_event):
         "collected_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "cards": cards,
         "audit": report,
+        "history": history_report,
     }
     try:
         fpath = save_series_index(record)

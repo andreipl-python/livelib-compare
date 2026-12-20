@@ -22,7 +22,7 @@ def test_registry_covers_all_inventory_keys():
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     inventory_keys = sorted(e["key"] for e in inventory["entries"])
     assert keys() == inventory_keys
-    assert len(keys()) == 57
+    assert len(keys()) == 58
 
 
 def test_registry_entries_match_inventory_variants_exactly():
@@ -71,6 +71,7 @@ def test_keys_follow_logical_namespacing():
             "auth", "author_books", "author_listing", "author_pagination",
             "book_content", "book_listing", "book_page", "common", "content_edit",
             "content_search", "edition_list", "edition_metadata", "series_page",
+            "series_history",
         }, key
 
 

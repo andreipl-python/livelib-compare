@@ -393,6 +393,12 @@ REGISTRY = {
         risk='medium',
         variants=_v([{"kind": "bs4", "methods": ["find"], "value": "h1"}, {"kind": "bs4", "methods": ["find_all"], "value": "meta"}]),
     ),
+    'series_history.event_rows': SelectorEntry(
+        key='series_history.event_rows',
+        description='События истории изменений серии /selection/<id>/history: строки tr.row, в каждой первая непустая ячейка — операция (метки float-span + значения в div), ссылки /book/<id>, span.author, span.reader',
+        risk='medium',
+        variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "td"}, {"kind": "bs4", "methods": ["find_all"], "value": "span"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('/book/\\\\d+')"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=author"}, {"kind": "bs4", "methods": ["find_all"], "value": "a"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=reader"}]),
+    ),
 }
 
 

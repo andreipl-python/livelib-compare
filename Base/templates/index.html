@@ -426,11 +426,11 @@
                 <h2 id="series-title">Серия</h2>
                 <span id="series-owner-badge" class="viz-series-badge" style="display:none"></span>
                 <div class="viz-actions">
+                    <button class="btn-back" data-action="series-export" style="min-width:auto;padding:6px 12px;font-size:12px">Копировать список</button>
                     <a id="series-open-link" href="#" style="background:transparent;border:1.5px solid var(--accent);color:var(--accent);min-width:auto;padding:6px 12px;border-radius:8px;font-size:12px;text-decoration:none">LiveLib ↗</a>
                     <button class="btn-back" data-action="go-back">&#8592; Новый запрос</button>
                 </div>
             </div>
-            <div id="series-audit-panel" style="margin-top:12px"></div>
             <div class="viz-toolbar" style="margin-top:12px">
                 <div class="viz-toolbar-row">
                     <input type="text" id="series-filter" placeholder="Поиск по названию, автору, ISBN, году..." data-action-input="apply-series-filter">
@@ -438,6 +438,8 @@
             </div>
             <div class="viz-stats" id="series-stats"></div>
             </div>
+            <div id="series-audit-panel" style="margin-bottom:14px"></div>
+            <div id="series-filter-banner"></div>
             <div id="series-body" style="padding:0 4px 30px"></div>
         </div>
     </div>

@@ -499,6 +499,7 @@
     "cards",
     "audit",
     "audit_lines",
+    "history",
     "source_url"
    ],
    "result_shapes": {
@@ -507,7 +508,8 @@
     "cards": "array of series_card_item",
     "audit": "object отчёт самосогласованности",
     "audit_lines": "array of string человекочитаемые строки сводки",
-    "source_url": "string"
+    "source_url": "string",
+    "history": "object {fetched, absent_events, total_events, note} — форензика фантомов счётчика из истории серии"
    }
   }
  },

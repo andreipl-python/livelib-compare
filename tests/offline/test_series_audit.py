@@ -90,3 +90,37 @@ def test_empty_input():
     assert report["actual_count"] == 0
     assert report["counter_diff"] == 10
     assert audit_summary_lines(report)  # не падает
+
+
+def test_publisher_variants_clustered():
+    """Варианты набора одного издательства сливаются в кластер с каноническим написанием."""
+    cards = [
+        _card("1", number=1, publisher="Мастацкая літаратура"),
+        _card("2", number=2, publisher="Мастацкая лiтаратура"),  # латинская i
+        _card("3", number=3, publisher="Мастацкая літаратура."),  # точка в конце
+        _card("4", number=4, publisher="Звязда"),
+    ]
+    report = audit_series_index(cards, declared_count=4)
+    variants = report["publishers"]["variants"]
+    assert len(variants) == 1
+    v = variants[0]
+    assert v["canonical"] == "Мастацкая літаратура"
+    assert sorted(v["noncanonical_editions"]) == ["2", "3"]
+    lines = audit_summary_lines(report)
+    assert any("записано по-разному" in l for l in lines)
+
+
+def test_publisher_joint_imprint_not_a_variant():
+    """Совместный импринт («X,Вигма») — не опечатка, а другое издательство."""
+    cards = [
+        _card("1", number=1, publisher="Мастацкая літаратура"),
+        _card("2", number=2, publisher="Мастацкая літаратура,Вигма"),
+    ]
+    report = audit_series_index(cards, declared_count=2)
+    assert report["publishers"]["variants"] == []
+
+
+def test_publisher_clean_series_no_variants():
+    cards = [_card(str(i), number=i, publisher="Беларусь") for i in range(1, 4)]
+    report = audit_series_index(cards, declared_count=3)
+    assert report["publishers"]["variants"] == []

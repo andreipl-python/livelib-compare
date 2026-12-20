@@ -8,6 +8,27 @@
 
 from collections import Counter
 
+import re
+
+# Латинские гомоглифы, визуально неотличимые от кириллицы: типичная грязь
+# ручного ввода («Мастацкая лiтаратура» с латинской i вместо беларускай і).
+_HOMOGLYPHS = str.maketrans({
+    "a": "а", "c": "с", "e": "е", "i": "і", "o": "о", "p": "р",
+    "x": "х", "y": "у", "h": "һ", "k": "к", "m": "м", "t": "т",
+})
+
+
+def normalize_publisher_name(name):
+    """Нормализованный ключ написания издательства для кластеризации вариантов.
+
+    Схлопывает регистр, пунктуацию, пробелы, латинские гомоглифы и пару
+    бел./рус. «и/і» — варианты набора одного издательства дают один ключ.
+    Не претендует на лингвистику: сокращения и переводы не сливаются.
+    """
+    t = (name or "").lower().translate(_HOMOGLYPHS)
+    t = t.replace("и", "і")
+    return re.sub(r"[^0-9a-zа-яёіў]+", "", t)
+
 
 def audit_series_index(cards, declared_count=None):
     """Строит отчёт самосогласованности по списку карточек серии.
@@ -69,12 +90,41 @@ def audit_series_index(cards, declared_count=None):
         for c in cards
         if majority_publisher and (c.get("publisher") or "не указано") != majority_publisher
     ]
+    # --- варианты написания одного издательства ---
+    clusters = {}
+    for c in cards:
+        raw = c.get("publisher") or ""
+        key = normalize_publisher_name(raw)
+        if not key:
+            continue
+        clusters.setdefault(key, []).append(c)
+    variants = []
+    for key, group in clusters.items():
+        spell_counter = Counter((c.get("publisher") or "не указано") for c in group)
+        if len(spell_counter) < 2:
+            continue
+        canonical = spell_counter.most_common(1)[0][0]
+        noncanon = {raw: cnt for raw, cnt in spell_counter.items() if raw != canonical}
+        noncanon_ids = [
+            c.get("edition_id")
+            for c in group
+            if (c.get("publisher") or "не указано") != canonical
+        ]
+        variants.append({
+            "canonical": canonical,
+            "spellings": dict(spell_counter.most_common()),
+            "noncanonical": noncanon,
+            "noncanonical_editions": noncanon_ids,
+        })
+    variants.sort(key=lambda v: -sum(v["noncanonical"].values()))
+
     report["publishers"] = {
         "distribution": dict(pub_counter.most_common()),
         "majority": majority_publisher,
         "foreign": foreign,
         "duplicate_editions": dup_editions,
         "duplicate_isbns": dup_isbns,
+        "variants": variants,
     }
 
     # --- пропущенные поля ---
@@ -125,6 +175,13 @@ def audit_summary_lines(report):
                 f"    не основного издательства: {item['edition_id']} "
                 f"«{item['title']}» ({item['publisher'] or 'не указано'})"
             )
+    for v in pub.get("variants") or []:
+        vars_str = ", ".join(
+            f"«{raw}» ({cnt})" for raw, cnt in v["spellings"].items()
+        )
+        lines.append(
+            f"[!] Издательство «{v['canonical']}» записано по-разному: {vars_str}"
+        )
     if pub["duplicate_editions"]:
         lines.append(f"[!] Издания-дубликаты в серии: {', '.join(pub['duplicate_editions'])}")
     if pub["duplicate_isbns"]:

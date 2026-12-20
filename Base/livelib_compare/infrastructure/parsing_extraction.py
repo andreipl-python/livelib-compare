@@ -550,6 +550,73 @@ def extract_series_max_page(html):
     return max(nums) if nums else 1
 
 
+def extract_series_history(html):
+    """События истории изменений серии `/selection/<id>/history`.
+
+    Каждое событие — строка `tr.row` с двумя ячейками: левая — новая версия
+    (сама операция), правая — предыдущая для сравнения; парсится только левая.
+    Возвращает список dict: operation («добавление книги», «исключение книги»,
+    «редактирование книги», …), user, date_text, edition_id, title, author,
+    number. Страница требует авторизации; без неё LiveLib отдаёт пустой каркас.
+    """
+    events = []
+    if not html:
+        return events
+    soup = BeautifulSoup(html, "html.parser")
+    for tr in soup.select("tr.row"):
+        # первая ячейка — новая версия, но для «добавления» она пуста
+        # (сравнивать не с чем) — тогда событие во второй ячейке
+        td = None
+        for cell in tr.find_all("td", recursive=False):
+            if cell.get_text(strip=True):
+                td = cell
+                break
+        if not td:
+            continue
+        ev = {
+            "operation": "",
+            "user": "",
+            "date_text": "",
+            "edition_id": "",
+            "title": "",
+            "author": "",
+            "number": None,
+        }
+        # плоские пары «метка: значение»: жирный float-span + следующий div
+        for label_span in td.find_all("span", style=re.compile(r"font-weight:\s*bold")):
+            label = label_span.get_text(strip=True).rstrip(":")
+            value_div = label_span.find_next_sibling("div")
+            value = value_div.get_text(" ", strip=True) if value_div else ""
+            if label == "Операция":
+                ev["operation"] = value
+            elif label == "Версия":
+                reader = value_div.find("span", class_="reader") if value_div else None
+                if reader:
+                    ev["user"] = reader.get_text(strip=True)
+                rest = value.replace(ev["user"], "", 1).strip(" ,")
+                ev["date_text"] = rest
+            elif label == "№ п/п":
+                m = re.search(r"(\d+)", value)
+                if m:
+                    ev["number"] = int(m.group(1))
+        # ссылок на книгу две: иконка (пустая) и название — берём текстовую
+        for book_link in td.find_all("a", href=re.compile(r"/book/\d+")):
+            m = re.search(r"/book/(\d+)", book_link.get("href", ""))
+            if m and not ev["edition_id"]:
+                ev["edition_id"] = m.group(1)
+            text = book_link.get_text(strip=True)
+            if text and not ev["title"]:
+                ev["title"] = text
+        author_span = td.find("span", class_="author")
+        if author_span:
+            links = author_span.find_all("a")
+            if links:
+                ev["author"] = links[-1].get_text(strip=True)
+        if ev["operation"] or ev["edition_id"]:
+            events.append(ev)
+    return events
+
+
 def extract_series_from_book_html(html):
 
     """Лёгкое извлечение названий серий со страницы книги.
