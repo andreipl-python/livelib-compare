@@ -75,6 +75,84 @@ def build_action_groups(plan):
     return groups
 
 
+def build_fill_badge_rows(plan):
+    """Таблица бейджей fill-merge preview: по строке на каждый пункт источника
+    и на каждую лишнюю строку получателя.
+
+    Каждая entry — самодостаточное описание для UI: что в источнике, что в
+    получателе, что планируется и какое решение можно переключить:
+    - decision_key "pages"   → пользователь может отменить обновление страниц;
+    - decision_key "convert" → может отменить конвертацию текст→произведение;
+    - decision_key "extra"   → может переключить keep/delete лишней строки;
+    - None — информационная строка без переключателя.
+    """
+    entries = []
+    for action in plan.actions:
+        if action.action is MergeActionType.REORDER:
+            continue
+        item, row = action.item, action.row
+
+        if item is None and row is not None:
+            # лишняя строка получателя — явный KEEP entry planner'а
+            entries.append({
+                "kind": "extra",
+                "badge": "extra",
+                "src_index": None,
+                "source_title": "",
+                "source_pages": "",
+                "content_id": str(row.content_id),
+                "row_title": row.title,
+                "row_pages": row.pages or "",
+                "row_is_work": bool(row.work_id),
+                "reason": action.reason,
+                "uncertain": False,
+                "confidence": 0.0,
+                "decision_key": "extra",
+            })
+            continue
+
+        if item is None:
+            continue
+
+        base = {
+            "kind": "item",
+            "src_index": action.target_position,
+            "source_title": item.search_title,
+            "source_pages": item.pages or "",
+            "content_id": str(row.content_id) if row else "",
+            "row_title": row.title if row else "",
+            "row_pages": (row.pages or "") if row else "",
+            "row_is_work": bool(row.work_id) if row else False,
+            "reason": action.reason,
+            "uncertain": action.uncertain,
+            "confidence": action.confidence,
+            "decision_key": None,
+        }
+
+        if action.action is MergeActionType.ADD:
+            base["badge"] = "add"
+        elif action.action is MergeActionType.CONVERT:
+            base["badge"] = "convert"
+            base["decision_key"] = "convert"
+        elif action.action is MergeActionType.REPLACE:
+            base["badge"] = "pages"
+            base["decision_key"] = "pages"
+        elif action.uncertain and row is not None and row.work_id and action.confidence >= 0.85:
+            # обратное несовпадение типа: гиперссылка в получателе, текст в
+            # источнике — confirmed match, uncertain стоит из-за типа, не fuzzy
+            base["badge"] = "type_mismatch"
+        elif action.uncertain:
+            base["badge"] = "uncertain"
+        else:
+            base["badge"] = "keep"
+        entries.append(base)
+
+    # порядок показа: строки источника по target_position, extras в конце —
+    # UI сам переставляет extras по row order, если понадобится
+    entries.sort(key=lambda e: (e["src_index"] is None, e["src_index"] or 0))
+    return entries
+
+
 def build_merge_preview(policy, items, rows):
     """Строит объяснимый preview плана без исполнения.
 

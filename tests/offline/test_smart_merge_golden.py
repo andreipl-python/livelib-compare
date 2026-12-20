@@ -118,7 +118,12 @@ def test_workflow_decisions_match_pure_planner(name, works, rows, expected):
 
     plan = plan_smart_merge(works, rows)
     # reorder — позиционное действие, не per-item decision; сравниваем decisions
-    planner_actions = [a.action.value for a in plan.actions if a.action.value != "reorder"]
+    # extras KEEP entries (item=None) — row-level информация для preview,
+    # не per-item decision; golden сравнивает решения по строкам источника
+    planner_actions = [
+        a.action.value for a in plan.actions
+        if a.action.value != "reorder" and a.item is not None
+    ]
 
     assert workflow_actions == planner_actions == expected
 

@@ -33,7 +33,7 @@ def test_both_policies_share_one_plan_format():
         assert isinstance(plan, MergePlan)
         data = plan.to_dict()
         assert set(data) == {"policy", "actions", "summary", "destructive_counts"}
-        assert set(data["destructive_counts"]) == {"delete", "replace", "uncertain"}
+        assert set(data["destructive_counts"]) == {"delete", "replace", "convert", "uncertain"}
 
 
 def test_destructive_counts_reflect_delete_replace_uncertain():

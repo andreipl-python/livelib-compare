@@ -393,15 +393,8 @@ function confirmPremodFill(){
     llcConfirm(text,'Заполнить',()=>doPremodFill());
 }
 function doPremodFill(){
-    const err=document.getElementById('error-msg');
-    currentMode='content';
-    disableInputs(true);
-    resetTerminal();
-    LLC.api.fillContent({url:premodBookUrl,items:contentNormalizedItems,premod_results:premodSearchResults})
-    .then(data=>{
-        if(data.error){err.textContent=data.error;disableInputs(false);return}
-        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
-    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+    // как и прямое заполнение — через merge preview с таблицей бейджей
+    startFillMergePreview(premodBookUrl,contentNormalizedItems,premodSearchResults);
 }
 
 // LLC-075 bindings: делегированные обработчики динамической разметки

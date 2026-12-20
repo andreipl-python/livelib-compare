@@ -91,7 +91,7 @@ print('custom_rule_count=' + str(sum(1 for rule in flask_app.url_map.iter_rules(
 
     assert result.returncode == 0, result.stderr
     assert "legacy_entry_imported=False" in result.stdout
-    assert "custom_rule_count=45" in result.stdout
+    assert "custom_rule_count=46" in result.stdout
 
 
 def test_legacy_compatibility_module_exposes_factory_created_app():

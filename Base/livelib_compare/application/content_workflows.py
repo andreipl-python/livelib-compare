@@ -27,8 +27,39 @@ from livelib_compare.infrastructure.content_editor_live import (
 )
 
 def _smart_merge_content(
-    editor, works, existing_rows, log_queue, cancel_event, result_holder
+    editor, works, existing_rows, log_queue, cancel_event, result_holder,
+    merge_payload=None,
 ):
+    # merge_payload — подтверждённые пользователем решения preview (LLC fill-merge
+    # preview): state_fingerprint для stale-plan protection и overrides
+    # delete_cids/skip_convert_cids/skip_pages_cids. None — поведение по умолчанию
+    # (консервативное: лишние сохраняются, конвертации и страницы выполняются).
+    decisions = (merge_payload or {}).get("decisions", {}) or {}
+    delete_cids = {str(c) for c in decisions.get("delete_cids", [])}
+    skip_convert_cids = {str(c) for c in decisions.get("skip_convert_cids", [])}
+    skip_pages_cids = {str(c) for c in decisions.get("skip_pages_cids", [])}
+
+    fingerprint = (merge_payload or {}).get("state_fingerprint")
+    if fingerprint:
+        def _fp(rows):
+            return [
+                (str(er["content_id"]), er["title"], str(er.get("work_id", "") or ""))
+                for er in rows
+            ]
+        plan_fp = [
+            (str(e.get("content_id", "")), e.get("title", ""), str(e.get("work_id", "") or ""))
+            for e in fingerprint
+        ]
+        if plan_fp != _fp(existing_rows):
+            log_queue.put(
+                "[!] Состояние сайта изменилось после построения плана — "
+                "заполнение остановлено, перестройте предпросмотр"
+            )
+            result_holder["stale_plan"] = True
+            log_queue.put("__DONE__")
+            return
+        log_queue.put("[+] Состояние сайта совпадает с подтверждённым планом")
+
     """Smart merge: compare source items with existing content, apply minimal changes.
 
     1. Fuzzy-match source items to existing rows by normalized title.
@@ -127,23 +158,32 @@ def _smart_merge_content(
         log_queue.put(
             f"  [=] «{src_title[:40]}» ↔ «{matched['title'][:40]}»{confidence_note}"
         )
-        if planned.action is MergeActionType.REPLACE:
+        cid_str = str(matched["content_id"])
+        if planned.action is MergeActionType.CONVERT and cid_str not in skip_convert_cids:
+            actions.append(("convert", item, matched))
+        elif planned.action is MergeActionType.REPLACE and cid_str not in skip_pages_cids:
             actions.append(("replace", item, matched))
         else:
-            # KEEP — confirmed или uncertain conservative: строка не трогается
+            # KEEP — confirmed/uncertain conservative, либо действие отклонено
+            # пользователем в preview: строка не трогается
             actions.append(("keep", item, matched))
 
     extra_items = [er for er in existing_rows if er["content_id"] not in used_cids]
+    extras_to_delete = [er for er in extra_items if str(er["content_id"]) in delete_cids]
     if extra_items:
         for er in extra_items:
-            log_queue.put(f"  [i] Не в исходнике (останется): «{er['title'][:50]}»")
+            if str(er["content_id"]) in delete_cids:
+                log_queue.put(f"  [-] Не в исходнике (удаляется по решению): «{er['title'][:50]}»")
+            else:
+                log_queue.put(f"  [i] Не в исходнике (останется): «{er['title'][:50]}»")
 
     kept = sum(1 for a, _, _ in actions if a == "keep")
     to_replace = sum(1 for a, _, _ in actions if a == "replace")
+    to_convert = sum(1 for a, _, _ in actions if a == "convert")
     to_add = sum(1 for a, _, _ in actions if a == "add")
     log_queue.put(
         f"\n[+] Результат сравнения: без изменений={kept}, "
-        f"обновить(стр.)={to_replace}, добавить={to_add}, "
+        f"обновить(стр.)={to_replace}, конвертировать={to_convert}, добавить={to_add}, "
         f"не в исходнике={len(extra_items)}"
     )
 
@@ -151,7 +191,7 @@ def _smart_merge_content(
     added_text = 0
     failed = 0
 
-    if to_replace == 0 and to_add == 0:
+    if to_replace == 0 and to_add == 0 and to_convert == 0 and not extras_to_delete:
         log_queue.put("[+] Содержание полностью совпадает, проверяю порядок...")
         # Skip to reorder phase
     else:
@@ -201,12 +241,19 @@ def _smart_merge_content(
                     "пересоздаю (delete+add)"
                 )
 
-        if replace_delete:
+        # конвертация текст→произведение — всегда delete+re-add (тип строки
+        # иначе не изменить); лишние строки — только по явному решению пользователя
+        convert_delete = [er for a, _item, er in actions if a == "convert"]
+        rows_to_delete = replace_delete + convert_delete + extras_to_delete
+        if rows_to_delete:
             log_queue.put(
-                f"\n[*] Удаляю {len(replace_delete)} пунктов для обновления страниц..."
+                f"\n[*] Удаляю {len(rows_to_delete)} пунктов "
+                f"(обновление={len(replace_delete)}, конвертация={len(convert_delete)}, "
+                f"лишние={len(extras_to_delete)})..."
             )
+            log_queue.put(f"[phase:delete] Удаление — {len(rows_to_delete)} пунктов")
             deleted = 0
-            for er in replace_delete:
+            for er in rows_to_delete:
                 if cancel_event.is_set():
                     log_queue.put("[!] Отменено")
                     _persist_report()
@@ -245,12 +292,12 @@ def _smart_merge_content(
                 editor.page.goto(edit_url, timeout=30000, wait_until="domcontentloaded")
                 editor.page.wait_for_timeout(2000)
 
-        # ── PHASE 3: Add new + replaced items ──
-        # replace, обновлённые in-place, в re-add не идут
+        # ── PHASE 3: Add new + replaced + converted items ──
+        # replace, обновлённые in-place, в re-add не идут; convert — всегда
         items_to_add = [
             (i, item)
             for i, (action, item, matched_er) in enumerate(actions)
-            if action in ("add", "replace")
+            if action in ("add", "replace", "convert")
             and not (
                 action == "replace"
                 and matched_er
@@ -278,8 +325,11 @@ def _smart_merge_content(
                 is_separator = item.get("is_separator", False)
                 is_work = item.get("is_work", True)
                 is_text = item.get("is_text", False)
-                item_work_id = item.get("work_id", "")
+                # выбор премодерации равнозначен work_id: подтверждённый вариант
+                # добавляется напрямую, force_text — записывается текстом без поиска
+                item_work_id = item.get("work_id", "") or item.get("_premod_value", "")
                 item_pages = item.get("pages", "")
+                force_text = item.get("_force_text", False)
                 score_title = item.get("score_title", search_title).strip()
                 search_alt = item.get("search_alt", "").strip()
             else:
@@ -291,6 +341,7 @@ def _smart_merge_content(
                 is_text = False
                 item_work_id = ""
                 item_pages = ""
+                force_text = False
                 score_title = search_title
                 search_alt = ""
 
@@ -312,7 +363,7 @@ def _smart_merge_content(
                         editor.close_popup()
                     continue
 
-                if not is_work or is_text:
+                if not is_work or is_text or force_text:
                     editor.ensure_add_popup()
                     try:
                         if editor.add_as_text(
@@ -668,7 +719,8 @@ def _smart_merge_content(
 
 
 def run_content_filler(
-    book_url, works, log_queue, result_holder, cancel_event, clear_existing=False
+    book_url, works, log_queue, result_holder, cancel_event, clear_existing=False,
+    merge_payload=None,
 ):
     """Automate filling book contents on LiveLib via visible browser."""
     editor = ContentEditor(book_url, log_queue, cancel_event)
@@ -699,7 +751,8 @@ def run_content_filler(
             existing_rows = editor.read_existing_rows()
             if existing_rows:
                 _smart_merge_content(
-                    editor, works, existing_rows, log_queue, cancel_event, result_holder
+                    editor, works, existing_rows, log_queue, cancel_event, result_holder,
+                    merge_payload=merge_payload,
                 )
                 editor.close()
                 return
@@ -1307,6 +1360,69 @@ def _search_item_cascade(
             return scored, best
 
     return first_options, None
+
+
+def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event):
+    """Построение fill-merge preview БЕЗ execution.
+
+    Read-only: открывает editor, читает existing rows, строит smart-merge план
+    и таблицу бейджей для осознанного решения Архивариуса. Execution идёт
+    отдельной задачей fill_content с merge_payload из подтверждённого preview.
+    """
+    editor = ContentEditor(book_url, log_queue, cancel_event)
+    try:
+        if not editor.start():
+            result_holder["fill_preview"] = {"error": "не удалось открыть сессию"}
+            log_queue.put("__DONE__")
+            return
+
+        if not editor.open_edit_page():
+            result_holder["fill_preview"] = {"error": "не удалось открыть редактор"}
+            log_queue.put("__DONE__")
+            return
+
+        if cancel_event.is_set():
+            log_queue.put("[!] Отменено пользователем.")
+            log_queue.put("__DONE__")
+            return
+
+        log_queue.put("[*] Читаю текущее содержание на сайте...")
+        existing_rows = editor.read_existing_rows()
+        log_queue.put(f"[+] На сайте {len(existing_rows)} пунктов")
+
+        from livelib_compare.application.preview import build_merge_preview, build_fill_badge_rows
+        from livelib_compare.domain.policies import plan_smart_merge
+
+        plan = plan_smart_merge(items, existing_rows)
+        preview = build_merge_preview("smart_merge", items, existing_rows)
+        preview["badge_rows"] = build_fill_badge_rows(plan)
+        preview["existing_count"] = len(existing_rows)
+        preview["state_fingerprint"] = [
+            {"content_id": er["content_id"], "title": er["title"], "work_id": er.get("work_id", "")}
+            for er in existing_rows
+        ]
+
+        warnings = []
+        counts = preview.get("destructive_counts", {})
+        if counts.get("convert"):
+            warnings.append(f"Конвертаций текст→произведение: {counts['convert']}")
+        extras = sum(1 for e in preview["badge_rows"] if e["badge"] == "extra")
+        if extras:
+            warnings.append(
+                f"Лишних строк в получателе: {extras} — по умолчанию сохраняются"
+            )
+        preview["warnings"] = warnings
+
+        result_holder["fill_preview"] = preview
+        log_queue.put(f"[+] План построен: {len(preview['badge_rows'])} строк в предпросмотре")
+        log_queue.put("__DONE__")
+
+    except Exception as e:
+        log_queue.put(f"[!] Ошибка построения плана: {e}")
+        result_holder["fill_preview"] = {"error": str(e)}
+        log_queue.put("__DONE__")
+    finally:
+        editor.close()
 
 
 def run_update_preview(book_url, items, log_queue, result_holder, cancel_event):

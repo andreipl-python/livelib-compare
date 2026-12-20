@@ -398,7 +398,8 @@
     "skipped",
     "failed",
     "merge_report",
-    "execution_report_path"
+    "execution_report_path",
+    "stale_plan"
    ],
    "result_shapes": {
     "added_works": "number",
@@ -406,7 +407,8 @@
     "skipped": "number",
     "failed": "number",
     "merge_report": "merge_report, optional",
-    "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+    "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error",
+    "stale_plan": "bool, optional — состояние сайта изменилось после preview, execution остановлен"
    },
    "notes": [
     "merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it."
@@ -511,6 +513,19 @@
     "source_url": "string",
     "history": "object {fetched, absent_events, total_events, note} — форензика фантомов счётчика из истории серии"
    }
+  },
+  "fill_preview": {
+   "starter_endpoint": "POST /fill_content_preview",
+   "worker": "content_editor.run_fill_preview",
+   "result_keys": [
+    "fill_preview"
+   ],
+   "result_shapes": {
+    "fill_preview": "preview object: policy/lines/groups/destructive_counts/badge_rows/existing_count/state_fingerprint/warnings или error"
+   },
+   "notes": [
+    "read-only browser task: читает existing rows и строит smart-merge план с бейджами; execution — отдельная задача fill_content с merge_payload из подтверждённого preview"
+   ]
   }
  },
  "endpoints": [
@@ -689,7 +704,8 @@
    "request_json_keys": {
     "url": "string LiveLib book URL",
     "items": "array of content_input_item or strings",
-    "premod_results": "array, sent by frontend but ignored"
+    "premod_results": "array, sent by frontend but ignored",
+    "merge_payload": "object, optional: state_fingerprint + decisions (delete_cids/skip_convert_cids/skip_pages_cids) из подтверждённого fill-merge preview"
    },
    "success_response_keys": {
     "task_id": "string"
@@ -698,14 +714,37 @@
     "error": "string"
    },
    "frontend_callers": [
-    "confirmPremodFill",
-    "confirmContentFill"
+    "executeFillWithMerge"
    ],
    "task_type": "fill_content",
    "notes": [],
    "discrepancies": [
     "Frontend sends premod_results, but start_fill_content does not read or forward it; premoderation choices are not actually used by this endpoint."
    ]
+  },
+  {
+   "path": "/fill_content_preview",
+   "methods": [
+    "POST"
+   ],
+   "kind": "json",
+   "request_json_keys": {
+    "url": "string LiveLib book URL",
+    "items": "array of content_input_item or strings",
+    "premod_results": "array, optional — выбор премодерации учитывается в плане"
+   },
+   "success_response_keys": {
+    "task_id": "string"
+   },
+   "error_response_keys": {
+    "error": "string"
+   },
+   "frontend_callers": [
+    "startFillMergePreview"
+   ],
+   "task_type": "fill_preview",
+   "notes": [],
+   "discrepancies": []
   },
   {
    "path": "/search_content",

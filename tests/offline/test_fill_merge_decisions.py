@@ -1,0 +1,281 @@
+"""Tests fill-merge preview decisions: convert, extras deletion, overrides,
+stale-plan protection и таблица бейджей."""
+
+import queue
+import threading
+from unittest.mock import MagicMock
+
+import pytest
+
+import content_editor
+from livelib_compare.application import content_workflows
+from livelib_compare.application.preview import build_fill_badge_rows
+from livelib_compare.domain.policies import plan_smart_merge
+
+pytestmark = pytest.mark.offline
+
+
+def _existing(title, content_id, is_section=False, work_id="", pages=""):
+    return {
+        "title": title,
+        "content_id": content_id,
+        "is_section": is_section,
+        "work_id": work_id,
+        "pages": pages,
+        "full_text": title,
+    }
+
+
+def _source(title, **overrides):
+    item = {
+        "original": title,
+        "search_title": title,
+        "is_separator": False,
+        "is_text": False,
+        "pages": "",
+    }
+    item.update(overrides)
+    return item
+
+
+class FakeEditor:
+    """No-op editor double: browser calls поглощаются, вызовы записываются."""
+
+    def __init__(self, rows):
+        self.page = MagicMock()
+        self._rows = list(rows)
+        self.in_place_updates = []
+        self.added_as_text = []
+
+    def read_existing_rows(self):
+        return list(self._rows)
+
+    def read_current_cids(self):
+        return [row["content_id"] for row in self._rows]
+
+    def close_popup(self):
+        pass
+
+    def ensure_add_popup(self):
+        return True
+
+    def _clear_search_results(self):
+        pass
+
+    def is_add_popup_open(self):
+        return True
+
+    def get_filter_author(self, author):
+        return author
+
+    def search_and_score(self, *args, **kwargs):
+        return [], None, ""
+
+    def find_by_work_id(self, work_id):
+        return None
+
+    def click_option_and_save(self, *args, **kwargs):
+        return False
+
+    def add_as_text(self, *args, **kwargs):
+        self.added_as_text.append(args[0] if args else "")
+        return True
+
+    def update_row_pages_in_place(self, content_id, pages):
+        self.in_place_updates.append((str(content_id), pages))
+        return True
+
+
+@pytest.fixture
+def run_smart_merge(monkeypatch):
+    monkeypatch.setattr(
+        content_workflows, "send_telegram_notification", lambda *args, **kwargs: None
+    )
+
+    def run(works, existing_rows, merge_payload=None):
+        result_holder = {}
+        editor = FakeEditor(existing_rows)
+        content_editor._smart_merge_content(
+            editor,
+            works,
+            existing_rows,
+            queue.Queue(),
+            threading.Event(),
+            result_holder,
+            merge_payload=merge_payload,
+        )
+        result_holder["fake_editor"] = editor
+        return result_holder
+
+    return run
+
+
+def _actions(result_holder):
+    return [
+        (row["action"], row["site_title"])
+        for row in result_holder["merge_report"]["rows"]
+    ]
+
+
+def _delete_urls(editor):
+    return [
+        c.args[0]
+        for c in editor.page.goto.call_args_list
+        if c.args and "/content/delete/" in str(c.args[0])
+    ]
+
+
+def _fingerprint(rows):
+    return [
+        {"content_id": r["content_id"], "title": r["title"], "work_id": r.get("work_id", "")}
+        for r in rows
+    ]
+
+
+# ── CONVERT ──
+
+
+def test_convert_text_row_to_work(run_smart_merge):
+    """Текстовая строка в получателе + произведение с work_id в источнике —
+    конвертация: строка удаляется, item уходит в добавление."""
+    existing = [_existing("В дороге", "101", is_section=True)]
+    result = run_smart_merge(
+        [_source("В дороге", work_id="12345", pages="21-23")],
+        existing,
+    )
+    assert _actions(result) == [("convert", "В дороге")]
+    deletes = _delete_urls(result["fake_editor"])
+    assert any("/content/delete/101" in u for u in deletes)
+    # item переиспользован в add pipeline (fallback текстом в fake harness)
+    assert result["fake_editor"].added_as_text
+
+
+def test_convert_skipped_by_user_decision(run_smart_merge):
+    """Пользователь снял галочку конвертации — строка остаётся как есть."""
+    existing = [_existing("В дороге", "101", is_section=True)]
+    result = run_smart_merge(
+        [_source("В дороге", work_id="12345")],
+        existing,
+        merge_payload={"decisions": {"skip_convert_cids": ["101"]}},
+    )
+    assert _actions(result) == [("keep", "В дороге")]
+    assert _delete_urls(result["fake_editor"]) == []
+
+
+def test_force_text_never_converts(run_smart_merge):
+    existing = [_existing("В дороге", "101", is_section=True)]
+    result = run_smart_merge(
+        [_source("В дороге", work_id="12345", _force_text=True)],
+        existing,
+    )
+    assert _actions(result) == [("keep", "В дороге")]
+
+
+# ── extras deletion ──
+
+
+def test_extras_preserved_by_default(run_smart_merge):
+    existing = [
+        _existing("В дороге", "101", is_section=True),
+        _existing("Лишняя строка", "102", is_section=True),
+    ]
+    result = run_smart_merge(
+        [_source("В дороге", is_text=True)],
+        existing,
+    )
+    assert _delete_urls(result["fake_editor"]) == []
+
+
+def test_extras_deleted_by_user_decision(run_smart_merge):
+    existing = [
+        _existing("В дороге", "101", is_section=True),
+        _existing("Лишняя строка", "102", is_section=True),
+    ]
+    result = run_smart_merge(
+        [_source("В дороге", is_text=True)],
+        existing,
+        merge_payload={"decisions": {"delete_cids": ["102"]}},
+    )
+    deletes = _delete_urls(result["fake_editor"])
+    assert any("/content/delete/102" in u for u in deletes)
+    assert not any("/content/delete/101" in u for u in deletes)
+
+
+# ── pages override ──
+
+
+def test_pages_update_skipped_by_user_decision(run_smart_merge):
+    existing = [_existing("В дороге", "101", pages="21-22")]
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+        merge_payload={"decisions": {"skip_pages_cids": ["101"]}},
+    )
+    assert _actions(result) == [("keep", "В дороге")]
+    assert result["fake_editor"].in_place_updates == []
+
+
+# ── stale plan protection ──
+
+
+def test_stale_fingerprint_stops_execution(run_smart_merge):
+    existing = [_existing("В дороге", "101", pages="21-22")]
+    stale_fp = [{"content_id": "999", "title": "Другое", "work_id": ""}]
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+        merge_payload={"state_fingerprint": stale_fp, "decisions": {}},
+    )
+    assert result.get("stale_plan") is True
+    assert result["fake_editor"].in_place_updates == []
+    assert _delete_urls(result["fake_editor"]) == []
+
+
+def test_matching_fingerprint_allows_execution(run_smart_merge):
+    existing = [_existing("В дороге", "101", pages="21-22")]
+    result = run_smart_merge(
+        [_source("В дороге", pages="21-23")],
+        existing,
+        merge_payload={"state_fingerprint": _fingerprint(existing), "decisions": {}},
+    )
+    assert result.get("stale_plan") is not True
+    assert ("101", "21-23") in result["fake_editor"].in_place_updates
+
+
+# ── badge rows builder ──
+
+
+def test_badge_rows_cover_convert_pages_extra_and_mismatch():
+    rows = [
+        {"content_id": "c1", "work_id": "", "title": "Текстовая", "pages": "", "is_section": True, "position": 0},
+        {"content_id": "c2", "work_id": "", "title": "Со страницами", "pages": "1-2", "is_section": True, "position": 1},
+        {"content_id": "c3", "work_id": "777", "title": "Гиперссылка", "pages": "", "is_section": False, "position": 2},
+        {"content_id": "c4", "work_id": "", "title": "Лишняя", "pages": "", "is_section": True, "position": 3},
+    ]
+    items = [
+        {"search_title": "Текстовая", "work_id": "123", "is_separator": False},
+        {"search_title": "Со страницами", "pages": "1-5", "is_separator": False, "is_text": True},
+        {"search_title": "Гиперссылка", "is_separator": False, "is_text": True},
+    ]
+    plan = plan_smart_merge(items, rows)
+    badges = {e["row_title"]: e["badge"] for e in build_fill_badge_rows(plan)}
+    assert badges["Текстовая"] == "convert"
+    assert badges["Со страницами"] == "pages"
+    assert badges["Гиперссылка"] == "type_mismatch"
+    assert badges["Лишняя"] == "extra"
+
+    keys = {e["row_title"]: e["decision_key"] for e in build_fill_badge_rows(plan)}
+    assert keys["Текстовая"] == "convert"
+    assert keys["Со страницами"] == "pages"
+    assert keys["Лишняя"] == "extra"
+    assert keys["Гиперссылка"] is None
+
+
+def test_badge_rows_extra_carries_no_source():
+    rows = [{"content_id": "c9", "work_id": "", "title": "Лишняя", "pages": "", "is_section": True, "position": 0}]
+    plan = plan_smart_merge([], rows)
+    entries = build_fill_badge_rows(plan)
+    assert len(entries) == 1
+    assert entries[0]["kind"] == "extra"
+    assert entries[0]["source_title"] == ""
+    assert entries[0]["content_id"] == "c9"

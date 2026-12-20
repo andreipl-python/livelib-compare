@@ -59,6 +59,7 @@ class LegacyContentWorkers:
             run_copy_content,
             run_research_items,
             run_update_preview,
+            run_fill_preview,
         )
 
         self.run_content_filler = run_content_filler
@@ -68,6 +69,7 @@ class LegacyContentWorkers:
         self.run_copy_content = run_copy_content
         self.run_research_items = run_research_items
         self.run_update_preview = run_update_preview
+        self.run_fill_preview = run_fill_preview
 
 
 class LegacySeriesWorkers:

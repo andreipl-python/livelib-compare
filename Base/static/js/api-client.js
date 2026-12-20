@@ -177,6 +177,9 @@ window.LLC = window.LLC || {};
         fillContent(body) {
             return request('/fill_content', { method: 'POST', body: body });
         },
+        fillContentPreview(body) {
+            return request('/fill_content_preview', { method: 'POST', body: body });
+        },
         copyContent(body) {
             return request('/copy_content', { method: 'POST', body: body });
         },

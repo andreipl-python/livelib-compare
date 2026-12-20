@@ -128,6 +128,55 @@ def plan_smart_merge(items, rows):
             )
             continue
 
+        # конвертация текст→произведение: строка получателя — не произведение,
+        # а источник знает точный work_id. CONVERT поглощает обновление страниц:
+        # пересозданная строка-гиперссылка несёт pages сразу.
+        # work_id может прийти из премодерации как _premod_value (enrichment
+        # не дублирует его в work_id) — оба источника равнозначны.
+        effective_wid = item.work_id or str(item.flags.get("_premod_value", "") or "")
+        item_is_work = (
+            bool(effective_wid)
+            and not item.is_separator
+            and not item.flags.get("_force_text")
+            and not item.flags.get("is_text")
+        )
+        row_is_work = bool(candidate.row.work_id)
+        if item_is_work and not row_is_work:
+            plan.actions.append(
+                MergeAction(
+                    action=MergeActionType.CONVERT,
+                    item=item,
+                    row=candidate.row,
+                    target_position=index,
+                    confidence=candidate.score,
+                    reason=(
+                        f"confirmed match ({candidate.kind.value}), в получателе "
+                        "текстовая строка, в источнике произведение — конвертация "
+                        "в гиперссылку"
+                    ),
+                )
+            )
+            continue
+
+        if not item_is_work and row_is_work and not item.is_separator:
+            # обратное несовпадение типа: в получателе гиперссылка, в источнике
+            # текст — действия нет (из ряда вон выходящий случай), только бейдж
+            plan.actions.append(
+                MergeAction(
+                    action=MergeActionType.KEEP,
+                    item=item,
+                    row=candidate.row,
+                    target_position=index,
+                    confidence=candidate.score,
+                    uncertain=True,
+                    reason=(
+                        "несовпадение типа: в получателе произведение, в источнике "
+                        "текст — строка не трогается, требуется ручное решение"
+                    ),
+                )
+            )
+            continue
+
         if item.pages and _pages_differ(item.pages, candidate.row.pages):
             plan.actions.append(
                 MergeAction(
@@ -154,6 +203,20 @@ def plan_smart_merge(items, rows):
                         f"confirmed match ({candidate.kind.value}), "
                         + ("pages совпадают" if item.pages else "source без pages")
                     ),
+                )
+            )
+
+    # лишние строки получателя: явные KEEP entries — preview показывает их
+    # с бейджом «нет в источнике», пользователь может переключить в delete.
+    # Smart Merge сам по себе DELETE не планирует никогда.
+    matched_row_ids = {c.row.content_id for c in best.values()}
+    for row in rows:
+        if row.content_id not in matched_row_ids:
+            plan.actions.append(
+                MergeAction(
+                    action=MergeActionType.KEEP,
+                    row=row,
+                    reason="строки нет в источнике — сохраняется",
                 )
             )
 

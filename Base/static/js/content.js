@@ -219,15 +219,9 @@ function confirmContentFill(){
     );
 }
 function doContentFill(url){
-    const err=document.getElementById('error-msg');
-    currentMode='content';
-    disableInputs(true);
-    resetTerminal();
-    LLC.api.fillContent({url,items:contentNormalizedItems})
-    .then(data=>{
-        if(data.error){err.textContent=data.error;disableInputs(false);return}
-        currentTaskId=data.task_id;showScreen('screen-terminal');startStream(data.task_id);
-    }).catch(()=>{err.textContent='Ошибка подключения';disableInputs(false)});
+    // заполнение всегда идёт через merge preview: чтение содержания сайта,
+    // таблица бейджей, осознанное решение Архивариуса — потом execution
+    startFillMergePreview(url,contentNormalizedItems,null);
 }
 
 // LLC-075 bindings: делегированные обработчики динамической разметки

@@ -55,7 +55,23 @@ def start_fill_content():
     # тем же контрактом, что и update_content
     final_items = enrich_items_with_premod(payload.items, payload.premod_results)
     _cache_premod_confirmations(final_items)
-    task_id = get_container().content_tasks.launch_fill(payload.url, final_items)
+    task_id = get_container().content_tasks.launch_fill(
+        payload.url, final_items, merge_payload=payload.merge_payload
+    )
+    return jsonify({"task_id": task_id})
+
+
+@bp.route("/fill_content_preview", methods=["POST"])
+def api_fill_content_preview():
+    """Построение fill-merge preview без execution.
+
+    Read-only browser task: читает existing rows, строит smart-merge план
+    и таблицу бейджей. UI показывает её Архивариусу; подтверждённые решения
+    возвращаются как merge_payload в /fill_content.
+    """
+    payload = parse_fill_content_payload(request.json or {})
+    final_items = enrich_items_with_premod(payload.items, payload.premod_results)
+    task_id = get_container().content_tasks.launch_fill_preview(payload.url, final_items)
     return jsonify({"task_id": task_id})
 
 

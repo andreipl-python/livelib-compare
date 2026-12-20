@@ -113,7 +113,7 @@ def test_fill_endpoint_enriches_items(client, monkeypatch):
     captured = {}
 
     class FakeTasks:
-        def launch_fill(self, url, items):
+        def launch_fill(self, url, items, merge_payload=None):
             captured["items"] = items
             return "task123"
 

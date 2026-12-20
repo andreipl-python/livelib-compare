@@ -45,16 +45,27 @@ def test_premod_state_explicit_in_module():
 
 
 def test_premod_results_contract_llc055():
-    """DoD: выбранные варианты передаются в fill как premod_results (LLC-055)."""
+    """DoD: выбранные варианты передаются в fill как premod_results (LLC-055).
+
+    Fill идёт через merge preview: premod передаёт результаты в
+    startFillMergePreview, а fill-merge.js прикрепляет их к payload.
+    """
     premod = read("premod.js")
-    assert "premod_results:premodSearchResults" in premod
+    assert "startFillMergePreview(premodBookUrl,contentNormalizedItems,premodSearchResults)" in premod
+    fill_merge = read("fill-merge.js")
+    assert "body.premod_results = premodResults" in fill_merge
 
 
 def test_premod_uses_typed_api_client():
     premod = read("premod.js")
     assert "fetch(" not in premod
-    for method in ("searchContent", "researchItems", "fillContent"):
+    # fillContent ушёл в fill-merge.js вместе с потоком заполнения
+    for method in ("searchContent", "researchItems"):
         assert f"LLC.api.{method}" in premod
+    fill_merge = read("fill-merge.js")
+    assert "fetch(" not in fill_merge
+    for method in ("fillContentPreview", "fillContent"):
+        assert f"LLC.api.{method}" in fill_merge
 
 
 def test_polling_404_terminal_transient_retry():

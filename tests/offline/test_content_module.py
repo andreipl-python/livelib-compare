@@ -45,14 +45,22 @@ def test_content_state_owned_by_module():
 def test_content_uses_typed_api_client():
     content = read("content.js")
     assert "fetch(" not in content
-    for method in ("normalizeContent", "copyContent", "fillContent"):
+    # fillContent ушёл в fill-merge.js — заполнение идёт через merge preview
+    for method in ("normalizeContent", "copyContent"):
         assert f"LLC.api.{method}" in content
 
 
 def test_fill_payload_contract_preserved():
-    """Contract normalized items: fill payload структура не изменена (DoD)."""
+    """Contract normalized items: fill payload структура не изменена (DoD).
+
+    Fill ушёл в fill-merge.js: payload собирается там и всегда несёт
+    merge_payload — заполнение непустого содержания идёт через preview.
+    """
     content = read("content.js")
-    assert "{url,items:contentNormalizedItems}" in content
+    assert "startFillMergePreview(url,contentNormalizedItems,null)" in content
+    fill_merge = read("fill-merge.js")
+    assert "items: ctx.items" in fill_merge
+    assert "merge_payload" in fill_merge
     # copy payload ключи
     assert "source_url:src,target_url:tgt" in content
 

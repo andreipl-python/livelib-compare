@@ -130,7 +130,7 @@ def test_match_candidate_and_merge_action_serialization():
 
 def test_merge_action_types_cover_policy_matrix_decisions():
     names = {a.name for a in MergeActionType}
-    assert {"KEEP", "REPLACE", "UPDATE_IN_PLACE", "ADD", "DELETE", "REORDER"} == names
+    assert {"KEEP", "REPLACE", "UPDATE_IN_PLACE", "CONVERT", "ADD", "DELETE", "REORDER"} == names
 
 
 def test_domain_module_has_no_flask_or_playwright_dependencies():

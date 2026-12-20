@@ -72,6 +72,7 @@ class FillContentPayload:
     url: str
     items: List[dict]
     premod_results: List[dict] = field(default_factory=list)
+    merge_payload: dict = None  # решения fill-merge preview (state_fingerprint + decisions)
 
 
 @dataclass
@@ -194,7 +195,10 @@ def parse_fill_content_payload(body):
             f"premod_results не совпадает по длине с items "
             f"({len(premod_results)} != {len(items)}) — повторите премодерацию"
         )
-    return FillContentPayload(url=url, items=items, premod_results=premod_results)
+    merge_payload = body.get("merge_payload") or None
+    return FillContentPayload(
+        url=url, items=items, premod_results=premod_results, merge_payload=merge_payload
+    )
 
 
 def parse_search_content_payload(body):

@@ -46,9 +46,21 @@ class LaunchContentTaskUseCase:
         self._task_launcher = task_launcher
         self._workers = workers
 
-    def launch_fill(self, url, items):
+    def launch_fill(self, url, items, merge_payload=None):
+        worker = self._workers.run_content_filler
+        if merge_payload:
+            # merge_payload передаётся keyword binding — positional contract
+            # worker (url, items, log, result, cancel) не изменяется
+            from functools import partial
+
+            worker = partial(worker, merge_payload=merge_payload)
         return self._task_launcher.launch(
-            "fill_content", self._workers.run_content_filler, (url, items)
+            "fill_content", worker, (url, items)
+        )
+
+    def launch_fill_preview(self, url, items):
+        return self._task_launcher.launch(
+            "fill_preview", self._workers.run_fill_preview, (url, items)
         )
 
     def launch_search(self, url, items):

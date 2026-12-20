@@ -204,6 +204,7 @@ class MergeActionType(Enum):
     KEEP = "keep"
     REPLACE = "replace"  # текущая стратегия: delete + re-add (см. POLICY_MATRIX Q7)
     UPDATE_IN_PLACE = "update_in_place"  # возможно после решения Q7 (LLC-032)
+    CONVERT = "convert"  # текстовая строка → произведение (delete текст + add work)
     ADD = "add"
     DELETE = "delete"
     REORDER = "reorder"
@@ -268,6 +269,7 @@ class MergePlan:
         return {
             "delete": len(self.by_type(MergeActionType.DELETE)),
             "replace": len(self.by_type(MergeActionType.REPLACE)),
+            "convert": len(self.by_type(MergeActionType.CONVERT)),
             "uncertain": len(self.uncertain_actions),
         }
 
