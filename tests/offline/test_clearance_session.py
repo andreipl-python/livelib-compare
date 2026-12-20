@@ -48,20 +48,58 @@ def test_retry_after_refresh(monkeypatch):
     assert any("ddos-guard" in m for m in log.messages)
 
 
-def test_no_retry_when_refresh_fails(monkeypatch):
-    """Браузер не прошёл проверку — ошибка поднимается, скрытого проглатывания нет."""
+def test_retry_despite_refresh_failure(monkeypatch):
+    """Неудачный/упавший refresh НЕ отменяет retry: cookies могут оказаться
+    свежими даже при нештатном завершении — инцидент 21.12.2026: проверка
+    фактически прошла, пользователь закрыл окно, а retry не выполнился
+    и пункт ложно пометился «не найдено»."""
     log = FakeQueue()
-    monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: False)
-    cs = wh.ClearanceSession("s", log, max_refreshes=1)
+
+    def boom(*a):
+        raise RuntimeError("Target page, context or browser has been closed")
+
+    monkeypatch.setattr(wh, "refresh_clearance_via_browser", boom)
+    monkeypatch.setattr(
+        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
+        lambda: {"c": "1"},
+    )
+    monkeypatch.setattr(wh, "make_session", lambda cookies: "new_session")
+
+    cs = wh.ClearanceSession("old", log, max_refreshes=1)
+    calls = []
 
     def fn(session):
-        _fail(403)
+        calls.append(session)
+        if len(calls) == 1:
+            _fail(404)
+        return "recovered"
+
+    assert cs.run_with_retry(fn) == "recovered"
+    assert calls == ["old", "new_session"]
+
+
+def test_retry_failure_zeroes_budget(monkeypatch):
+    """Retry после refresh тоже уперся в clearance — бюджет обнуляется:
+    новые окна в рамках задачи бессмысленны."""
+    log = FakeQueue()
+    monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: True)
+    monkeypatch.setattr(
+        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
+        lambda: {"c": "1"},
+    )
+    monkeypatch.setattr(wh, "make_session", lambda cookies: "new")
+
+    cs = wh.ClearanceSession("old", log, max_refreshes=2)
+
+    def fn(session):
+        _fail(404)
 
     try:
         cs.run_with_retry(fn)
-        assert False, "ожидался WorkSearchError"
+        assert False
     except wh.WorkSearchError:
         pass
+    assert cs.refreshes_left == 0
 
 
 def test_no_retry_for_other_errors(monkeypatch):

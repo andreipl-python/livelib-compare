@@ -19,6 +19,8 @@ import re
 
 import requests
 
+from logging_system import log_info
+
 SEARCHWORK_URL = "https://www.livelib.ru/content/searchwork"
 
 _RE_OPTION = re.compile(
@@ -165,27 +167,93 @@ class ClearanceSession:
         self.refreshes_left = max_refreshes
 
     def run_with_retry(self, fn):
-        """fn(session) с одним retry после browser-refresh при clearance-сбое."""
+        """fn(session) с retry после browser-refresh при clearance-сбое.
+
+        Повторный запрос — сама проверка: refresh выполняется как best-effort,
+        его нештатное завершение (в т.ч. закрытие окна пользователем) НЕ
+        отменяет retry — cookies могут оказаться свежими и в этом случае
+        (инцидент 21.12.2026: проверка фактически прошла, детект страницы
+        этого не увидел, пользователь закрыл окно — а retry не выполнился
+        и пункт ложно пометился «не найдено»).
+        """
         for attempt in range(2):
             try:
                 return fn(self.session)
             except Exception as exc:
                 status = getattr(exc, "status", None)
-                if status in (403, 404) and attempt == 0 and self.refreshes_left:
-                    self.refreshes_left -= 1
-                    self.log_queue.put(
-                        "[!] Запросы бьются о проверку ddos-guard — "
-                        "прохожу её в окне браузера"
-                    )
-                    if refresh_clearance_via_browser(self.log_queue, self.cancel_event):
-                        from livelib_compare.application.series_workflows import (
-                            fetch_livelib_cookies,
+                if status in (403, 404):
+                    if attempt == 1:
+                        # retry после refresh тоже упёрся в clearance —
+                        # новые окна в рамках этой задачи уже не помогут
+                        self.refreshes_left = 0
+                    elif self.refreshes_left:
+                        self.refreshes_left -= 1
+                        self.log_queue.put(
+                            "[!] Запросы бьются о проверку ddos-guard — "
+                            "прохожу её в окне браузера"
                         )
+                        try:
+                            refresh_clearance_via_browser(
+                                self.log_queue, self.cancel_event
+                            )
+                        except Exception as refresh_exc:
+                            log_info(f"[clearance] refresh error: {refresh_exc}")
+                        try:
+                            from livelib_compare.application.series_workflows import (
+                                fetch_livelib_cookies,
+                            )
 
-                        self.session = make_session(fetch_livelib_cookies())
-                        continue
+                            self.session = make_session(fetch_livelib_cookies())
+                            continue
+                        except Exception as rebuild_exc:
+                            log_info(f"[clearance] session rebuild error: {rebuild_exc}")
                 raise
         return None
+
+
+def _looks_like_normal_livelib_page(html):
+    """Страница с нормальным содержимым LiveLib, а не interstitial проверки.
+
+    После прохождения ddos-guard на страницах остаются строки «ddos-guard»
+    в служебных скриптах — чисто строковый детект is_blocked_html даёт
+    ложное срабатывание (инцидент 21.12.2026: браузер прошёл проверку,
+    страница нормальная, а automation считал её blocked и перезагружал).
+    Interstitial проверки — маленькая страница без разметки LiveLib;
+    реальные страницы — сотни килобайт с фирменным <title>.
+    """
+    if not html or len(html) < 30000:
+        return False
+    low = html.lower()
+    return "livelib" in low and "<title" in low
+
+
+def _page_passed(page):
+    """Проверка состояния страницы: True, если проверка пройдена.
+
+    None — состояние неизвестно (страница в переходе или закрыта).
+    ratelimitcaptcha — собственная captcha LiveLib, крупная брендированная
+    страница: эвристика «большая страница = нормальная» на ней неприменима,
+    она проверяется по маркеру до size-эвристики.
+    """
+    try:
+        html = page.content()
+    except Exception:
+        return None
+    low = (html or "").lower()
+    try:
+        url = (page.url or "").lower()
+    except Exception:
+        url = ""
+    if "ratelimitcaptcha" in low or "ratelimitcaptcha" in url:
+        return False
+    if _looks_like_normal_livelib_page(html):
+        return True
+    try:
+        from livelib_compare.infrastructure.navigation_guard import is_blocked_html
+
+        return not is_blocked_html(html)
+    except Exception:
+        return False
 
 
 def refresh_clearance_via_browser(log_queue, cancel_event=None):
@@ -197,13 +265,26 @@ def refresh_clearance_via_browser(log_queue, cancel_event=None):
     автоматически, свежие __ddg*-cookies оседают в persistent-профиле —
     после этого HTTP-сессию надо пересоздать из новых cookies профиля.
 
-    Возвращает True, если главная открылась неблокированной.
+    Возвращает True, если страница распознана как пройденная. Все ошибки
+    изолированы: функция никогда не бросает исключений — вызывающий код
+    в любом случае выполняет retry, который и есть настоящая проверка.
     """
+    try:
+        return _refresh_clearance_inner(log_queue, cancel_event)
+    except Exception as exc:
+        log_info(f"[clearance] refresh isolated error: {exc}")
+        try:
+            log_queue.put(f"  [!] Окно проверки закрыто с ошибкой: {exc}")
+        except Exception:
+            pass
+        return False
+
+
+def _refresh_clearance_inner(log_queue, cancel_event):
     import time as _time
 
     try:
         from browser import init_browser, close_browser
-        from livelib_compare.infrastructure.navigation_guard import is_blocked_html
     except Exception as exc:
         log_queue.put(f"  [!] Не удалось поднять браузер для проверки: {exc}")
         return False
@@ -225,42 +306,47 @@ def refresh_clearance_via_browser(log_queue, cancel_event=None):
             pass
 
         nudges = 0
+        manual_prompted = False
         t0 = _time.time()
         while _time.time() - t0 < 120:
             if cancel_event is not None and cancel_event.is_set():
                 return False
-            try:
-                html = page.content()
-            except Exception:
-                page.wait_for_timeout(2000)
-                continue
-            if not is_blocked_html(html):
+            passed = _page_passed(page)
+            if passed is True:
                 log_queue.put("[+] Проверка пройдена, продолжаю поиск")
                 return True
-            if nudges < 2 and _time.time() - t0 >= 12 * (nudges + 1):
-                nudges += 1
-                log_queue.put("[*] Проверка не движется — перезагружаю страницу...")
+            if passed is None:
+                # страница в переходе или окно закрыто пользователем —
+                # cookies уже могут быть свежими, выходим без шума
                 try:
-                    page.reload(wait_until="domcontentloaded", timeout=30000)
-                    page.wait_for_timeout(2000)
+                    if page.is_closed():
+                        log_queue.put("[*] Окно проверки закрыто — продолжаю поиск")
+                        return False
                 except Exception:
-                    pass
-            else:
-                if nudges >= 2:
-                    log_queue.put("[*] Пройдите проверку в окне браузера...")
-                    # дальше только ждём ручного прохождения
-                    while _time.time() - t0 < 120:
-                        if cancel_event is not None and cancel_event.is_set():
-                            return False
-                        page.wait_for_timeout(3000)
-                        try:
-                            if not is_blocked_html(page.content()):
-                                log_queue.put("[+] Проверка пройдена, продолжаю поиск")
-                                return True
-                        except Exception:
-                            pass
                     return False
-                page.wait_for_timeout(3000)
+                page.wait_for_timeout(2000)
+                continue
+            # страница распознана как challenge: nudge только маленькому
+            # interstitial, перезагрузка нормальной страницы бессмысленна
+            # и вредна (инцидент 21.12.2026 — reload здоровой страницы).
+            if nudges < 2 and not manual_prompted and _time.time() - t0 >= 12 * (nudges + 1):
+                try:
+                    html_len = len(page.content() or "")
+                except Exception:
+                    html_len = 0
+                if html_len < 30000:
+                    nudges += 1
+                    log_queue.put("[*] Проверка не движется — перезагружаю страницу...")
+                    try:
+                        page.reload(wait_until="domcontentloaded", timeout=30000)
+                        page.wait_for_timeout(2000)
+                    except Exception:
+                        pass
+                    continue
+            if nudges >= 2 and not manual_prompted:
+                manual_prompted = True
+                log_queue.put("[*] Пройдите проверку в окне браузера...")
+            page.wait_for_timeout(3000)
         log_queue.put("[!] Проверка не пройдена за отведённое время")
         return False
     finally:
@@ -268,3 +354,4 @@ def refresh_clearance_via_browser(log_queue, cancel_event=None):
             close_browser(pw, ctx)
         except Exception:
             pass
+
