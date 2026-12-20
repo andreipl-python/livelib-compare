@@ -32,6 +32,7 @@ def fake_http(monkeypatch):
     monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
     monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
     monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
+    monkeypatch.setattr(work_search_http, "_warmup", lambda session: None)
     monkeypatch.setattr(
         work_search_http, "fetch_book_authors", lambda url, session: ["Лев Толстой"]
     )
@@ -192,3 +193,27 @@ def test_cascade_contract():
     broad_pos = src.index("queries.append(search_title)")
     assert narrow_pos < broad_pos
     assert "search_alt" in src
+
+def test_cascade_survives_first_query_failure(fake_http, monkeypatch):
+    """Транзиентный сбой узкого запроса (404 ddos-guard) не обрывает каскад:
+    fallback на голое название всё равно выполняется."""
+    import livelib_compare.infrastructure.work_search_http as wsh
+
+    real_fake = wsh.searchwork
+    state = {"fails": 1}
+
+    def flaky(query, session):
+        if query.startswith("Барто") and state["fails"]:
+            state["fails"] -= 1
+            raise RuntimeError("HTTP 404")
+        return real_fake(query, session)
+
+    monkeypatch.setattr(wsh, "searchwork", flaky)
+    fake_http["responses"]["Телепатия"] = (
+        [{"text": "Агния Барто. «Телепатия», стихотворение", "value": "77"}], 1,
+    )
+    holder, _ = _run(
+        [{"search_title": "Телепатия", "score_title": "Телепатия", "author": "Агния Барто"}]
+    )
+    assert holder["search_results"][0]["best_match"]["value"] == "77"
+

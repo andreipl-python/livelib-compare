@@ -994,6 +994,8 @@ def run_content_search(
             log_queue.put("__DONE__")
             return
         session = make_session(cookies)
+        from livelib_compare.infrastructure.work_search_http import _warmup
+        _warmup(session)  # прогрев ddos-guard до первого POST
 
         # авторы книги — для наследования фильтра безавторными строками
         page_authors = fetch_book_authors(book_url, session)
@@ -1174,7 +1176,13 @@ def _search_item_cascade(
         if qi:
             time.sleep(1.0)  # троттлинг между fallback-запросами
         log_queue.put(f"  [debug] query='{query}'")
-        options, _total = searchwork(query, session)
+        try:
+            options, _total = searchwork(query, session)
+        except Exception as e:
+            # сбой одного запроса (транзиентный 404 ddos-guard, сеть) не
+            # обрывает каскад: fallback-запросы ещё могут дать результат
+            log_queue.put(f"  [!] запрос не удался ({e}) — пробую fallback")
+            continue
         scored = []
         for o in options:
             sc = score_content_option(
@@ -1908,6 +1916,8 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
             log_queue.put("__DONE__")
             return
         session = make_session(cookies)
+        from livelib_compare.infrastructure.work_search_http import _warmup
+        _warmup(session)  # прогрев ddos-guard до первого POST
 
         page_authors = fetch_book_authors(book_url, session)
         book_surname = page_authors[0].split()[-1] if page_authors else ""

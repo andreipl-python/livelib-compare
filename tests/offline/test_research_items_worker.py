@@ -30,6 +30,7 @@ def fake_http(monkeypatch):
     monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
     monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
     monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
+    monkeypatch.setattr(work_search_http, "_warmup", lambda session: None)
     monkeypatch.setattr(
         work_search_http, "fetch_book_authors", lambda url, session: ["Лев Толстой"]
     )
