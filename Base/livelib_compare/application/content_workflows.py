@@ -1126,8 +1126,12 @@ def run_content_search(
             log_queue.put("__DONE__")
             return
         session = make_session(cookies)
-        from livelib_compare.infrastructure.work_search_http import _warmup
+        from livelib_compare.infrastructure.work_search_http import (
+            _warmup,
+            ClearanceSession,
+        )
         _warmup(session)  # прогрев ddos-guard до первого POST
+        clearance = ClearanceSession(session, log_queue, cancel_event)
 
         # авторы книги — для наследования фильтра безавторными строками
         page_authors = fetch_book_authors(book_url, session)
@@ -1212,10 +1216,12 @@ def run_content_search(
                 log_queue.put(f"  [debug] filter_author={filter_author}")
 
             try:
-                options_list, best = _search_item_cascade(
-                    session, searchwork, search_title, score_title,
-                    filter_author, item_translator, search_alt, work_id,
-                    log_queue, strict_author=bool(item_author),
+                options_list, best = clearance.run_with_retry(
+                    lambda sess: _search_item_cascade(
+                        sess, searchwork, search_title, score_title,
+                        filter_author, item_translator, search_alt, work_id,
+                        log_queue, strict_author=bool(item_author),
+                    )
                 )
                 search_results.append(
                     {
@@ -1304,6 +1310,8 @@ def _search_item_cascade(
         pass
 
     first_options = []
+    query_errors = []
+    succeeded = False
     for qi, query in enumerate(queries):
         if qi:
             time.sleep(1.0)  # троттлинг между fallback-запросами
@@ -1314,7 +1322,9 @@ def _search_item_cascade(
             # сбой одного запроса (транзиентный 404 ddos-guard, сеть) не
             # обрывает каскад: fallback-запросы ещё могут дать результат
             log_queue.put(f"  [!] запрос не удался ({e}) — пробую fallback")
+            query_errors.append(e)
             continue
+        succeeded = True
         scored = []
         for o in options:
             sc = score_content_option(
@@ -1359,6 +1369,13 @@ def _search_item_cascade(
                     pass
             return scored, best
 
+    if not succeeded and query_errors:
+        clearance = [
+            e for e in query_errors
+            if getattr(e, "status", None) in (403, 404)
+        ]
+        if len(clearance) == len(query_errors):
+            raise clearance[-1]
     return first_options, None
 
 
@@ -2111,8 +2128,12 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
             log_queue.put("__DONE__")
             return
         session = make_session(cookies)
-        from livelib_compare.infrastructure.work_search_http import _warmup
+        from livelib_compare.infrastructure.work_search_http import (
+            _warmup,
+            ClearanceSession,
+        )
         _warmup(session)  # прогрев ddos-guard до первого POST
+        clearance = ClearanceSession(session, log_queue, cancel_event)
 
         page_authors = fetch_book_authors(book_url, session)
         book_surname = page_authors[0].split()[-1] if page_authors else ""
@@ -2147,10 +2168,12 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
 
             try:
                 filter_author = _filter_author(item_author)
-                options_list, best = _search_item_cascade(
-                    session, searchwork, search_title, score_title,
-                    filter_author, item_translator, "", "",
-                    log_queue, strict_author=bool(item_author),
+                options_list, best = clearance.run_with_retry(
+                    lambda sess: _search_item_cascade(
+                        sess, searchwork, search_title, score_title,
+                        filter_author, item_translator, "", "",
+                        log_queue, strict_author=bool(item_author),
+                    )
                 )
                 log_info(
                     f"[research] idx={idx} result={'MATCH:'+best['text'][:60] if best else 'NONE'} "

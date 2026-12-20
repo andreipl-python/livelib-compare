@@ -187,17 +187,35 @@ class ContentEditor:
     # ── DDoS / Login ──
 
     def _wait_ddos_guard(self):
-        """Wait for DDoS-Guard to clear. Returns True if cleared."""
+        """Wait for DDoS-Guard to clear. Returns True if cleared.
+
+        JS-challenge иногда «засыпает»: страница проверки открыта, но авторазрешение
+        не запускается — окно висит без движения (наблюдалось вживую 21.12.2026).
+        Перезагрузка перезапускает challenge, и он проходит автоматически —
+        поэтому каждые ~12 секунд блокировки делается reload-nudge (не более двух),
+        прежде чем ждать ручного прохождения.
+        """
         if not _is_blocked_html(self.page.content()):
             return True
         self.log_queue.put("[!] DDoS-Guard. Пройдите проверку в окне браузера...")
         t0 = time.time()
+        nudges = 0
+        last_nudge = time.time()
         while time.time() - t0 < 180:
             if self.cancel_event.is_set():
                 return False
             self.page.wait_for_timeout(3000)
             if not _is_blocked_html(self.page.content()):
                 return True
+            if nudges < 2 and time.time() - last_nudge >= 12:
+                nudges += 1
+                last_nudge = time.time()
+                self.log_queue.put("[*] Проверка не движется — перезагружаю страницу...")
+                try:
+                    self.page.reload(wait_until="domcontentloaded", timeout=30000)
+                    self.page.wait_for_timeout(2000)
+                except Exception:
+                    pass
         self.log_queue.put("[!] Не удалось пройти DDoS-Guard")
         return False
 

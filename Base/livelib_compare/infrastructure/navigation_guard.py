@@ -163,6 +163,7 @@ class NavigationGuard:
                     "Пройдите капчу/проверку..."
                 )
                 t0 = time.time()
+                nudged = False
                 while time.time() - t0 < 300:
                     if cancel_event is not None and cancel_event.is_set():
                         self._emit(
@@ -180,6 +181,17 @@ class NavigationGuard:
                         continue
                     if not page_is_blocked(pw_page, html):
                         break
+                    # JS-challenge иногда засыпает: страница проверки висит без
+                    # движения, reload перезапускает её (21.12.2026). Один ранний
+                    # nudge — позднее перезагрузка разрушила бы ручное прохождение.
+                    if not nudged and time.time() - t0 >= 15:
+                        nudged = True
+                        self.log_queue.put("[*] Проверка не движется — перезагружаю страницу...")
+                        try:
+                            pw_page.reload(wait_until="domcontentloaded", timeout=30000)
+                            pw_page.wait_for_timeout(2000)
+                        except Exception:
+                            pass
                 self._emit(
                     "ddos_guard",
                     "recovered",
