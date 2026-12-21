@@ -81,6 +81,11 @@ class FakeEditor:
         self.added_as_text.append(args[0] if args else "")
         return True
 
+    def create_new_work(self, title, author, **kwargs):
+        self.created = getattr(self, "created", [])
+        self.created.append({"title": title, "author": author, **kwargs})
+        return True
+
     def update_row_pages_in_place(self, content_id, pages):
         self.in_place_updates.append((str(content_id), pages))
         return True
@@ -279,3 +284,50 @@ def test_badge_rows_extra_carries_no_source():
     assert entries[0]["kind"] == "extra"
     assert entries[0]["source_title"] == ""
     assert entries[0]["content_id"] == "c9"
+
+
+# ── тип «новое» для строки, которая уже есть на сайте (инцидент 21.12.2026) ──
+
+
+def test_new_work_matched_row_real_mode_keep_with_warning(run_smart_merge, monkeypatch):
+    """Боевой режим: тип «новое» у совпавшей строки — создание дубликата
+    пропускается с предупреждением, строка остаётся keep. До исправления
+    смена типа молча проглатывалась — пользователь не видел ни создания,
+    ни объяснения."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    existing = [_existing("Пакахай мяне, салдацік", "201", work_id="777")]
+    result = run_smart_merge(
+        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
+        existing,
+    )
+    assert _actions(result) == [("keep", "Пакахай мяне, салдацік")]
+    assert not getattr(result["fake_editor"], "created", [])
+
+
+def test_new_work_matched_row_test_mode_runs_dry_run_creation(run_smart_merge, monkeypatch):
+    """Тестовый режим: совпавшая строка типа «новое» всё равно прогоняет
+    форму создания (dry-run безопасен, ничего не сохраняется) — именно так
+    архивариус проверяет заполнение полей на реальных данных без мусора."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: True)
+    existing = [_existing("Пакахай мяне, салдацік", "201", work_id="777")]
+    result = run_smart_merge(
+        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
+        existing,
+    )
+    created = getattr(result["fake_editor"], "created", [])
+    assert len(created) == 1
+    assert created[0]["title"] == "Пакахай мяне, салдацік"
+    assert created[0]["author"] == "Васіль Быкаў"
+    assert created[0]["dry_run"] is True
+
+
+def test_new_work_unmatched_row_real_mode_creates(run_smart_merge, monkeypatch):
+    """Боевой режим, строки нет на сайте — обычный путь создания без dry-run."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    result = run_smart_merge(
+        [_source("Несуществующее произведение зонд", is_new_work=True, author="Тестовый Автор")],
+        [],
+    )
+    created = getattr(result["fake_editor"], "created", [])
+    assert len(created) == 1
+    assert created[0]["dry_run"] is False

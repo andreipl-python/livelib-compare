@@ -166,7 +166,30 @@ def _smart_merge_content(
         else:
             # KEEP — confirmed/uncertain conservative, либо действие отклонено
             # пользователем в preview: строка не трогается
-            actions.append(("keep", item, matched))
+            if isinstance(item, dict) and item.get("is_new_work"):
+                # тип «новое» для строки, которая уже есть на сайте:
+                # в боевом режиме создание дубликата — вандализм, пропускаем
+                # с предупреждением (молчаливый keep принят за сбой —
+                # инцидент 21.12.2026); в тестовом режиме dry-run безопасен,
+                # поэтому форму создания прогоняем — именно так архивариус
+                # проверяет заполнение полей на реальных данных без мусора
+                if _new_work_test_mode():
+                    log_queue.put(
+                        f"  [ТЕСТ] «{src_title[:40]}» уже есть на сайте — "
+                        "но в тестовом режиме прогоняю форму создания для проверки"
+                    )
+                    actions.append(("add", item, None))
+                else:
+                    log_queue.put(
+                        f"  [!] «{src_title[:40]}» — тип «новое», но строка уже "
+                        "есть на сайте: создание дубликата пропущено. Чтобы "
+                        "создать произведение вместо существующей строки, "
+                        "сначала удалите её с сайта (или в плане), тогда строка "
+                        "не совпадёт и создание выполнится"
+                    )
+                    actions.append(("keep", item, matched))
+            else:
+                actions.append(("keep", item, matched))
 
     extra_items = [er for er in existing_rows if er["content_id"] not in used_cids]
     extras_to_delete = [er for er in extra_items if str(er["content_id"]) in delete_cids]
@@ -363,45 +386,6 @@ def _smart_merge_content(
                         log_queue.put(f"  [!] Ошибка: {e2}")
                         failed += 1
                         editor.close_popup()
-                    continue
-
-
-                if is_new_work:
-                    # решение архивариуса «новое произведение»: строка идёт в
-                    # форму создания независимо от результатов поиска —
-                    # премодерация уже показала предупреждение о возможном
-                    # существовании. Автор обязателен: без него сайт не
-                    # создаст произведение, а пустое создание бессмысленно.
-                    editor.ensure_add_popup()
-                    create_author = item_author or editor.get_filter_author("")
-                    if not create_author:
-                        log_queue.put(
-                            "  [!] Новое произведение без автора — пропускаю; "
-                            "произведение без автора невозможно"
-                        )
-                        failed += 1
-                        editor.close_popup()
-                        continue
-                    try:
-                        if editor.create_new_work(
-                            item.get("title", "").strip() or search_title,
-                            create_author,
-                            translator=item_translator,
-                            genre_id=item.get("work_form", ""),
-                            lang_alias=item.get("work_lang", ""),
-                            pages=item_pages,
-                            dry_run=_new_work_test_mode(),
-                        ):
-                            added_works += 1
-                        else:
-                            failed += 1
-                    except Exception as e2:
-                        log_queue.put(f"  [!] Ошибка создания: {e2}")
-                        failed += 1
-                        try:
-                            editor.close_popup()
-                        except Exception:
-                            pass
                     continue
 
 
@@ -1799,6 +1783,21 @@ def run_update_content(
                         matched_content_ids.add(er["content_id"])
 
             if matched:
+                # тип «новое» для уже существующей на сайте строки — как и в
+                # fill-flow: боевой дубликат не создаём, тестовый режим
+                # прогоняет форму для проверки полей (инцидент 21.12.2026)
+                if isinstance(item, dict) and item.get("is_new_work"):
+                    if _new_work_test_mode():
+                        log_queue.put(
+                            f"  [ТЕСТ] «{search_title[:40]}» уже есть на сайте — "
+                            "но в тестовом режиме прогоняю форму создания для проверки"
+                        )
+                        final_actions.append(("add", item, None))
+                        continue
+                    log_queue.put(
+                        f"  [!] «{search_title[:40]}» — тип «новое», но строка уже "
+                        "есть на сайте: создание дубликата пропущено"
+                    )
                 final_actions.append(("keep", item, matched))
             else:
                 final_actions.append(("add", item, None))
