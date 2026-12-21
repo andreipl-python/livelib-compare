@@ -1623,8 +1623,18 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event):
 
         warnings = []
         counts = preview.get("destructive_counts", {})
-        if counts.get("convert"):
-            warnings.append(f"Конвертаций текст→произведение: {counts['convert']}")
+        # бейджи различают два вида конвертации: текст→ссылка на существующее
+        # произведение и создание нового в каталоге — подписи в предупреждении
+        # обязаны различаться, иначе архивариус примет одно за другое
+        conv_plain = sum(1 for e in preview["badge_rows"] if e["badge"] == "convert")
+        conv_new = sum(1 for e in preview["badge_rows"] if e["badge"] == "convert_new")
+        if conv_plain:
+            warnings.append(f"Конвертаций текст→произведение: {conv_plain}")
+        if conv_new:
+            warnings.append(
+                f"Конвертаций в новое произведение: {conv_new} — произведения "
+                "создаются в каталоге, прежние строки удаляются"
+            )
         extras = sum(1 for e in preview["badge_rows"] if e["badge"] == "extra")
         if extras:
             warnings.append(
