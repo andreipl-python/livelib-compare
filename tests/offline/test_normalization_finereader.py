@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""Разбор FineReader-формата оглавлений многоавторских сборников.
+
+Формат копипасты из FineReader (архивариус, 21.12.2026): авторская секция —
+строка целиком в caps с именем-фамилией («АЛЯКСЕЙ ДУДАРАЎ»), произведения —
+строки с точечными лидерами и номером страницы в конце
+(«Святая птушка......... 5»). Белорусские имена содержат буквы І/Ў вне
+диапазона А-Я — регрессионный интерес.
+"""
+
+import pytest
+
+from text_processing import normalize_content_list
+
+pytestmark = pytest.mark.offline
+
+SAMPLE = """АЛЯКСЕЙ ДУДАРАЎ
+Святая птушка......................................... 5
+Перад страшным парогам............................... 14
+Цацкі ............................................... 27
+ЯНКА СІПАКОЎ
+Клопат.............................................. 104
+Сіротка ............................................ 126"""
+
+
+def test_caps_author_line_becomes_separator():
+    items = normalize_content_list(SAMPLE)
+    seps = [it for it in items if it["is_separator"]]
+    assert len(seps) == 2
+    assert seps[0]["author"] == "Аляксей Дудараў"
+    assert seps[1]["author"] == "Янка Сіпакоў"
+    # разделитель не ищется как произведение
+    assert seps[0]["search_title"] == ""
+
+
+def test_dot_leader_pages_extracted():
+    items = normalize_content_list(SAMPLE)
+    by_title = {it["title"]: it for it in items if not it["is_separator"]}
+    assert by_title["Святая птушка"]["pages"] == "5"
+    assert by_title["Перад страшным парогам"]["pages"] == "14"
+    assert by_title["Цацкі"]["pages"] == "27"
+    assert by_title["Клопат"]["pages"] == "104"
+    # номер страницы не должен протечь в поисковый запрос
+    assert "5" not in by_title["Святая птушка"]["search_title"]
+
+
+def test_section_author_inherited_by_works():
+    items = normalize_content_list(SAMPLE)
+    works = [it for it in items if not it["is_separator"]]
+    assert all(it.get("author_inherited") for it in works)
+    assert works[0]["author"] == "Аляксей Дудараў"
+    assert works[3]["author"] == "Янка Сіпакоў"  # Клопат — после второй секции
+
+
+def test_belarusian_letters_supported():
+    """І/Ў — белорусские буквы вне диапазона А-Я — не ломают разбор."""
+    items = normalize_content_list("МІХАСЬ СТРАЛЬЦОЎ" + chr(10) + "Восеньскі ўспамін......... 223")
+    assert items[0]["is_separator"] is True
+    assert items[0]["author"] == "Міхась Стральцоў"
+    assert items[1]["author"] == "Міхась Стральцоў"
+    assert items[1]["pages"] == "223"
+
+
+def test_caps_work_title_not_affected():
+    """Классика «Автор КАПС-НАЗВАНИЕ» на одной строке — прежнее поведение."""
+    items = normalize_content_list("Борис Горбатов ОБЫКНОВЕННАЯ АРКТИКА")
+    assert len(items) == 1
+    assert items[0]["is_separator"] is False
+    assert items[0]["author"] == "Борис Горбатов"
+    assert items[0]["title"] == "ОБЫКНОВЕННАЯ АРКТИКА"
+
+
+def test_bibliographic_pages_format_still_wins():
+    """Формат «с. 9-10» приоритетнее лидеров — не переопределяется."""
+    item = normalize_content_list("Лев Толстой. Война и мир, с. 9-10")[0]
+    assert item["pages"] == "9-10"

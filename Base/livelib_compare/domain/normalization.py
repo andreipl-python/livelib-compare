@@ -53,6 +53,13 @@ def normalize_content_list(raw_text):
             digits = re.sub(r"\s+", "", m_year.group(1))
             if digits.isdigit() and 1000 <= int(digits) <= 2100:
                 cleaned = cleaned[m_year.end() :]
+        # Страница из точечных лидеров FineReader «Название......... 5» —
+        # цифра после лидеров это страница в сборнике; извлекается ДО того,
+        # как RE_DOT_LEADERS срезает весь хвост вместе с ней.
+        leader_pages = ""
+        m_leader = re.search(r"(?:\.{3,}|…)[\s.…·]*?(\d{1,4})\s*$", cleaned)
+        if m_leader:
+            leader_pages = m_leader.group(1)
         cleaned = RE_DOT_LEADERS.sub("", cleaned)
 
         # Страницы из библиографической записи «с. 9-10» в конце строки —
@@ -65,6 +72,8 @@ def normalize_content_list(raw_text):
             pages = re.sub(r"\s*[-–—]\s*", "-", m_pages.group(1))
             pages = re.sub(r"\s*,\s*", ", ", pages)
             cleaned = cleaned[: m_pages.start()].strip().rstrip(",;.")
+        if not pages and leader_pages:
+            pages = leader_pages
 
         cleaned = RE_PAGE_REF.sub("", cleaned)
         cleaned = RE_TRAILING_PAGE.sub("", cleaned)
@@ -76,6 +85,42 @@ def normalize_content_list(raw_text):
             if parts[1].lower().startswith(parts[0].lower()):
                 cleaned = parts[1]
         if not cleaned:
+            continue
+
+        # ── Строка-заголовок автора целиком в caps ──
+        # FineReader-формат содержаний многоавторских сборников: авторская
+        # секция начинается строкой «АЛЯКСЕЙ ДУДАРАЎ», а произведения идут
+        # следующими безавторными строками. Такая строка — не произведение:
+        # становится разделителем секции и задаёт автора для наследования.
+        # Слова обязаны начинаться с буквы — «----ИЗБРАННАЯ ЛИРИКА----»
+        # и прочее мусорное обрамление сюда не попадает. Осознанная граница
+        # эвристики: caps-секцию не-автора («ИЗБРАННАЯ ЛИРИКА») отличить от
+        # имени нельзя — она станет авторским разделителем, поправимо
+        # вручную в премодерации.
+        words = cleaned.split()
+        alpha = [c for c in cleaned if c.isalpha()]
+        if (
+            2 <= len(words) <= 3
+            and len(alpha) >= 4
+            and all(c.isupper() for c in alpha)
+            and all(re.match(r"^[^\W\d_][\w'\-]*$", w, re.UNICODE) for w in words)
+            and not any(ch.isdigit() for ch in cleaned)
+        ):
+            normalized_name = " ".join(w.capitalize() for w in words)
+            items.append(
+                {
+                    "original": original,
+                    "author": normalized_name,
+                    "title": original,
+                    "search_title": "",
+                    "score_title": "",
+                    "search_alt": "",
+                    "translator": "",
+                    "pages": "",
+                    "warnings": [],
+                    "is_separator": True,
+                }
+            )
             continue
 
         # ── Phase 2: extract translator ──
@@ -221,6 +266,10 @@ def normalize_content_list(raw_text):
 
     section_author = ""
     for item in items:
+        if item["is_separator"] and item["author"]:
+            # caps-заголовок FineReader-формата — чистая авторская секция
+            section_author = item["author"]
+            continue
         is_section_header = bool(item["author"]) and _is_caps(item["title"])
         if is_section_header:
             section_author = item["author"]

@@ -34,7 +34,14 @@ function startFillMergePreview(url, items, premodResults) {
         pollTaskResultKey(data.task_id, 'fill_preview', preview => {
             disableInputs(false);
             if (preview.error) { showToastError('Ошибка построения плана: ' + preview.error); return; }
-            fillMergeCtx = {url: url, items: items, premodResults: premodResults, preview: preview};
+            const ctx = {url: url, items: items, premodResults: premodResults, preview: preview};
+            if ((preview.existing_count || 0) === 0) {
+                // получатель пуст — план заведомо сводится к «все строки новые»,
+                // предпросмотр нечего решать: заполняем сразу
+                executeFillWithMerge(ctx, {delete_cids: [], skip_convert_cids: [], skip_pages_cids: []});
+                return;
+            }
+            fillMergeCtx = ctx;
             showFillMergeOverlay();
         }, errMsg => {
             disableInputs(false);

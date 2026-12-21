@@ -111,9 +111,11 @@ def test_latin_c_from_ocr_accepted():
     assert item["pages"] == "9-10"
 
 
-def test_dot_leader_trailing_number_still_stripped_without_pages():
-    """«В дороге .... 23» — без явного «с.» страницы не извлекаются,
-    но по-прежнему вычищаются из запроса."""
+def test_dot_leader_trailing_number_extracted_as_pages():
+    """«В дороге .... 23» — цифра после точечных лидеров это страница
+    в сборнике (FineReader-формат, 21.12.2026): извлекается в pages
+    и вычищается из запроса. Ранее консервативно отбрасывалась —
+    поведение изменено осознанно."""
     item = _single("В дороге .... 23")
     assert item["search_title"] == "В дороге"
-    assert item["pages"] == ""
+    assert item["pages"] == "23"
