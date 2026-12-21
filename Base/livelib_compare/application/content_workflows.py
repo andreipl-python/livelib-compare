@@ -353,7 +353,7 @@ def _smart_merge_content(
             try:
                 if is_separator:
                     editor.ensure_add_popup()
-                    sep_name = search_title if search_title.startswith("\u2014\u2014") else f"\u2014\u2014{search_title}\u2014\u2014"
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
                     try:
                         editor.add_as_text(sep_name, pages=item_pages)
                         added_text += 1
@@ -527,7 +527,7 @@ def _smart_merge_content(
                             cid = current_title_map[padded]
                         else:
                             padded2 = _normalize_title_for_match(
-                                f"\u2014\u2014{stitle}\u2014\u2014"
+                                f"\u2014\u2014\u2014{stitle}\u2014\u2014\u2014"
                             )
                             if padded2 in current_title_map:
                                 cid = current_title_map[padded2]
@@ -856,7 +856,7 @@ def run_content_filler(
             try:
                 if is_separator:
                     editor.ensure_add_popup()
-                    sep_name = search_title if search_title.startswith("\u2014\u2014") else f"\u2014\u2014{search_title}\u2014\u2014"
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
                     try:
                         if editor.add_as_text(sep_name, pages=item_pages):
                             added_text += 1
@@ -1827,7 +1827,7 @@ def run_update_content(
                 editor.ensure_add_popup()
 
                 if is_separator:
-                    sep_name = search_title if search_title.startswith("\u2014\u2014") else f"\u2014\u2014{search_title}\u2014\u2014"
+                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
                     try:
                         editor.add_as_text(sep_name, pages=item_pages)
                         added_text += 1
