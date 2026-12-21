@@ -19,6 +19,7 @@ _ACTION_LABELS = {
     MergeActionType.REPLACE: "Заменить (delete+add)",
     MergeActionType.UPDATE_IN_PLACE: "Обновить на месте",
     MergeActionType.ADD: "Добавить",
+    MergeActionType.CONVERT: "Конвертировать в произведение",
     MergeActionType.DELETE: "Удалить",
     MergeActionType.REORDER: "Переупорядочить",
 }

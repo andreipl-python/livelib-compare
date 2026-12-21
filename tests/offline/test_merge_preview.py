@@ -103,3 +103,26 @@ def test_domain_plan_has_no_ui_strings():
     plan = plan_smart_merge([item("Шквал")], [row("c1", "Шквал")])
     for action in plan.actions:
         assert not action.reason.startswith(("Оставить", "Добавить", "Удалить"))
+
+
+def test_convert_action_preview_no_keyerror():
+    """Регрессия 21.12.2026: build_merge_preview падал с KeyError при первом
+    CONVERT в плане — _ACTION_LABELS не содержал MergeActionType.CONVERT,
+    предпросмотр показывал «Ошибка построения плана» вместо таблицы."""
+    # в получателе текстовая строка «Цифры», в источнике — произведение с work_id
+    src = item("Цифры")
+    src.work_id = "12345"
+    rows = [row("c1", "Цифры", position=0)]  # без work_id — текст
+    preview = build_merge_preview("smart_merge", [src], rows)
+    assert preview["destructive_counts"]["convert"] == 1
+    text = chr(10).join(preview["lines"])
+    assert "Конвертировать" in text
+
+
+def test_convert_action_preview_via_premod_value():
+    """Тот же сценарий через _premod_value — enrichment пишет work_id туда."""
+    src = item("Цифры")
+    src.flags["_premod_value"] = "12345"
+    rows = [row("c1", "Цифры", position=0)]
+    preview = build_merge_preview("smart_merge", [src], rows)
+    assert preview["destructive_counts"]["convert"] == 1
