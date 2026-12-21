@@ -22,6 +22,10 @@ SCHEMA = {
     "livelib_password": (str, ""),
     "telegram_chat_id": (str, ""),
     "telegram_bot_token": (str, ""),
+    # тестовый режим создания произведений: форма на сайте заполняется,
+    # но «Сохранить» не нажимается — проверка полей без создания записей,
+    # которые архивариус не вправе удалить без одобрения Совета
+    "new_work_test_mode": (bool, False),
 }
 
 DEFAULT_PATH = os.path.join(

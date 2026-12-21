@@ -61,16 +61,23 @@ def _fixtures():
     items, results = [], []
     for i in range(30):
         sep, txt = i in (0, 12), i == 20
+        # строка 25 — тип «новое произведение»: держит в снапшотах селекты
+        # формы/языка и 4-сегментный контроль типа, чтобы их раскладка
+        # проверялась регрессионно, а не глазами пользователя (инцидент
+        # 21.12.2026 — селекты и сегмент выезжали за пределы колонок)
+        nw = i == 25
         it = dict(original=f"Николай Некрасов. Произведение {i} (поэма, 1863)", title=f"Произведение {i}", search_title=f"Произведение {i}",
-                  translator="Пер. С. Маршак" if i % 8 == 3 else "", is_separator=sep, is_text=txt, is_work=not (sep or txt))
+                  translator="Пер. С. Маршак" if i % 8 == 3 else "", is_separator=sep, is_text=txt, is_work=not (sep or txt or nw),
+                  is_new_work=nw, work_form="8" if nw else "", work_lang="be" if nw else "ru",
+                  author="Николай Некрасов")
         items.append(it)
         if sep or txt or i % 6 == 5:
-            results.append(dict(search_title=it["search_title"], is_separator=sep, is_text=txt, options=[], best_match=None, searched=True))
+            results.append(dict(search_title=it["search_title"], is_separator=sep, is_text=txt, is_new_work=nw, options=[], best_match=None, searched=True))
         else:
             sc = [1500, 1200, 700, 300][i % 4]
             opts = [dict(value=f"w{i}_{k}", text=f"Николай Некрасов — Произведение {i}{' (вариант ' + str(k) + ')' if k else ''}",
                          score=sc - k * 200, breakdown=[["author", 1000], ["title", 500], ["length", -47]]) for k in range(3)]
-            results.append(dict(search_title=it["search_title"], options=opts, best_match=opts[0], searched=True))
+            results.append(dict(search_title=it["search_title"], is_new_work=nw, options=opts, best_match=opts[0], searched=True))
     log = [f"[{10 + i // 60:02d}:{i % 60:02d}] Обработка издания {i}/240: https://www.livelib.ru/book/{1000 + i}-nekrasov-sobranie-sochinenij-v-treh-tomah — найдено {i % 30} произведений"
            for i in range(240)]
     history = [dict(url=f"https://www.livelib.ru/book/{i}/editions", mode=["editions", "books", "viz"][i % 3], count=10 + i,

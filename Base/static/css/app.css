@@ -613,7 +613,7 @@
         .cell-edit:hover .cell-empty{opacity:.7}
         /* сегмент-контрол типа пункта */
         .seg{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--surface)}
-        .seg button{font-size:11px;padding:4px 8px;border:none;border-right:1px solid var(--border);background:none;color:var(--text-dim);cursor:pointer;font-weight:600;white-space:nowrap}
+        .seg button{font-size:10px;padding:4px 5px;border:none;border-right:1px solid var(--border);background:none;color:var(--text-dim);cursor:pointer;font-weight:600;white-space:nowrap}
         .seg button:last-child{border-right:none}
         .seg button:hover:not(:disabled){color:var(--text);background:var(--surface3)}
         .seg button[aria-pressed="true"]{color:#fff}
@@ -623,7 +623,10 @@
         .seg button.s-new[aria-pressed="true"]{background:#27ae60}
         /* селекты формы/языка нового произведения под строкой автора */
         .nw-fields{display:flex;gap:6px;margin-top:4px}
-        .nw-select{flex:1;font-size:11px;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px}
+        /* width:50%+min-width:0 — иначе select распирает до ширины самой
+           длинной option («документальное произведение») и выезжает из
+           колонки (инцидент 21.12.2026) */
+        .nw-select{width:50%;min-width:0;font-size:11px;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px}
         .seg button:disabled{cursor:default;opacity:.5}
         /* иконки-кнопки действий строки */
         .ib{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:6px;background:none;color:var(--text-dim);cursor:pointer;vertical-align:middle;transition:background .15s,color .15s}

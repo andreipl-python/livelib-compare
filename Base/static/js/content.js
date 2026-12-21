@@ -82,7 +82,7 @@ function renderContentPreview(){
     let html=(!showTr?'<div class="tr-toggle"><button class="link-btn" data-action="toggle-translator-col-preview">переводчиков нет — показать колонку</button></div>':'')
         +'<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:30%"><col>'
         +(showTr?'<col style="width:130px">':'')
-        +'<col style="width:74px"><col style="width:180px"><col style="width:64px"></colgroup>'
+        +'<col style="width:74px"><col style="width:200px"><col style="width:64px"></colgroup>'
         +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th>'
         +(showTr?'<th>Переводчик</th>':'')
         +'<th>Страницы</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';

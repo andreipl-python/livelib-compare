@@ -523,7 +523,8 @@ class ContentEditor:
         return False
 
     def create_new_work(
-        self, title, author, translator="", genre_id="", lang_alias="", pages="", retries=1
+        self, title, author, translator="", genre_id="", lang_alias="", pages="",
+        retries=1, dry_run=False,
     ):
         """Создаёт произведение, которого нет на LiveLib. Returns True if added.
 
@@ -582,6 +583,35 @@ class ContentEditor:
                         ).fill(pages)
                     except Exception:
                         pass
+
+                if dry_run:
+                    readback = self.page.evaluate(
+                        """
+                      () => {
+                        const gv = (sel) => { const el = document.querySelector(sel); return el ? el.value : ''; };
+                        const gt = (sel) => { const el = document.querySelector(sel); return el ? (el.options[el.selectedIndex]||{}).text || '' : ''; };
+                        return {
+                          name: gv("input[name='content[name]']"),
+                          author: gv("input[name='content[author]']"),
+                          translator: gv("input[name='content[translator]']"),
+                          genre: gt("select[name='content[genre_id]']"),
+                          lang: gt("select[name='content[lang_alias]']"),
+                          pages: gv("input[name='content[pages]']"),
+                        };
+                      }
+                    """
+                    )
+                    self.log_queue.put(
+                        "  [ТЕСТ] форма заполнена, НЕ сохраняю: "
+                        f"название={readback.get('name','')!r}, "
+                        f"автор={readback.get('author','')!r}, "
+                        f"переводчик={readback.get('translator','')!r}, "
+                        f"форма={readback.get('genre','')!r}, "
+                        f"язык={readback.get('lang','')!r}, "
+                        f"страницы={readback.get('pages','')!r}"
+                    )
+                    self.close_popup()
+                    return True
 
                 self._last_alert[0] = None
                 self.page.locator("input[name='btn_save']").click()

@@ -582,7 +582,11 @@ def test_load_settings_missing_file_returns_defaults(settings_file):
         "livelib_password",
         "telegram_chat_id",
         "telegram_bot_token",
+        # тестовый режим создания произведений — форма заполняется без
+        # сохранения, по умолчанию выключен (21.12.2026)
+        "new_work_test_mode",
     }
+    assert settings["new_work_test_mode"] is False
 
 
 def test_load_settings_corrupt_json_silently_returns_defaults(settings_file):

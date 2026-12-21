@@ -48,5 +48,7 @@ def post_settings():
         current["telegram_chat_id"] = body["telegram_chat_id"].strip()
     if "check_updates" in body:
         current["check_updates"] = bool(body["check_updates"])
+    if "new_work_test_mode" in body:
+        current["new_work_test_mode"] = bool(body["new_work_test_mode"])
     service.save(current)
     return jsonify({"ok": True})

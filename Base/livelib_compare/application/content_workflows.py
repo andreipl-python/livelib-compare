@@ -390,6 +390,7 @@ def _smart_merge_content(
                             genre_id=item.get("work_form", ""),
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
+                            dry_run=_new_work_test_mode(),
                         ):
                             added_works += 1
                         else:
@@ -428,6 +429,7 @@ def _smart_merge_content(
                             genre_id=item.get("work_form", ""),
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
+                            dry_run=_new_work_test_mode(),
                         ):
                             added_works += 1
                         else:
@@ -1421,6 +1423,21 @@ def run_content_search(
         log_queue.put("__DONE__")
 
 
+
+
+def _new_work_test_mode():
+    """Тестовый режим создания произведений из настроек (21.12.2026).
+
+    Читается при каждой строке, а не один раз на прогон: архивариус может
+    выключить режим посреди заполнения, не перезапуская его.
+    """
+    try:
+        from config import load_settings
+
+        return bool(load_settings().get("new_work_test_mode", False))
+    except Exception:
+        return False
+
 def _search_item_cascade(
     session, searchwork, search_title, score_title,
     filter_author, item_translator, search_alt, work_id,
@@ -1957,6 +1974,7 @@ def run_update_content(
                             genre_id=item.get("work_form", ""),
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
+                            dry_run=_new_work_test_mode(),
                         ):
                             added_works += 1
                             execution_report["phases"]["add"]["executed"].append(

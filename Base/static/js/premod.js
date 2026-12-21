@@ -104,7 +104,7 @@ function renderPremodResults(){
     let html=(!showTr?'<div class="tr-toggle"><button class="link-btn" data-action="toggle-translator-col-premod">переводчиков нет — показать колонку</button></div>':'')
         +'<table class="dt"><colgroup><col style="width:26px"><col style="width:46px"><col style="width:20%"><col style="width:16%">'
         +(showTr?'<col style="width:110px">':'')
-        +'<col style="width:70px"><col><col style="width:180px"><col style="width:88px"></colgroup>'
+        +'<col style="width:70px"><col><col style="width:200px"><col style="width:88px"></colgroup>'
         +'<thead><tr><th></th><th class="c-num">#</th><th>Оригинал</th><th>Поиск</th>'
         +(showTr?'<th>Переводчик</th>':'')
         +'<th>Страницы</th><th>Результат</th><th class="c-center">Тип</th><th></th></tr></thead><tbody>';
