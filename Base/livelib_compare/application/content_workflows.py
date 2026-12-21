@@ -1095,6 +1095,36 @@ def run_content_filler(
         editor.close()
 
 
+
+def _author_book_warnings(items, page_authors):
+    """Сверка распознанных авторов строк со списком авторов книги.
+
+    Неоднозначность «Иван Навуменка. Хлопцы...» против названия
+    «Два слова. Два слова» разрешается карточкой книги: кандидат не из
+    списка авторов — подозрение на часть названия (21.12.2026). Проверяются
+    только явные (не унаследованные) авторы — включая caps-заголовки
+    секций. Возвращает {индекс_пункта: текст предупреждения}.
+    """
+    from livelib_compare.domain.scoring import author_in_book_list
+
+    warnings_map = {}
+    if not page_authors:
+        return warnings_map
+    for i, it in enumerate(items):
+        if not isinstance(it, dict):
+            continue
+        it_author = it.get("author", "")
+        if not it_author or it.get("author_inherited"):
+            continue
+        if author_in_book_list(it_author, page_authors) is False:
+            warnings_map[i] = (
+                f"«{it_author}» не совпадает с авторами книги "
+                f"({', '.join(page_authors[:3])}"
+                f"{'…' if len(page_authors) > 3 else ''}) — "
+                f"возможно, это часть названия"
+            )
+    return warnings_map
+
 def run_content_search(
     book_url, works, log_queue, result_holder, cancel_event, task_id=None
 ):
@@ -1189,6 +1219,12 @@ def run_content_search(
 
         search_results = []
         total = len(works)
+        author_warnings = _author_book_warnings(works, page_authors)
+        if author_warnings:
+            log_queue.put(
+                f"[!] {len(author_warnings)} строк с автором не из карточки "
+                f"книги — помечены в премодерации"
+            )
 
         for idx, item in enumerate(works, 1):
             if cancel_event.is_set():
@@ -1213,6 +1249,10 @@ def run_content_search(
                 is_separator = False
                 is_text = False
 
+            row_warnings = []
+            if (idx - 1) in author_warnings:
+                row_warnings.append(author_warnings[idx - 1])
+
             if is_separator or is_text or not search_title:
                 search_results.append(
                     {
@@ -1223,6 +1263,7 @@ def run_content_search(
                         "options": [],
                         "best_match": None,
                         "searched": False,
+                        "warnings": row_warnings,
                     }
                 )
                 continue
@@ -1253,6 +1294,7 @@ def run_content_search(
                         "options": options_list[:5],
                         "best_match": best,
                         "searched": True,
+                        "warnings": row_warnings,
                     }
                 )
 

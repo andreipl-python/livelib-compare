@@ -102,6 +102,30 @@ def _single_surname_match(surname, text):
     return False
 
 
+def author_in_book_list(item_author, page_authors):
+    """Сверка кандидата в авторы строки содержания со списком авторов книги.
+
+    Неоднозначность разбора «Иван Навуменка. Хлопцы...» против названия
+    «Два слова. Два слова» синтаксически неразрешима, но если первые слова
+    совпадают с фамилией автора из карточки книги — это почти наверняка
+    автор; если нет — подозрение на часть названия (21.12.2026).
+
+    page_authors — список полных имён с карточки книги (может быть пустым —
+    тогда сверка невозможна и ответ неинформативен). Сравнение по фамилиям
+    через fuzzy-матчинг (склонения, ё↔е, дефисные фамилии).
+    """
+    if not item_author or not page_authors:
+        return None
+    parts = item_author.split()
+    surname = parts[-1] if parts else ""
+    if len(surname) < 2:
+        return None
+    for full_name in page_authors:
+        if fuzzy_surname_match(surname, full_name):
+            return True
+    return False
+
+
 def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True):
     """Score a dropdown option with explainable breakdown (LLC-092).
 

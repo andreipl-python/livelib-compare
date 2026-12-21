@@ -140,16 +140,16 @@ _GENRE_TAGS = {
 }
 RE_ROMAN_PREFIX = re.compile(r"^[IVXLCDM]+\.\s+")
 RE_AUTHOR_FULLNAME = re.compile(
-    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\.\s*(.+)$"
+    r"^([А-ЯЁІЎA-Z][а-яёіўa-z]+(?:\s+[А-ЯЁІЎA-Z][а-яёіўa-z]+){1,2})\.\s*(.+)$"
 )
 RE_AUTHOR_INITIALS = re.compile(
-    r"^((?:[А-ЯЁA-Z]\.\s*){1,2}[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
+    r"^((?:[А-ЯЁІЎA-Z]\.\s*){1,2}[А-ЯЁІЎA-Z][а-яёіўa-z]+)\.\s*(.+)$"
 )
 RE_AUTHOR_NAME_PATRONYMIC = re.compile(
-    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z]\.){1,2}\s+[А-ЯЁA-Z][а-яёa-z]+)\.\s*(.+)$"
+    r"^([А-ЯЁІЎA-Z][а-яёіўa-z]+(?:\s+[А-ЯЁІЎA-Z]\.){1,2}\s+[А-ЯЁІЎA-Z][а-яёіўa-z]+)\.\s*(.+)$"
 )
 RE_AUTHOR_CAPS_TITLE = re.compile(
-    r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){1,2})\s+([А-ЯЁA-Z]{2,}.*)$"
+    r"^([А-ЯЁІЎA-Z][а-яёіўa-z]+(?:\s+[А-ЯЁІЎA-Z][а-яёіўa-z]+){1,2})\s+([А-ЯЁІЎA-Z]{2,}.*)$"
 )
 RE_PAGE_REF = re.compile(r",?\s*стр\.\s*\d+(?:\s*[-–—]\s*\d+)?")
 RE_PAGES_TAIL = re.compile(
@@ -166,7 +166,7 @@ RE_SPACED_YEAR_PREFIX = re.compile(r"^(\d{1,2}(?:\s+\d{1,2}){2,})\s+")
 RE_TRANSLATOR = re.compile(
     r"(?:(?i:перевод(?:чик)?|пер\.)|п\.)\s+"
     r"(?:с\s+[а-яё]+\s+)?"
-    r"((?:[А-ЯЁ]\.\s*){0,2}[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё]+)?)"
+    r"((?:[А-ЯЁІЎ]\.\s*){0,2}[А-ЯЁІЎ][а-яёіў]+(?:-[А-ЯЁІЎа-яёіў]+)?)"
 )
 RE_INCIPIT_PAREN = re.compile(r"\(«([^»]+)»\)")
 RE_QUOTED_START = re.compile(r'^[«"„]')

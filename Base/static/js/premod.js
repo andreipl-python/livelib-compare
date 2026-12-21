@@ -65,14 +65,17 @@ function loadSearchResults(taskId){
         renderPremodResults();
     });
 }
-function premodAuthorLine(ci){
-    // display-only наследование: безавторная строка одноавторной книги
-    // ищется по связке автор+название — показываем откуда автор взялся
-    if(ci&&ci.author)return LLC.ui.dt.authorLine(ci);
+function premodAuthorLine(ci,idx){
+    // строка автора редактируема (21.12.2026): клик открывает поле ввода,
+    // вложенный data-action перекрывает редактирование названия ячейки.
+    // Пустое значение при сохранении — сценарий «это не автор, а часть
+    // названия»: каскад перепоискает без авторского фильтра.
+    const wrap=(inner)=>`<span id="premod-author-${idx}" data-action="premod-edit-author" data-arg="${idx}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}</span>`;
+    if(ci&&ci.author)return wrap(LLC.ui.dt.authorLine(ci));
     if(premodBookAuthors.length===1){
-        return LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'});
+        return wrap(LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'}));
     }
-    return '';
+    return wrap('<div class="pm-author" style="opacity:.45">автор: —</div>');
 }
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
@@ -134,14 +137,14 @@ function renderPremodResults(){
         }else{
             result='<span class="pm-state pm-none">Не найдено — будет как текст</span>';
         }
-        const warns=(ci.warnings||[]).filter(Boolean);
+        const warns=[...(ci.warnings||[]),...(r.warnings||[])].filter(Boolean);
         const warnHtml=warns.length?`<span class="warn-ico" title="${escHtml(warns.join('\n'))}">!</span>`:'';
         const rowCls=`t-${type}${isChanged?' row-changed':svc?' row-service':''}${warns.length?' row-warn':''}`;
         html+=`<tr class="${rowCls}" data-pi="${i}">`
             +D.grip('pmod-drag-handle','pi',i)
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci)}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}</td>`
             +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
@@ -293,6 +296,34 @@ function premodSaveTranslator(idx,val){
     }
     renderPremodResults();
 }
+function premodEditAuthor(idx){
+    const span=document.getElementById('premod-author-'+idx);
+    if(!span||span.querySelector('input'))return;
+    const ci=contentNormalizedItems[idx];
+    const cur=(ci&&ci.author)||(premodBookAuthors.length===1?premodBookAuthors[0]:'');
+    span.innerHTML=`<input type="text" value="${escHtml(cur)}" placeholder="пусто — это не автор" style="width:100%;font-size:11px;padding:2px 6px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')this.blur()" onblur="premodSaveAuthor(${idx},this.value)">`;
+    span.querySelector('input').focus();
+}
+function premodSaveAuthor(idx,val){
+    val=val.trim();
+    const ci=contentNormalizedItems[idx];
+    const prev=ci.author||'';
+    if(_premodNormCmp(val)!==_premodNormCmp(prev)){
+        ci.author=val;
+        // правка руки важнее наследования: флаги происхождения снимаются
+        delete ci.author_inherited;
+        // автор участвует в каскаде поиска — результат строки недействителен
+        const r=premodSearchResults[idx];
+        if(r){
+            r.searched=false;
+            r.best_match=null;
+            r.options=[];
+            r._manualPick=false;
+        }
+        premodChangedRows.add(idx);
+    }
+    renderPremodResults();
+}
 function premodChangeType(idx,type){
     const isSep=(type==='sep');
     const isTxt=(type==='text');
@@ -415,6 +446,7 @@ function doPremodFill(){
 LLC.bindings.register('premod-edit-search',(e,el)=>premodEditSearch(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-edit-author',(e,el)=>premodEditAuthor(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('toggle-translator-col-premod',()=>{showTranslatorColPremod=!showTranslatorColPremod;renderPremodResults()});
 LLC.bindings.register('premod-insert-row',(e,el)=>premodInsertRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.dataset.arg,10)));
