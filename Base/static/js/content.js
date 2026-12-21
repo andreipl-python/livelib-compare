@@ -97,7 +97,7 @@ function renderContentPreview(){
             +D.grip('cnt-drag-handle','ci',i)
             +`<td class="c-num">${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'?contentAuthorLine(it,i):(it.author?D.authorLine(it):'')}</td>`
+            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'?contentAuthorLine(it,i):''}</td>`
             +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`:'')
             +`<td id="cnt-pg-${i}" class="cell-edit c-dim" data-action="edit-pages" data-arg="${i}" title="Страницы в сборнике, например 9-10">${D.editable(escHtml(it.pages||''))}</td>`
             +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`

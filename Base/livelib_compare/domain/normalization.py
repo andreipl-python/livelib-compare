@@ -121,7 +121,10 @@ def normalize_content_list(raw_text):
                     "original": original,
                     "author": normalized_name,
                     "title": original,
-                    "search_title": "",
+                    # текст разделителя живёт в search_title: отображение
+                    # премодерации и запись на сайт читают именно его —
+                    # пустое значение писало на сайт пустые «—— ——»
+                    "search_title": original,
                     "score_title": "",
                     "search_alt": "",
                     "translator": "",

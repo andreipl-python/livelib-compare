@@ -29,8 +29,10 @@ def test_caps_author_line_becomes_separator():
     assert len(seps) == 2
     assert seps[0]["author"] == "Аляксей Дудараў"
     assert seps[1]["author"] == "Янка Сіпакоў"
-    # разделитель не ищется как произведение
-    assert seps[0]["search_title"] == ""
+    # текст разделителя живёт в search_title: отображение премодерации
+    # и запись на сайт читают именно его; в поиск разделитель не идёт —
+    # пайплайн отсеивает его по флагу is_separator раньше
+    assert seps[0]["search_title"] == "АЛЯКСЕЙ ДУДАРАЎ"
 
 
 def test_dot_leader_pages_extracted():

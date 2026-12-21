@@ -447,7 +447,7 @@ const dt={
         return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+'<span class="pen" aria-hidden="true">&#9998;</span>';
     },
     /* текст разделителя */
-    sep:function(text){return `<span class="sep-title">------ ${text||''} ------</span>`},
+    sep:function(text){return `<span class="sep-title">——${text||''}——</span>`},
     typeOf:function(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':'work'},
     /* бейдж уверенности совпадения по score */
     confidence:function(score,detail){
