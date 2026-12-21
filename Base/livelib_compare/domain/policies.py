@@ -142,8 +142,8 @@ def plan_smart_merge(items, rows):
                     target_position=index,
                     confidence=candidate.score,
                     reason=(
-                        f"confirmed match ({candidate.kind.value}), тип «новое "
-                        "произведение» — создание в каталоге и конвертация строки"
+                        "совпадает по названию со строкой на сайте — будет "
+                        "создано произведение в каталоге, прежняя строка удалена"
                     ),
                 )
             )

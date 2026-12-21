@@ -108,8 +108,8 @@ function showFillMergeOverlay() {
     html += '<thead><tr style="position:sticky;top:0;background:var(--surface2);text-align:left">' +
         '<th style="padding:6px 8px">#</th>' +
         '<th style="padding:6px 8px">Решение</th>' +
-        '<th style="padding:6px 8px">В источнике</th>' +
-        '<th style="padding:6px 8px">В получателе</th>' +
+        '<th style="padding:6px 8px">В вашем списке</th>' +
+        '<th style="padding:6px 8px">На сайте сейчас</th>' +
         '<th style="padding:6px 8px">Действие</th></tr></thead><tbody>';
 
     rows.forEach((r, i) => {
@@ -127,12 +127,32 @@ function showFillMergeOverlay() {
             actionCell = '<span style="color:var(--text-dim)">—</span>';
         }
 
-        const srcCell = r.kind === 'extra'
+        let srcCell = r.kind === 'extra'
             ? '<span style="color:var(--text-dim)">—</span>'
             : (_fmEsc(r.source_title) + (r.source_pages ? '<div style="color:var(--text-dim);font-size:11px">стр. ' + _fmEsc(r.source_pages) + '</div>' : ''));
-        const rowTypeTag = r.row_title
-            ? (r.row_is_work ? '<span style="color:#3b82f6;font-size:10px">произведение</span> ' : '<span style="color:var(--text-dim);font-size:10px">текст</span> ')
-            : '';
+        if (r.badge === 'convert_new' && r.kind !== 'extra') {
+            // поля будущего произведения — без них подтверждение вслепую
+            const formLabel = (typeof WORK_FORMS !== 'undefined'
+                ? (WORK_FORMS.find(f => f[0] === String(r.work_form || '')) || [])[1] : '') || '';
+            const langLabel = (typeof WORK_LANGS !== 'undefined'
+                ? (WORK_LANGS.find(l => l[0] === String(r.work_lang || '')) || [])[1] : '') || '';
+            const bits = [];
+            if (r.source_author) bits.push('автор: ' + r.source_author);
+            if (formLabel && formLabel !== '— форма —') bits.push('форма: ' + formLabel);
+            if (langLabel) bits.push('язык: ' + langLabel);
+            if (bits.length) {
+                srcCell += '<div style="color:var(--text-dim);font-size:11px">' + _fmEsc(bits.join(' · ')) + '</div>';
+            }
+        }
+        const curTypeTag = r.row_is_work
+            ? '<span style="color:#3b82f6;font-size:10px">произведение</span> '
+            : '<span style="color:var(--text-dim);font-size:10px">текст</span> ';
+        // конвертация: показываем переход типа — после выполнения строка
+        // станет произведением, а не останется тем, что сейчас
+        const rowTypeTag = !r.row_title ? ''
+            : (r.badge === 'convert' || r.badge === 'convert_new')
+                ? (curTypeTag + '<span style="color:var(--text-dim);font-size:10px">→ </span><span style="color:#3b82f6;font-size:10px">произведение</span> ')
+                : curTypeTag;
         const rowCell = r.row_title
             ? (rowTypeTag + _fmEsc(r.row_title) + (r.row_pages ? '<div style="color:var(--text-dim);font-size:11px">стр. ' + _fmEsc(r.row_pages) + '</div>' : ''))
             : '<span style="color:var(--text-dim)">—</span>';

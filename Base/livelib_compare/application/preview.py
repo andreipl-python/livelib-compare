@@ -120,6 +120,11 @@ def build_fill_badge_rows(plan):
             "src_index": action.target_position,
             "source_title": item.search_title,
             "source_pages": item.pages or "",
+            # поля создания — видны в предпросмотре у типа «новое», иначе
+            # подтверждение вслепую: архивариус не может проверить, что создастся
+            "source_author": item.flags.get("author", ""),
+            "work_form": item.flags.get("work_form", ""),
+            "work_lang": item.flags.get("work_lang", ""),
             "content_id": str(row.content_id) if row else "",
             "row_title": row.title if row else "",
             "row_pages": (row.pages or "") if row else "",

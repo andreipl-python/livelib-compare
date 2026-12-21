@@ -1632,8 +1632,8 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event):
             warnings.append(f"Конвертаций текст→произведение: {conv_plain}")
         if conv_new:
             warnings.append(
-                f"Конвертаций в новое произведение: {conv_new} — произведения "
-                "создаются в каталоге, прежние строки удаляются"
+                f"Будет создано новых произведений: {conv_new} — они попадут "
+                "в каталог LiveLib, прежние строки в содержании удалятся"
             )
         extras = sum(1 for e in preview["badge_rows"] if e["badge"] == "extra")
         if extras:
