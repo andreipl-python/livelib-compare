@@ -285,49 +285,72 @@ def test_badge_rows_extra_carries_no_source():
     assert entries[0]["source_title"] == ""
     assert entries[0]["content_id"] == "c9"
 
+# ── конвертация в новое произведение (тип «новое» у совпавшей строки) ──
 
-# ── тип «новое» для строки, которая уже есть на сайте (инцидент 21.12.2026) ──
 
-
-def test_new_work_matched_row_real_mode_keep_with_warning(run_smart_merge, monkeypatch):
-    """Боевой режим: тип «новое» у совпавшей строки — создание дубликата
-    пропускается с предупреждением, строка остаётся keep. До исправления
-    смена типа молча проглатывалась — пользователь не видел ни создания,
-    ни объяснения."""
+def test_new_work_matched_row_real_mode_converts_create_first(run_smart_merge, monkeypatch):
+    """Боевой режим: тип «новое» у совпавшей строки — конвертация: произведение
+    создаётся (dry_run=False), прежняя строка удаляется. Create-first порядок:
+    удаление только после успешного создания."""
     monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
-    existing = [_existing("Пакахай мяне, салдацік", "201", work_id="777")]
+    existing = [_existing("Пакахай мяне, салдацік", "201")]
     result = run_smart_merge(
         [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
         existing,
     )
-    assert _actions(result) == [("keep", "Пакахай мяне, салдацік")]
-    assert not getattr(result["fake_editor"], "created", [])
-
-
-def test_new_work_matched_row_test_mode_runs_dry_run_creation(run_smart_merge, monkeypatch):
-    """Тестовый режим: совпавшая строка типа «новое» всё равно прогоняет
-    форму создания (dry-run безопасен, ничего не сохраняется) — именно так
-    архивариус проверяет заполнение полей на реальных данных без мусора."""
-    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: True)
-    existing = [_existing("Пакахай мяне, салдацік", "201", work_id="777")]
-    result = run_smart_merge(
-        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
-        existing,
-    )
-    created = getattr(result["fake_editor"], "created", [])
-    assert len(created) == 1
-    assert created[0]["title"] == "Пакахай мяне, салдацік"
-    assert created[0]["author"] == "Васіль Быкаў"
-    assert created[0]["dry_run"] is True
-
-
-def test_new_work_unmatched_row_real_mode_creates(run_smart_merge, monkeypatch):
-    """Боевой режим, строки нет на сайте — обычный путь создания без dry-run."""
-    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
-    result = run_smart_merge(
-        [_source("Несуществующее произведение зонд", is_new_work=True, author="Тестовый Автор")],
-        [],
-    )
+    assert _actions(result) == [("convert", "Пакахай мяне, салдацік")]
     created = getattr(result["fake_editor"], "created", [])
     assert len(created) == 1
     assert created[0]["dry_run"] is False
+    deletes = _delete_urls(result["fake_editor"])
+    assert any("/content/delete/201" in u for u in deletes)
+
+
+def test_new_work_convert_real_mode_no_delete_when_creation_fails(run_smart_merge, monkeypatch):
+    """Создание не удалось — прежняя строка НЕ удаляется: create-first защита
+    от потери содержимого."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    existing = [_existing("Пакахай мяне, салдацік", "201")]
+    # создание падает (сайт отказал, нет автора и т.п.)
+    monkeypatch.setattr(
+        FakeEditor, "create_new_work", lambda self, *a, **k: False
+    )
+    result = run_smart_merge(
+        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
+        existing,
+    )
+    deletes = _delete_urls(result["fake_editor"])
+    assert not any("/content/delete/201" in u for u in deletes)
+
+
+def test_new_work_matched_row_test_mode_no_deletion(run_smart_merge, monkeypatch):
+    """Тестовый режим: форма прогоняется (dry_run=True), но прежняя строка
+    НЕ удаляется никогда — dry-run ничего не создал, удаление было бы
+    чистой потерей строки."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: True)
+    existing = [_existing("Пакахай мяне, салдацік", "201")]
+    result = run_smart_merge(
+        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
+        existing,
+    )
+    created = getattr(result["fake_editor"], "created", [])
+    assert len(created) == 1
+    assert created[0]["dry_run"] is True
+    deletes = _delete_urls(result["fake_editor"])
+    assert not any("/content/delete/201" in u for u in deletes)
+
+
+def test_new_work_convert_skipped_by_user_decision(run_smart_merge, monkeypatch):
+    """Пользователь снял галочку «создать и заменить» в предпросмотре —
+    конвертация отменяется, строка остаётся."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    existing = [_existing("Пакахай мяне, салдацік", "201")]
+    result = run_smart_merge(
+        [_source("Пакахай мяне, салдацік", is_new_work=True, author="Васіль Быкаў")],
+        existing,
+        merge_payload={"decisions": {"skip_convert_cids": ["201"]}},
+    )
+    assert _actions(result) == [("keep", "Пакахай мяне, салдацік")]
+    assert not getattr(result["fake_editor"], "created", [])
+    deletes = _delete_urls(result["fake_editor"])
+    assert not any("/content/delete/201" in u for u in deletes)

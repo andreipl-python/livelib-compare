@@ -266,7 +266,15 @@ def _smart_merge_content(
 
         # конвертация текст→произведение — всегда delete+re-add (тип строки
         # иначе не изменить); лишние строки — только по явному решению пользователя
-        convert_delete = [er for a, _item, er in actions if a == "convert"]
+        # конвертация в новое произведение удаляется не здесь, а после успешного
+        # создания (create-first): при сбое создания строка остаётся на месте —
+        # содержимое не теряется; в тестовом режиме не удаляется вовсе
+        convert_delete = [
+            er
+            for a, _item, er in actions
+            if a == "convert"
+            and not (isinstance(_item, dict) and _item.get("is_new_work"))
+        ]
         rows_to_delete = replace_delete + convert_delete + extras_to_delete
         if rows_to_delete:
             log_queue.put(
@@ -406,6 +414,7 @@ def _smart_merge_content(
                         editor.close_popup()
                         continue
                     try:
+                        dry_run_active = _new_work_test_mode()
                         if editor.create_new_work(
                             item.get("title", "").strip() or search_title,
                             create_author,
@@ -413,9 +422,51 @@ def _smart_merge_content(
                             genre_id=item.get("work_form", ""),
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
-                            dry_run=_new_work_test_mode(),
+                            dry_run=dry_run_active,
                         ):
                             added_works += 1
+                            # конвертация в новое произведение: прежняя строка
+                            # удаляется только ПОСЛЕ успешного создания —
+                            # create-first, при неудаче создания строка осталась
+                            # бы на месте и содержимое не потерялось. В тестовом
+                            # режиме не удаляем никогда: dry-run ничего не создал,
+                            # удаление было бы чистой потерей строки
+                            conv_action, _ci, conv_row = (
+                                actions[_pos] if _pos < len(actions) else (None, None, None)
+                            )
+                            if conv_action == "convert" and conv_row:
+                                if dry_run_active:
+                                    log_queue.put(
+                                        "  [ТЕСТ] конвертация: прежнюю строку "
+                                        "«" + conv_row["title"][:40] + "» НЕ удаляю"
+                                    )
+                                else:
+                                    try:
+                                        del_url = (
+                                            "https://www.livelib.ru/content/delete/"
+                                            + str(conv_row["content_id"])
+                                        )
+                                        log_queue.put(
+                                            "  [-] Конвертация: удаляю прежнюю строку "
+                                            f"«{conv_row['title'][:50]}»"
+                                        )
+                                        editor.page.goto(
+                                            del_url, timeout=30000,
+                                            wait_until="domcontentloaded",
+                                        )
+                                        editor.page.wait_for_timeout(1500)
+                                        smart_merge_report["phases"]["delete"]["executed"].append(
+                                            {
+                                                "content_id": str(conv_row["content_id"]),
+                                                "title": conv_row["title"][:120],
+                                                "convert_to_new_work": True,
+                                            }
+                                        )
+                                    except Exception as e3:
+                                        log_queue.put(
+                                            f"  [!] Произведение создано, но прежняя "
+                                            f"строка не удалена: {e3} — удалите вручную"
+                                        )
                         else:
                             failed += 1
                     except Exception as e2:

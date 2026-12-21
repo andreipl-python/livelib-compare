@@ -128,6 +128,27 @@ def plan_smart_merge(items, rows):
             )
             continue
 
+        # конвертация в НОВОЕ произведение: архивариус пометил строку типом
+        # «новое» — произведение создаётся в каталоге, а совпавшая строка
+        # получателя удаляется независимо от её типа (текст или даже
+        # гиперссылка — явное решение архивариуса сильнее). Только confirmed:
+        # на fuzzy match удалять чужую строку под создание нельзя.
+        if item.flags.get("is_new_work"):
+            plan.actions.append(
+                MergeAction(
+                    action=MergeActionType.CONVERT,
+                    item=item,
+                    row=candidate.row,
+                    target_position=index,
+                    confidence=candidate.score,
+                    reason=(
+                        f"confirmed match ({candidate.kind.value}), тип «новое "
+                        "произведение» — создание в каталоге и конвертация строки"
+                    ),
+                )
+            )
+            continue
+
         # конвертация текст→произведение: строка получателя — не произведение,
         # а источник знает точный work_id. CONVERT поглощает обновление страниц:
         # пересозданная строка-гиперссылка несёт pages сразу.

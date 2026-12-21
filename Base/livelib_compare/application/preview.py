@@ -133,7 +133,9 @@ def build_fill_badge_rows(plan):
         if action.action is MergeActionType.ADD:
             base["badge"] = "add"
         elif action.action is MergeActionType.CONVERT:
-            base["badge"] = "convert"
+            # конвертация в новое произведение — отдельный бейдж: механика
+            # другая (создание в каталоге + удаление строки), чем текст→ссылка
+            base["badge"] = "convert_new" if item.flags.get("is_new_work") else "convert"
             base["decision_key"] = "convert"
         elif action.action is MergeActionType.REPLACE:
             base["badge"] = "pages"

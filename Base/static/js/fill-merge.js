@@ -16,6 +16,7 @@ var FILL_MERGE_BADGES = {
     add:           {label: 'новая строка',          color: '#22c55e',          bg: 'rgba(34,197,94,.12)'},
     pages:         {label: 'страницы изменятся',    color: '#3b82f6',          bg: 'rgba(59,130,246,.12)'},
     convert:       {label: 'текст → произведение',  color: '#a855f7',          bg: 'rgba(168,85,247,.12)'},
+    convert_new:   {label: '→ новое произведение',  color: '#27ae60',          bg: 'rgba(39,174,96,.12)'},
     type_mismatch: {label: 'несовпадение типа',     color: '#eab308',          bg: 'rgba(234,179,8,.12)'},
     uncertain:     {label: 'неуверенное совпадение', color: '#eab308',          bg: 'rgba(234,179,8,.12)'},
     extra:         {label: 'лишняя строка',         color: '#ef4444',          bg: 'rgba(239,68,68,.12)'}
@@ -71,7 +72,7 @@ function showFillMergeOverlay() {
     card.style.width = '95vw';
 
     const rows = preview.badge_rows || [];
-    const counts = {keep: 0, add: 0, pages: 0, convert: 0, extra: 0, uncertain: 0, type_mismatch: 0};
+    const counts = {keep: 0, add: 0, pages: 0, convert: 0, convert_new: 0, extra: 0, uncertain: 0, type_mismatch: 0};
     rows.forEach(r => { counts[r.badge] = (counts[r.badge] || 0) + 1; });
 
     let html = '<div style="font-size:16px;font-weight:600;margin-bottom:4px">Предпросмотр слияния содержания</div>';
@@ -86,7 +87,7 @@ function showFillMergeOverlay() {
 
     // сводка-счётчики
     html += '<div style="display:flex;gap:8px;font-size:12px;margin-bottom:10px;flex-wrap:wrap">';
-    ['keep', 'add', 'pages', 'convert', 'type_mismatch', 'uncertain', 'extra'].forEach(k => {
+    ['keep', 'add', 'pages', 'convert', 'convert_new', 'type_mismatch', 'uncertain', 'extra'].forEach(k => {
         if (counts[k]) html += _fmBadgeHtml(k) + '<span style="align-self:center;margin-left:-4px;margin-right:4px">' + counts[k] + '</span>';
     });
     html += '</div>';
@@ -116,7 +117,8 @@ function showFillMergeOverlay() {
         if (r.decision_key === 'pages') {
             actionCell = '<label style="cursor:pointer;white-space:nowrap"><input type="checkbox" class="fm-dec" data-kind="pages" data-cid="' + r.content_id + '" checked> обновить страницы</label>';
         } else if (r.decision_key === 'convert') {
-            actionCell = '<label style="cursor:pointer;white-space:nowrap"><input type="checkbox" class="fm-dec" data-kind="convert" data-cid="' + r.content_id + '" checked> конвертировать</label>';
+            const convLabel = r.badge === 'convert_new' ? 'создать и заменить' : 'конвертировать';
+            actionCell = '<label style="cursor:pointer;white-space:nowrap"><input type="checkbox" class="fm-dec" data-kind="convert" data-cid="' + r.content_id + '" checked> ' + convLabel + '</label>';
         } else if (r.decision_key === 'extra') {
             actionCell = '<label style="cursor:pointer;white-space:nowrap"><input type="checkbox" class="fm-dec fm-extra" data-kind="extra" data-cid="' + r.content_id + '"> удалить</label>';
         } else if (r.badge === 'type_mismatch') {
@@ -142,7 +144,7 @@ function showFillMergeOverlay() {
             '<td style="padding:5px 8px;border-top:1px solid var(--border)">' + srcCell + '</td>' +
             '<td style="padding:5px 8px;border-top:1px solid var(--border)">' + rowCell + '</td>' +
             '<td style="padding:5px 8px;border-top:1px solid var(--border)">' + actionCell + '</td></tr>';
-        if (r.reason && (r.uncertain || r.badge === 'type_mismatch')) {
+        if (r.reason && (r.uncertain || r.badge === 'type_mismatch' || r.badge === 'convert_new')) {
             html += '<tr><td></td><td colspan="4" style="padding:0 8px 5px;color:var(--text-dim);font-size:11px">' + _fmEsc(r.reason) + '</td></tr>';
         }
     });
