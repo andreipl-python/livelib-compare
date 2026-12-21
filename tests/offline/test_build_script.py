@@ -42,9 +42,14 @@ def test_build_script_check_only_passes():
     """build.py --check-only --skip-tests: pre-build проверки зелёные без сборки."""
     py = ROOT / "venv312" / "Scripts" / "python.exe"
     exe = str(py) if py.exists() else sys.executable
+    # child-процесс на Windows пишет кириллицу в cp1251 — принудительный
+    # utf-8 через env, иначе decode падает в reader thread и stdout=None
+    import os
+
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run(
         [exe, str(BUILD), "--check-only", "--skip-tests"],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, env=env,
     )
     assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
     assert "check-only" in result.stdout

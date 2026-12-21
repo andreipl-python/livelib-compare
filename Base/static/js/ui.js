@@ -441,7 +441,7 @@ const dt={
         let t='автор: '+escHtml(it.author);
         if(it.author_inherited==='book')t+=' · из книги';
         else if(it.author_inherited)t+=' · по разделу';
-        return '<div class="pm-author">'+t+'</div>';
+        return '<div class="pm-author">'+t+'<span class="pen" aria-hidden="true">&#9998;</span></div>';
     },
     editable:function(html,emptyLabel){
         return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+'<span class="pen" aria-hidden="true">&#9998;</span>';

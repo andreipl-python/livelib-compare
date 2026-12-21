@@ -97,7 +97,7 @@ function renderContentPreview(){
             +D.grip('cnt-drag-handle','ci',i)
             +`<td class="c-num">${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${D.authorLine(it)}</td>`
+            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'?contentAuthorLine(it,i):(it.author?D.authorLine(it):'')}</td>`
             +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`:'')
             +`<td id="cnt-pg-${i}" class="cell-edit c-dim" data-action="edit-pages" data-arg="${i}" title="Страницы в сборнике, например 9-10">${D.editable(escHtml(it.pages||''))}</td>`
             +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`
@@ -129,6 +129,31 @@ function saveContentEdit(idx,val){
         contentNormalizedItems[idx].search_title=val;
         contentNormalizedItems[idx].title=val;
         contentNormalizedItems[idx].score_title=val;
+    }
+    renderContentPreview();
+}
+function contentAuthorLine(it,i){
+    // редактируемая строка автора в предпросмотре (21.12.2026): вложенный
+    // data-action перекрывает редактирование названия ячейки. Пустое
+    // значение при сохранении — «это не автор, а часть названия».
+    const inner=it.author
+        ?LLC.ui.dt.authorLine(it)
+        :'<div class="pm-author" style="opacity:.45">автор: —<span class="pen" aria-hidden="true">&#9998;</span></div>';
+    return `<span id="cnt-author-${i}" data-action="edit-author-item" data-arg="${i}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}</span>`;
+}
+function editAuthorItem(idx){
+    const span=document.getElementById('cnt-author-'+idx);
+    if(!span||span.querySelector('input'))return;
+    const cur=contentNormalizedItems[idx].author||'';
+    span.innerHTML=`<input type="text" value="${escHtml(cur)}" placeholder="пусто — это не автор" style="width:100%;padding:2px 6px;font-size:11px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text);outline:none" onkeydown="if(event.key==='Enter')this.blur()" onblur="saveAuthorEdit(${idx},this.value)" autofocus>`;
+    span.querySelector('input').focus();
+}
+function saveAuthorEdit(idx,val){
+    val=val.trim();
+    const it=contentNormalizedItems[idx];
+    if(val!==(it.author||'')){
+        it.author=val;
+        delete it.author_inherited;
     }
     renderContentPreview();
 }
@@ -228,6 +253,7 @@ function doContentFill(url){
 LLC.bindings.register('edit-content-item',(e,el)=>editContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-translator',(e,el)=>editTranslator(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-pages',(e,el)=>editPages(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('edit-author-item',(e,el)=>editAuthorItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('toggle-translator-col-preview',()=>{showTranslatorColPreview=!showTranslatorColPreview;renderContentPreview()});
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));
