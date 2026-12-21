@@ -99,8 +99,17 @@ def normalize_content_list(raw_text):
         # вручную в премодерации.
         words = cleaned.split()
         alpha = [c for c in cleaned if c.isalpha()]
+        # страница/лидеры — дискриминант: у авторского заголовка их нет,
+        # он голая строка; caps-произведение со страницей («СІВАЯ
+        # ЛЕГЕНДА......... 178») — работа, а не секция (инцидент 21.12.2026:
+        # одноавторская книга со caps-названиями рассыпалась на ложные
+        # разделители с фиктивными авторами «Сивая Легенда»)
+        has_leader_or_page = bool(
+            leader_pages or re.search(r"(?:\.{3,}|…)", original)
+        )
         if (
-            2 <= len(words) <= 3
+            not has_leader_or_page
+            and 2 <= len(words) <= 3
             and len(alpha) >= 4
             and all(c.isupper() for c in alpha)
             and all(re.match(r"^[^\W\d_][\w'\-]*$", w, re.UNICODE) for w in words)
