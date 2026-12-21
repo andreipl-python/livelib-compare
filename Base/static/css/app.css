@@ -620,6 +620,10 @@
         .seg button.s-work[aria-pressed="true"]{background:var(--accent)}
         .seg button.s-sep[aria-pressed="true"]{background:#e67e22}
         .seg button.s-text[aria-pressed="true"]{background:#7a7f8f}
+        .seg button.s-new[aria-pressed="true"]{background:#27ae60}
+        /* селекты формы/языка нового произведения под строкой автора */
+        .nw-fields{display:flex;gap:6px;margin-top:4px}
+        .nw-select{flex:1;font-size:11px;padding:3px 4px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px}
         .seg button:disabled{cursor:default;opacity:.5}
         /* иконки-кнопки действий строки */
         .ib{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:6px;background:none;color:var(--text-dim);cursor:pointer;vertical-align:middle;transition:background .15s,color .15s}

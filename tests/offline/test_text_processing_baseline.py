@@ -58,6 +58,11 @@ def test_normalization_simple_item_has_full_current_schema():
         "pages": "",
         "warnings": [],
         "is_separator": False,
+        # поля создания новых произведений (21.12.2026): у каждой строки с
+        # рождения — переключение типа в UI не требует дообогащения данных
+        "is_new_work": False,
+        "work_form": "",
+        "work_lang": "ru",
     }
 
 

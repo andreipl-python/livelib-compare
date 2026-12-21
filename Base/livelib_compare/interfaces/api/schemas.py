@@ -164,9 +164,17 @@ def enrich_items_with_premod(items, premod_results):
                     fi["_premod_text"] = pr["best_match"].get("text", "")
                 if pr.get("searched") and not pr.get("best_match"):
                     fi["_force_text"] = True
+        if fi.get("is_new_work"):
+            # решение архивариуса «создать новое произведение» сильнее любых
+            # результатов поиска: ни найденный вариант, ни отсутствие такового
+            # не должны превращать строку в существующее произведение или
+            # текст — при заполнении она всегда идёт в форму создания
+            fi.pop("_premod_value", None)
+            fi.pop("_premod_text", None)
+            fi.pop("_force_text", None)
         if not fi.get("_premod_value") and not fi.get("_force_text"):
             wid = fi.get("work_id", "")
-            if wid and fi.get("is_work"):
+            if wid and fi.get("is_work") and not fi.get("is_new_work"):
                 fi["_premod_value"] = wid
         final_items.append(fi)
     return final_items

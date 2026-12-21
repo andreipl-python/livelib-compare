@@ -304,6 +304,18 @@ REGISTRY = {
         risk='medium',
         variants=_v([{"kind": "direct", "methods": ["locator"], "value": "input[name='content\\[name\\]']"}]),
     ),
+    'content_edit.work_translator_input': SelectorEntry(
+        key='content_edit.work_translator_input',
+        description='popup создания/добавления содержания; поле переводчика формы произведения',
+        risk='medium',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "input[name='content\\[translator\\]']"}]),
+    ),
+    'content_edit.work_pages_input': SelectorEntry(
+        key='content_edit.work_pages_input',
+        description='popup создания произведения; standalone поле страниц (в add_as_text используется compound-вариант)',
+        risk='medium',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "input[name='content\\[pages\\]']"}]),
+    ),
     'content_edit.section_type_radio': SelectorEntry(
         key='content_edit.section_type_radio',
         description='страница или popup редактирования содержания; логическая DOM-зависимость текущего кода',

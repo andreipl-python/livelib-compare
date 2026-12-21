@@ -30,6 +30,19 @@ from config import (
 from .scoring import surname_to_nominative
 
 
+
+def guess_work_lang(*texts):
+    """Угадывание языка произведения по характерным буквам (21.12.2026).
+
+    Белорусские ў/і стоят вне русского алфавита и однозначно маркируют
+    белорусский текст; всё остальное по умолчанию считаем русским —
+    архивариус поправит вручную в предпросмотре, если угадали неверно.
+    Возвращает alias списка языков LiveLib: 'be'/'ru'.
+    """
+    joined = ' '.join(t for t in texts if t)
+    return 'be' if re.search(r'[ўЎіІ]', joined) else 'ru'
+
+
 def normalize_content_list(raw_text):
     """Parse raw user text into structured content items.
 
@@ -131,6 +144,9 @@ def normalize_content_list(raw_text):
                     "pages": "",
                     "warnings": [],
                     "is_separator": True,
+                    "is_new_work": False,
+                    "work_form": "",
+                    "work_lang": guess_work_lang(normalized_name, original),
                 }
             )
             continue
@@ -262,6 +278,9 @@ def normalize_content_list(raw_text):
                 "pages": pages,
                 "warnings": warnings,
                 "is_separator": False,
+                "is_new_work": False,
+                "work_form": "",
+                "work_lang": guess_work_lang(author, title),
             }
         )
 

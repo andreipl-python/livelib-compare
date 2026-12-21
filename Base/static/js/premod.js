@@ -114,10 +114,16 @@ function renderPremodResults(){
         const isChanged=premodChangedRows.has(i);
         const orig=escHtml(ci.original||'');
         const raw=escHtml(r.search_title||'');
-        const svc=type!=='work';
+        const svc=(type==='sep'||type==='text');
         const shown=!raw?'':type==='sep'?D.sep(raw):type==='text'?`<span class="c-dim">${raw}</span>`:`<span class="fw5">${raw}</span>`;
         let result;
-        if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
+        if(type==='new'&&r.best_match){
+            // решение архивариуса создать произведение при найденном совпадении —
+            // осознанный риск дубля: предупреждаем, но не блокируем (выбор пользователя)
+            result=`<div class="pm-best"><span class="pm-state pm-none">Создастся новое — но похожее есть на сайте:</span></div>`
+                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))}</div>`;
+        }
+        else if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
         else if(r.best_match&&r.options&&r.options.length){
             result=`<div id="premod-best-${i}">${premodBestHtml(i)}</div>`
                 +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
@@ -126,7 +132,7 @@ function renderPremodResults(){
         }else if(r.options&&r.options.length){
             // совпадения по автору нет, но кандидаты есть: показываем отвергнутые
             // варианты — Архивариус решает, прав фильтр или произведение существует
-            result=`<div id="premod-best-${i}"><div class="pm-best"><span class="pm-state pm-none">Не найдено — будет как текст</span></div>`
+            result=`<div id="premod-best-${i}"><div class="pm-best"><span class="pm-state pm-none">${type==='new'?'Не найдено — будет создано новое произведение':'Не найдено — будет как текст'}</span></div>`
                 +`<div class="pm-meta"><button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Отвергнутые варианты (${r.options.length})</button></div></div>`
                 +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
                 +'<option value="-1" selected disabled>— выбрать вручную —</option>'
@@ -135,7 +141,7 @@ function renderPremodResults(){
         }else if(isChanged||!r.search_title){
             result='<span class="pm-state pm-need">Нужен перепоиск</span>';
         }else{
-            result='<span class="pm-state pm-none">Не найдено — будет как текст</span>';
+            result=type==='new'?'<span class="pm-state pm-none">Не найдено — будет создано новое произведение</span>':'<span class="pm-state pm-none">Не найдено — будет как текст</span>';
         }
         const warns=[...(ci.warnings||[]),...(r.warnings||[])].filter(Boolean);
         const warnHtml=warns.length?`<span class="warn-ico" title="${escHtml(warns.join('\n'))}">!</span>`:'';
@@ -144,7 +150,7 @@ function renderPremodResults(){
             +D.grip('pmod-drag-handle','pi',i)
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}</td>`
             +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
@@ -328,12 +334,15 @@ function premodChangeType(idx,type){
     const isSep=(type==='sep');
     const isTxt=(type==='text');
     const isWork=(type==='work');
+    const isNew=(type==='new');
     const r=premodSearchResults[idx];
     r.is_separator=isSep;
     r.is_text=isTxt;
+    r.is_new_work=isNew;
     r.is_work=isWork;
     contentNormalizedItems[idx].is_separator=isSep;
     contentNormalizedItems[idx].is_text=isTxt;
+    contentNormalizedItems[idx].is_new_work=isNew;
     contentNormalizedItems[idx].is_work=isWork;
     // переключение типа не трогает поисковые данные: best_match и options
     // сохраняются, поэтому возврат к «произведению» бесплатен и не требует
@@ -430,10 +439,12 @@ function premodBackToPreview(){
 function confirmPremodFill(){
     const err=document.getElementById('error-msg');err.textContent='';
     if(!premodSearchResults.length){err.textContent='Нет результатов';return}
-    const unmatched=premodSearchResults.filter(r=>!r.is_separator&&!r.is_text&&!r.best_match).length;
+    const unmatched=premodSearchResults.filter(r=>!r.is_separator&&!r.is_text&&!r.is_new_work&&!r.best_match).length;
+    const newCount=premodSearchResults.filter(r=>r.is_new_work).length;
     const realChanged=Array.from(premodChangedRows).filter(i=>!premodSearchResults[i]?.is_separator);
     let text=`Заполнить содержание книги на сайте?\n\nПунктов: ${premodSearchResults.length}`;
     if(unmatched)text+=`, без совпадения: ${unmatched} (будут как текст)`;
+    if(newCount)text+=`, новых произведений: ${newCount} (будут созданы на LiveLib)`;
     if(realChanged.length)text+=`\nВнимание: ${realChanged.length} изменённых строк без перепоиска.`;
     llcConfirm(text,'Заполнить',()=>doPremodFill());
 }

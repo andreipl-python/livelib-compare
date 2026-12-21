@@ -1937,6 +1937,52 @@
      ]
     }
    ]
+  },
+  {
+   "key": "content_edit.work_translator_input",
+   "description": "popup создания/добавления содержания; поле переводчика формы произведения",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[translator\\]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "create_new_work",
+     "lines": [
+      558
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.work_pages_input",
+   "description": "popup создания произведения; standalone поле страниц (в add_as_text используется compound-вариант)",
+   "risk": "medium",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "input[name='content\\[pages\\]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "create_new_work",
+     "lines": [
+      581
+     ]
+    }
+   ]
   }
  ],
  "known_issues": [

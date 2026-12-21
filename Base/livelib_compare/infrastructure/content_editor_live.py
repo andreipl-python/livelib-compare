@@ -522,6 +522,96 @@ class ContentEditor:
                     raise
         return False
 
+    def create_new_work(
+        self, title, author, translator="", genre_id="", lang_alias="", pages="", retries=1
+    ):
+        """Создаёт произведение, которого нет на LiveLib. Returns True if added.
+
+        Воспроизводит пользовательский путь (live probe 21.12.2026): radio
+        «Произведение» → штатная ll_content_new_work() раскрывает секции
+        формы создания (название/автор/переводчик/форма/язык/страницы) →
+        save_content. Прямое заполнение полей без ll_content_new_work() не
+        включает скрытые секции формы — переход через клиентский JS сайта
+        обязателен, а не cosmetic.
+        """
+        for attempt in range(retries + 1):
+            try:
+                self.page.locator(
+                    "input[name='content\\[is_section\\]'][value='0']"
+                ).check()
+                self.page.wait_for_timeout(500)
+
+                self.page.evaluate("() => ll_content_new_work()")
+                self.page.wait_for_timeout(500)
+
+                name_inp = self.page.locator("input[name='content\\[name\\]']")
+                name_inp.wait_for(state="visible", timeout=3000)
+                name_inp.fill(title)
+                self.page.wait_for_timeout(200)
+
+                author_inp = self.page.locator("input[name='content\\[author\\]']")
+                author_inp.fill(author)
+                self.page.wait_for_timeout(200)
+
+                if translator:
+                    self.page.locator(
+                        "input[name='content\\[translator\\]']"
+                    ).fill(translator)
+                    self.page.wait_for_timeout(200)
+
+                if genre_id:
+                    try:
+                        self.page.select_option(
+                            "select[name='content\\[genre_id\\]']", value=str(genre_id)
+                        )
+                    except Exception as e:
+                        self.log_queue.put(f"  [!] Форма {genre_id} не выбрана: {e}")
+
+                if lang_alias:
+                    try:
+                        self.page.select_option(
+                            "select[name='content\\[lang_alias\\]']", value=lang_alias
+                        )
+                    except Exception as e:
+                        self.log_queue.put(f"  [!] Язык {lang_alias} не выбран: {e}")
+
+                if pages:
+                    try:
+                        self.page.locator(
+                            "input[name='content\\[pages\\]']"
+                        ).fill(pages)
+                    except Exception:
+                        pass
+
+                self._last_alert[0] = None
+                self.page.locator("input[name='btn_save']").click()
+                self.page.wait_for_timeout(1500)
+
+                if self._last_alert[0]:
+                    # любой alert при создании — отказ сайта (валидация формы,
+                    # обязательность автора и т.п.): текст важен для разбора
+                    self.log_queue.put(
+                        f"  [!] Сайт не принял новое произведение: {self._last_alert[0][:150]}"
+                    )
+                    self.close_popup()
+                    return False
+                self._wait_page_ready(timeout=8000)
+                self._reset_popup_after_save()
+                return True
+            except Exception as e:
+                if attempt < retries:
+                    self.log_queue.put(f"  [!] Повтор создания произведения: {e}")
+                    try:
+                        self.page.reload(timeout=10000)
+                        self._wait_page_ready(timeout=8000)
+                        self.page.locator("#content-add").click()
+                        self.page.wait_for_timeout(1500)
+                    except Exception:
+                        pass
+                else:
+                    raise
+        return False
+
     # ── Search & Score ──
 
     def get_filter_author(self, item_author=""):

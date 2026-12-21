@@ -98,3 +98,53 @@ def test_caps_works_with_pages_are_not_sections():
     # никакого наследования — авторских секций в книге нет
     assert all(not it.get("author_inherited") for it in items)
 
+
+
+def test_guess_work_lang():
+    from livelib_compare.domain.normalization import guess_work_lang
+
+    # белорусские ў/і однозначно маркируют язык; остальное — русский дефолт
+    assert guess_work_lang("Васіль Быкаў", "Пакахай мяне") == "be"
+    assert guess_work_lang("", "СІВАЯ ЛЕГЕНДА") == "be"
+    assert guess_work_lang("Лев Толстой", "Война и мир") == "ru"
+    assert guess_work_lang("Іван Навуменка") == "be"
+
+
+def test_new_work_fields_present():
+    items = normalize_content_list("Васіль Быкаў. Пакахай мяне, салдацік")
+    it = items[0]
+    # поля нового произведения присутствуют у каждой строки: переключение
+    # типа в UI не должно требовать дополнительного обогащения данных
+    assert it["is_new_work"] is False
+    assert it["work_form"] == ""
+    assert it["work_lang"] == "be"
+
+
+def test_new_work_enrich_suppresses_premod():
+    """Решение «создать новое» сильнее результатов поиска: ни найденный
+    вариант, ни его отсутствие не превращают строку в существующее
+    произведение или текст при заполнении."""
+    import sys
+
+    sys.path.insert(0, "Base")
+    from livelib_compare.interfaces.api.schemas import enrich_items_with_premod
+
+    items = [
+        {
+            "search_title": "Пакахай мяне",
+            "is_new_work": True,
+            "is_work": False,
+            "work_id": "12345",
+        }
+    ]
+    premod = [{"best_match": {"value": "999", "text": "чужое"}, "searched": True}]
+    out = enrich_items_with_premod(items, premod)
+    assert "_premod_value" not in out[0]
+    assert "_force_text" not in out[0]
+    # и без premod_results work_id не подхватывается для новых произведений
+    out2 = enrich_items_with_premod(items, [])
+    assert "_premod_value" not in out2[0]
+    # обычные произведения не пострадали
+    items3 = [dict(items[0], is_new_work=False, is_work=True)]
+    out3 = enrich_items_with_premod(items3, [])
+    assert out3[0].get("_premod_value") == "12345"

@@ -416,6 +416,23 @@ const TYPES=[
     ['work','Произв.','Произведение — ищется на LiveLib'],
     ['sep','Раздел','Разделитель — заголовок раздела'],
     ['text','Текст','Текст — вставляется как есть'],
+    ['new','Новое','Новое произведение — создаётся на LiveLib при заполнении'],
+];
+/* форма произведения — значения дублируют список content[genre_id] попапа
+   редактора содержания LiveLib (live probe 21.12.2026); value — то, что
+   уходит на сайт, поэтому храним числовой id, а не название */
+const WORK_FORMS=[
+    ['','— форма —'],
+    ['1','видения'],['2','новелла'],['3','ода'],['4','опус'],['5','очерк'],
+    ['6','повесть'],['7','пьеса'],['8','рассказ'],['9','роман'],['10','скетч'],
+    ['11','эпопея'],['12','эпос'],['13','эссе'],['14','поэма'],['15','стихотворение'],
+    ['16','графический роман'],['17','документальное произведение'],['18','статья'],
+    ['19','монография'],['20','сказка'],['21','микрорассказ'],['22','сонет'],['23','притча'],
+];
+/* язык — осознанно строго три (решение пользователя 21.12.2026): переводные
+   редкости архивариус оформляет на сайте руками, расширим когда понадобится */
+const WORK_LANGS=[
+    ['ru','Русский'],['be','Белорусский'],['en','Английский'],
 ];
 const dt={
     icons:ICONS,
@@ -443,12 +460,26 @@ const dt={
         else if(it.author_inherited)t+=' · по разделу';
         return '<div class="pm-author">'+t+'<span class="pen" aria-hidden="true">&#9998;</span></div>';
     },
+    /* селекты формы и языка нового произведения: рисуются под строкой автора
+       в ячейке поиска, видны только у типа «новое». inline onchange — по
+       прецеденту pm-select вариантов премодерации */
+    newWorkFields:function(it,i,ns){
+        ns=ns||'';
+        const form=WORK_FORMS.map(([v,l])=>`<option value="${v}"${String(it.work_form||'')===v?' selected':''}>${l}</option>`).join('');
+        const lang=WORK_LANGS.map(([v,l])=>`<option value="${v}"${String(it.work_lang||'ru')===v?' selected':''}>${l}</option>`).join('');
+        // noop на контейнере глотает click делегацией closest — редактирование
+        // ячейки не срабатывает при работе с селектами (контракт LLC-075)
+        return `<div class="nw-fields" data-action="noop">`
+            +`<select class="nw-select" title="Форма произведения (как на LiveLib)" data-action-change="${ns}set-work-form" data-arg="${i}">${form}</select>`
+            +`<select class="nw-select" title="Язык произведения" data-action-change="${ns}set-work-lang" data-arg="${i}">${lang}</select>`
+            +`</div>`;
+    },
     editable:function(html,emptyLabel){
         return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+'<span class="pen" aria-hidden="true">&#9998;</span>';
     },
     /* текст разделителя */
     sep:function(text){return `<span class="sep-title">———${text||''}———</span>`},
-    typeOf:function(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':'work'},
+    typeOf:function(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':o&&o.is_new_work?'new':'work'},
     /* бейдж уверенности совпадения по score */
     confidence:function(score,detail){
         const c=score>=1000?['high','Высокая']:score>=400?['mid','Средняя']:['low','Низкая'];

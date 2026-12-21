@@ -107,14 +107,14 @@ function renderEditContent(){
             +D.ib('edit-toggle-delete',i,'x','Удалить','ib-red');
         const ft=r?.full_text||it.full_text||it.title||'';
         const rowCls=`t-${type}`+(isDel?' row-del':isChanged?' row-changed':isNew?' row-new':type!=='work'?' row-service':'');
-        const editCell=(id,action,content,label)=>isDel
+        const editCell=(id,action,content,label,suffix)=>isDel
             ?`<td id="${id}">${content}</td>`
-            :`<td id="${id}" class="cell-edit" data-action="${action}" data-arg="${i}">${D.editable(content,label)}</td>`;
+            :`<td id="${id}" class="cell-edit" data-action="${action}" data-arg="${i}">${D.editable(content,label)}${suffix||''}</td>`;
         html+=`<tr class="${rowCls}" data-ei="${i}">`
             +D.grip('pmod-drag-handle','ei',i,isDel)
             +`<td class="c-num">${isChanged&&!isDel?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${i+1}</td>`
             +(hasAnyFullText?`<td class="c-dim pre-line">${isSep?'—':escHtml(ft)}</td>`:'')
-            +editCell(`edit-title-${i}`,'edit-edit-title',shown,'ввести название')
+            +editCell(`edit-title-${i}`,'edit-edit-title',shown,'ввести название',type==='new'?D.newWorkFields(it,i,'edit-'):'')
             +(hasAnyTranslator?(isSep?'<td></td>':editCell(`edit-trans-${i}`,'edit-edit-translator',escHtml(r?.translator||''))):'')
             +`<td class="c-center">${D.seg('edit-set-type',i,type,isDel)}</td>`
             +(hasAnySearched?`<td>${result}</td>`:'')
@@ -181,11 +181,15 @@ function editChangeType(idx,type){
     editItems[idx].is_separator=(type==='sep');
     editSearchResults[idx].is_text=(type==='text');
     editItems[idx].is_text=(type==='text');
+    editSearchResults[idx].is_new_work=(type==='new');
+    editItems[idx].is_new_work=(type==='new');
     editSearchResults[idx].is_work=(type==='work');
     editItems[idx].is_work=(type==='work');
     if(type!=='work'){editChangedRows.delete(idx)}
     renderEditContent();
 }
+function editSetWorkForm(idx,val){editItems[idx].work_form=val;}
+function editSetWorkLang(idx,val){editItems[idx].work_lang=val;}
 function editToggleDelete(idx){
     if(editDeletedRows.has(idx)){editDeletedRows.delete(idx);renderEditContent();return}
     // If it's a new row (not from site), remove it entirely
@@ -388,6 +392,8 @@ LLC.bindings.register('edit-edit-translator',(e,el)=>editEditTranslator(parseInt
 LLC.bindings.register('edit-toggle-delete',(e,el)=>editToggleDelete(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-research-row',(e,el)=>editResearchRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-set-type',(e,el)=>{if(!el.disabled)editChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2);});
+LLC.bindings.register('edit-set-work-form',(e,el)=>editSetWorkForm(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('edit-set-work-lang',(e,el)=>editSetWorkLang(parseInt(el.dataset.arg,10),el.value));
 LLC.bindings.register('edit-toggle-options',(e,el)=>{const sel=document.getElementById('edit-sel-'+el.dataset.arg);if(sel)sel.style.display=sel.style.display==='none'?'':'none';});
 LLC.bindings.register('edit-insert-row',(e,el)=>editInsertRow(parseInt(el.dataset.arg,10)));
 

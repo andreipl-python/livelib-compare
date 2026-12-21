@@ -325,6 +325,7 @@ def _smart_merge_content(
                 is_separator = item.get("is_separator", False)
                 is_work = item.get("is_work", True)
                 is_text = item.get("is_text", False)
+                is_new_work = item.get("is_new_work", False)
                 # выбор премодерации равнозначен work_id: подтверждённый вариант
                 # добавляется напрямую, force_text — записывается текстом без поиска
                 item_work_id = item.get("work_id", "") or item.get("_premod_value", "")
@@ -339,6 +340,7 @@ def _smart_merge_content(
                 is_separator = False
                 is_work = True
                 is_text = False
+                is_new_work = False
                 item_work_id = ""
                 item_pages = ""
                 force_text = False
@@ -361,6 +363,82 @@ def _smart_merge_content(
                         log_queue.put(f"  [!] Ошибка: {e2}")
                         failed += 1
                         editor.close_popup()
+                    continue
+
+
+                if is_new_work:
+                    # решение архивариуса «новое произведение»: строка идёт в
+                    # форму создания независимо от результатов поиска —
+                    # премодерация уже показала предупреждение о возможном
+                    # существовании. Автор обязателен: без него сайт не
+                    # создаст произведение, а пустое создание бессмысленно.
+                    editor.ensure_add_popup()
+                    create_author = item_author or editor.get_filter_author("")
+                    if not create_author:
+                        log_queue.put(
+                            "  [!] Новое произведение без автора — пропускаю; "
+                            "произведение без автора невозможно"
+                        )
+                        failed += 1
+                        editor.close_popup()
+                        continue
+                    try:
+                        if editor.create_new_work(
+                            item.get("title", "").strip() or search_title,
+                            create_author,
+                            translator=item_translator,
+                            genre_id=item.get("work_form", ""),
+                            lang_alias=item.get("work_lang", ""),
+                            pages=item_pages,
+                        ):
+                            added_works += 1
+                        else:
+                            failed += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+
+                if is_new_work:
+                    # решение архивариуса «новое произведение»: строка идёт в
+                    # форму создания независимо от результатов поиска —
+                    # премодерация уже показала предупреждение о возможном
+                    # существовании. Автор обязателен: без него сайт не
+                    # создаст произведение, а пустое создание бессмысленно.
+                    editor.ensure_add_popup()
+                    create_author = item_author or editor.get_filter_author("")
+                    if not create_author:
+                        log_queue.put(
+                            "  [!] Новое произведение без автора — пропускаю; "
+                            "произведение без автора невозможно"
+                        )
+                        failed += 1
+                        editor.close_popup()
+                        continue
+                    try:
+                        if editor.create_new_work(
+                            item.get("title", "").strip() or search_title,
+                            create_author,
+                            translator=item_translator,
+                            genre_id=item.get("work_form", ""),
+                            lang_alias=item.get("work_lang", ""),
+                            pages=item_pages,
+                        ):
+                            added_works += 1
+                        else:
+                            failed += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
                     continue
 
                 if not is_work or is_text or force_text:
@@ -827,6 +905,7 @@ def run_content_filler(
                 is_separator = item.get("is_separator", False)
                 is_work = item.get("is_work", True)
                 is_text = item.get("is_text", False)
+                is_new_work = item.get("is_new_work", False)
                 item_work_id = item.get("work_id", "")
                 item_pages = item.get("pages", "")
                 # выбор премодерации (LLC-055): подтверждённый work_id либо
@@ -843,6 +922,7 @@ def run_content_filler(
                 is_separator = False
                 is_work = True
                 is_text = False
+                is_new_work = False
                 item_work_id = ""
                 item_pages = ""
                 premod_value = ""
@@ -1239,6 +1319,7 @@ def run_content_search(
                 work_id = str(item.get("work_id", "") or "")
                 is_separator = item.get("is_separator", False)
                 is_text = item.get("is_text", False)
+                is_new_work = item.get("is_new_work", False)
             else:
                 search_title = str(item).strip()
                 score_title = search_title
@@ -1248,6 +1329,7 @@ def run_content_search(
                 work_id = ""
                 is_separator = False
                 is_text = False
+                is_new_work = False
 
             row_warnings = []
             if (idx - 1) in author_warnings:
@@ -1291,6 +1373,7 @@ def run_content_search(
                         "idx": idx - 1,
                         "search_title": search_title,
                         "is_separator": False,
+                        "is_new_work": is_new_work,
                         "options": options_list[:5],
                         "best_match": best,
                         "searched": True,
@@ -1316,6 +1399,7 @@ def run_content_search(
                         "idx": idx - 1,
                         "search_title": search_title,
                         "is_separator": False,
+                        "is_new_work": is_new_work,
                         "options": [],
                         "best_match": None,
                         "searched": True,
@@ -1801,6 +1885,7 @@ def run_update_content(
                 item_translator = item.get("translator", "")
                 is_separator = item.get("is_separator", False)
                 is_text = item.get("is_text", False)
+                is_new_work = item.get("is_new_work", False)
                 premod_value = item.get("_premod_value", "")
                 force_text = item.get("_force_text", False)
                 item_work_id = item.get("work_id", "")
@@ -1813,6 +1898,7 @@ def run_update_content(
                 item_translator = ""
                 is_separator = False
                 is_text = False
+                is_new_work = False
                 premod_value = ""
                 force_text = False
                 item_work_id = ""
@@ -1840,6 +1926,50 @@ def run_update_content(
                         execution_report["phases"]["add"]["failed"].append(
                             {"title": search_title[:120], "error": str(e2)[:200]}
                         )
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
+
+                if is_new_work:
+                    # решение архивариуса «новое произведение»: строка идёт в
+                    # форму создания независимо от результатов поиска —
+                    # премодерация уже показала предупреждение о возможном
+                    # существовании. Автор обязателен: без него сайт не
+                    # создаст произведение, а пустое создание бессмысленно.
+                    editor.ensure_add_popup()
+                    create_author = item_author or editor.get_filter_author("")
+                    if not create_author:
+                        log_queue.put(
+                            "  [!] Новое произведение без автора — пропускаю; "
+                            "произведение без автора невозможно"
+                        )
+                        failed += 1
+                        editor.close_popup()
+                        continue
+                    try:
+                        if editor.create_new_work(
+                            item.get("title", "").strip() or search_title,
+                            create_author,
+                            translator=item_translator,
+                            genre_id=item.get("work_form", ""),
+                            lang_alias=item.get("work_lang", ""),
+                            pages=item_pages,
+                        ):
+                            added_works += 1
+                            execution_report["phases"]["add"]["executed"].append(
+                                {"title": search_title[:120], "as": "new_work"}
+                            )
+                        else:
+                            failed += 1
+                            execution_report["phases"]["add"]["failed"].append(
+                                {"title": search_title[:120], "error": "сайт не принял создание"}
+                            )
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        failed += 1
                         try:
                             editor.close_popup()
                         except Exception:

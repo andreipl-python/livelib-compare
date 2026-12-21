@@ -93,11 +93,11 @@ function renderContentPreview(){
         const orig=escHtml(it.original||'');
         const warns=(it.warnings||[]).filter(Boolean);
         const warnHtml=warns.length?`<span class="warn-ico" title="${escHtml(warns.join('\n'))}">!</span>`:'';
-        html+=`<tr class="t-${type}${type!=='work'?' row-service':''}${warns.length?' row-warn':''}" data-ci="${i}">`
+        html+=`<tr class="t-${type}${type==='sep'||type==='text'?' row-service':''}${warns.length?' row-warn':''}" data-ci="${i}">`
             +D.grip('cnt-drag-handle','ci',i)
             +`<td class="c-num">${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'?contentAuthorLine(it,i):''}</td>`
+            +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'||type==='new'?contentAuthorLine(it,i):''}${type==='new'?D.newWorkFields(it,i):''}</td>`
             +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))}</td>`:'')
             +`<td id="cnt-pg-${i}" class="cell-edit c-dim" data-action="edit-pages" data-arg="${i}" title="Страницы в сборнике, например 9-10">${D.editable(escHtml(it.pages||''))}</td>`
             +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`
@@ -112,8 +112,15 @@ function renderContentPreview(){
 function changeContentType(idx,type){
     contentNormalizedItems[idx].is_separator=(type==='sep');
     contentNormalizedItems[idx].is_text=(type==='text');
+    contentNormalizedItems[idx].is_new_work=(type==='new');
     contentNormalizedItems[idx].is_work=(type==='work');
     renderContentPreview();
+}
+function setWorkForm(idx,val){
+    contentNormalizedItems[idx].work_form=val;
+}
+function setWorkLang(idx,val){
+    contentNormalizedItems[idx].work_lang=val;
 }
 function editContentItem(idx){
     const cell=document.getElementById('cnt-cell-'+idx);
@@ -257,6 +264,8 @@ LLC.bindings.register('edit-author-item',(e,el)=>editAuthorItem(parseInt(el.data
 LLC.bindings.register('toggle-translator-col-preview',()=>{showTranslatorColPreview=!showTranslatorColPreview;renderContentPreview()});
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));
+LLC.bindings.register('set-work-form',(e,el)=>setWorkForm(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('set-work-lang',(e,el)=>setWorkLang(parseInt(el.dataset.arg,10),el.value));
 LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(el.dataset.arg,10)));
 
 /* счётчик непустых строк в поле списка произведений */
