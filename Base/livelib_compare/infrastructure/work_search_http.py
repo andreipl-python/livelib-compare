@@ -15,6 +15,7 @@ Endpoint `/content/searchwork` — тот же, что использует popu
 """
 
 import json
+import os
 import re
 
 import requests
@@ -39,9 +40,10 @@ class WorkSearchError(Exception):
     протухший clearance (лечится browser-refresh) от прочих сбоев.
     """
 
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, blockage=None):
         super().__init__(message)
         self.status = status
+        self.blockage = blockage
 
 
 def make_session(cookies, user_agent=""):
@@ -80,24 +82,63 @@ def _warmup(session):
         pass
 
 
-def _describe_response(resp):
-    """Безопасная диагностика ответа: статус, размер, тип содержимого.
+def classify_response(resp):
+    """Классификация ответа searchwork — инцидент 21.12.2026 показал, что
+    «HTTP 404» скрывает три совершенно разных состояния с разным лечением:
 
-    Позволяет различить ddos-guard challenge (маленькая HTML-страница
-    проверки), error-ответ приложения (JSON) и неожиданное — без секретов
-    и без персональных данных в логе.
+    - ddos-guard challenge: маленькая interstitial-страница проверки —
+      лечится прохождением проверки в браузере;
+    - ratelimit: собственная rate-limit captcha LiveLib (маркер
+      ratelimitcaptcha в разметке) — IP/сессия ограничены за частоту
+      запросов, ddos-окна бесполезны;
+    - anon 404: LiveLib отдаёт обычную 404-страницу «не найдено» на POST
+      searchwork для НЕавторизованных — endpoint спрятан от анонимов
+      (проверено живьём: анонимный POST — 404, авторизованный — 200 JSON).
+      Лечение — вход в аккаунт, а не проверки.
+
+    Авторизованность различается по разметке самой страницы: у анонима
+    есть ссылка «войти», у авторизованного — logout.
     """
+    html = resp.text or ""
+    low = html.lower()
+    head = low[:2000]
+    if (resp.text or "").lstrip().startswith("{"):
+        return "json"
+    if "ddos-guard" in head or "check.ddos-guard.net" in head:
+        return "ddos-guard"
+    if "ratelimitcaptcha" in low:
+        return "ratelimit"
+    if "logout" in low or "выйти" in low:
+        return "html-404 (авторизован)"
+    if "войти" in low:
+        return "html-404 (АНОНИМ — нет логина!)"
+    return "html/прочее"
+
+
+def _describe_response(resp):
+    """Безопасная диагностика ответа: статус, размер, тип содержимого —
+    без секретов и персональных данных в логе."""
     size = len(resp.text or "")
-    low = (resp.text or "")[:2000].lower()
-    if "ddos-guard" in low or "check.ddos-guard.net" in low:
-        kind = "ddos-guard challenge"
-    elif (resp.text or "").lstrip().startswith("{"):
-        kind = "json"
-    elif "ratelimitcaptcha" in low:
-        kind = "ratelimit captcha"
-    else:
-        kind = "html/прочее"
-    return f"HTTP {resp.status_code}, {size}б, {kind}"
+    return f"HTTP {resp.status_code}, {size}б, {classify_response(resp)}"
+
+
+def dump_blocked_response(resp, query):
+    """Полный дамп заблокированного ответа в logs — классификация по
+    косвенным признакам гадает, а файл можно просто прислать (инцидент
+    21.12.2026: три гипотезы о содержимом 404-страницы без возможности
+    проверить). Пишется один раз за запуск — файл перезаписывается."""
+    try:
+        import time as _time
+
+        from logging_system import LOG_DIR
+
+        stamp = _time.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(LOG_DIR, f"blocked_response_{stamp}.html")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(resp.text or "")
+        return path
+    except Exception:
+        return None
 
 
 def searchwork(query, session, max_options=8, retries=2, log_queue=None):
@@ -143,7 +184,17 @@ def searchwork(query, session, max_options=8, retries=2, log_queue=None):
             )
         if resp.status_code == 200:
             break
-        last_exc = WorkSearchError(f"HTTP {resp.status_code}", status=resp.status_code)
+        kind = classify_response(resp)
+        dump_path = dump_blocked_response(resp, query)
+        if dump_path and log_queue is not None:
+            log_queue.put(f"  [diag] дамп ответа сохранён: {dump_path}")
+        log_info(
+            f"[searchwork] blocked dump: {dump_path} kind={kind} "
+            f"status={resp.status_code}"
+        )
+        last_exc = WorkSearchError(
+            f"HTTP {resp.status_code}", status=resp.status_code, blockage=kind
+        )
     else:
         raise last_exc
     try:
@@ -373,6 +424,24 @@ class ClearanceSession:
             except Exception as exc:
                 status = getattr(exc, "status", None)
                 if status in (403, 404) and not self._browser_mode:
+                    blockage = getattr(exc, "blockage", None) or ""
+                    if "АНОНИМ" in blockage:
+                        # endpoint searchwork спрятан от анонимов за 404 —
+                        # никакие проверки не помогут, нужен вход в аккаунт
+                        self.log_queue.put(
+                            "[!] Профиль браузера НЕ авторизован на LiveLib — "
+                            "поиск произведений требует входа в аккаунт. "
+                            "Откройте окно верификации и войдите в свой аккаунт"
+                        )
+                    elif blockage == "ratelimit":
+                        # rate-limit LiveLib — ddos-окна бесполезны, лечится
+                        # капчей или паузой; сразу эскалация в браузер
+                        self.refreshes_left = 0
+                        self.log_queue.put(
+                            "[!] LiveLib ограничил частоту запросов с этого IP "
+                            "(rate-limit captcha) — типично при VPN или после "
+                            "массового сканирования"
+                        )
                     # в рамках одного пункта refresh один раз: если и после
                     # него 404 — повторное окно не поможет, эскалация честнее
                     if self.refreshes_left and not refreshed_in_call:
