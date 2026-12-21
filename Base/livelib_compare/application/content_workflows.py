@@ -1117,7 +1117,10 @@ def run_content_search(
             searchwork,
         )
 
-        cookies = fetch_livelib_cookies()
+        from livelib_compare.application.series_workflows import (
+            fetch_livelib_session_data,
+        )
+        cookies, browser_ua = fetch_livelib_session_data()
         if not cookies:
             log_queue.put(
                 "[!] Нет сессии LiveLib (cookies не прочитаны) — "
@@ -1125,10 +1128,21 @@ def run_content_search(
             )
             log_queue.put("__DONE__")
             return
-        session = make_session(cookies)
+        session = make_session(cookies, user_agent=browser_ua)
         from livelib_compare.infrastructure.work_search_http import (
             _warmup,
             ClearanceSession,
+        )
+        # inventory cookies (только имена — значения секретны): диагностика
+        # «протухшего» vs «отсутствующего» clearance (инцидент 21.12.2026)
+        names = {c.get("name", "") for c in cookies}
+        ddg = sorted(n for n in names if n.startswith("__ddg"))
+        log_queue.put(
+            f"  [diag] cookies: {len(cookies)} шт, ddg: {len(ddg)} "
+            f"({', '.join(ddg) if ddg else 'нет'}), "
+            f"llsid={'да' if 'llsid' in names else 'нет'}, "
+            f"LiveLibId={'да' if 'LiveLibId' in names else 'нет'}, "
+            f"ua={'профильный' if browser_ua else 'fallback'}"
         )
         _warmup(session)  # прогрев ddos-guard до первого POST
         clearance = ClearanceSession(session, log_queue, cancel_event)
@@ -1266,6 +1280,7 @@ def run_content_search(
                     }
                 )
 
+        clearance.close()
         result_holder["search_results"] = search_results
         result_holder["book_authors"] = page_authors
         log_queue.put(f"\n[+] Поиск завершён: {len(search_results)} пунктов")
@@ -1326,7 +1341,7 @@ def _search_item_cascade(
             time.sleep(1.0)  # троттлинг между fallback-запросами
         log_queue.put(f"  [debug] query='{query}'")
         try:
-            options, _total = searchwork(query, session)
+            options, _total = searchwork(query, session, log_queue=log_queue)
         except Exception as e:
             # сбой одного запроса (транзиентный 404 ddos-guard, сеть) не
             # обрывает каскад: fallback-запросы ещё могут дать результат
@@ -2130,16 +2145,30 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
             searchwork,
         )
 
-        cookies = fetch_livelib_cookies()
+        from livelib_compare.application.series_workflows import (
+            fetch_livelib_session_data,
+        )
+        cookies, browser_ua = fetch_livelib_session_data()
         if not cookies:
             log_queue.put("[!] Нет сессии LiveLib (cookies не прочитаны)")
             result_holder["research_results"] = results
             log_queue.put("__DONE__")
             return
-        session = make_session(cookies)
+        session = make_session(cookies, user_agent=browser_ua)
         from livelib_compare.infrastructure.work_search_http import (
             _warmup,
             ClearanceSession,
+        )
+        # inventory cookies (только имена — значения секретны): диагностика
+        # «протухшего» vs «отсутствующего» clearance (инцидент 21.12.2026)
+        names = {c.get("name", "") for c in cookies}
+        ddg = sorted(n for n in names if n.startswith("__ddg"))
+        log_queue.put(
+            f"  [diag] cookies: {len(cookies)} шт, ddg: {len(ddg)} "
+            f"({', '.join(ddg) if ddg else 'нет'}), "
+            f"llsid={'да' if 'llsid' in names else 'нет'}, "
+            f"LiveLibId={'да' if 'LiveLibId' in names else 'нет'}, "
+            f"ua={'профильный' if browser_ua else 'fallback'}"
         )
         _warmup(session)  # прогрев ddos-guard до первого POST
         clearance = ClearanceSession(session, log_queue, cancel_event)
@@ -2205,6 +2234,10 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
     except Exception as e:
         log_queue.put(f"[!] Ошибка перепоиска: {e}")
 
+    try:
+        clearance.close()
+    except Exception:
+        pass
     result_holder["research_results"] = results
     log_queue.put("__DONE__")
 

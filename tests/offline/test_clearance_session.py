@@ -18,6 +18,26 @@ class FakeQueue:
         self.messages.append(msg)
 
 
+class DummyBrowserSession:
+    """Заглушка BrowserSearchSession — тесты не трогают настоящий браузер."""
+
+    def __init__(self, log_queue, cancel_event=None):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def patch_rebuild(monkeypatch):
+    """Стуб пересоздания сессии из профиля: (cookies, ua) и browser fallback."""
+    monkeypatch.setattr(
+        "livelib_compare.application.series_workflows.fetch_livelib_session_data",
+        lambda: ([{"c": "1"}], "UA-test"),
+    )
+    monkeypatch.setattr(wh, "make_session", lambda cookies, user_agent="": "new_session")
+    monkeypatch.setattr(wh, "BrowserSearchSession", DummyBrowserSession)
+
+
 def _fail(status):
     err = wh.WorkSearchError(f"HTTP {status}", "HTTP " + str(status))
     err.status = status
@@ -28,11 +48,7 @@ def test_retry_after_refresh(monkeypatch):
     """404 → браузерное обновление clearance → повторная попытка успешна."""
     log = FakeQueue()
     monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: True)
-    monkeypatch.setattr(
-        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
-        lambda: {"c": "1"},
-    )
-    monkeypatch.setattr(wh, "make_session", lambda cookies: "new_session")
+    patch_rebuild(monkeypatch)
 
     cs = wh.ClearanceSession("old_session", log, max_refreshes=1)
     calls = []
@@ -59,11 +75,7 @@ def test_retry_despite_refresh_failure(monkeypatch):
         raise RuntimeError("Target page, context or browser has been closed")
 
     monkeypatch.setattr(wh, "refresh_clearance_via_browser", boom)
-    monkeypatch.setattr(
-        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
-        lambda: {"c": "1"},
-    )
-    monkeypatch.setattr(wh, "make_session", lambda cookies: "new_session")
+    patch_rebuild(monkeypatch)
 
     cs = wh.ClearanceSession("old", log, max_refreshes=1)
     calls = []
@@ -79,15 +91,11 @@ def test_retry_despite_refresh_failure(monkeypatch):
 
 
 def test_retry_failure_zeroes_budget(monkeypatch):
-    """Retry после refresh тоже уперся в clearance — бюджет обнуляется:
-    новые окна в рамках задачи бессмысленны."""
+    """Retry после refresh тоже уперся в clearance — бюджет обнуляется и
+    включается browser-эскалация: HTTP-слой для этого окружения бесперспективен."""
     log = FakeQueue()
     monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: True)
-    monkeypatch.setattr(
-        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
-        lambda: {"c": "1"},
-    )
-    monkeypatch.setattr(wh, "make_session", lambda cookies: "new")
+    patch_rebuild(monkeypatch)
 
     cs = wh.ClearanceSession("old", log, max_refreshes=2)
 
@@ -100,6 +108,27 @@ def test_retry_failure_zeroes_budget(monkeypatch):
     except wh.WorkSearchError:
         pass
     assert cs.refreshes_left == 0
+    assert cs._browser_mode is True
+    assert any("переезжаю в браузер" in m for m in log.messages)
+
+
+def test_browser_escalation_recovers(monkeypatch):
+    """HTTP бессилен даже после refresh — поиск переезжает в браузер и успевает."""
+    log = FakeQueue()
+    monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: True)
+    patch_rebuild(monkeypatch)
+
+    cs = wh.ClearanceSession("old", log, max_refreshes=1)
+    seen = []
+
+    def fn(session):
+        seen.append(type(session).__name__)
+        if isinstance(session, DummyBrowserSession):
+            return "browser-ok"
+        _fail(404)
+
+    assert cs.run_with_retry(fn) == "browser-ok"
+    assert seen == ["str", "str", "DummyBrowserSession"]
 
 
 def test_no_retry_for_other_errors(monkeypatch):
@@ -126,11 +155,7 @@ def test_refresh_budget_exhausts(monkeypatch):
     """Не более max_refreshes браузерных прохождений — защита от цикла."""
     log = FakeQueue()
     monkeypatch.setattr(wh, "refresh_clearance_via_browser", lambda *a: True)
-    monkeypatch.setattr(
-        "livelib_compare.application.series_workflows.fetch_livelib_cookies",
-        lambda: {"c": "1"},
-    )
-    monkeypatch.setattr(wh, "make_session", lambda cookies: "s")
+    patch_rebuild(monkeypatch)
 
     cs = wh.ClearanceSession("s", log, max_refreshes=1)
 

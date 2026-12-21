@@ -21,14 +21,17 @@ pytestmark = pytest.mark.offline
 def fake_http(monkeypatch):
     state = {"queries": [], "responses": {}, "fail_on": set()}
 
-    def fake_searchwork(query, session):
+    def fake_searchwork(query, session, log_queue=None):
         state["queries"].append(query)
         if query in state["fail_on"]:
             raise RuntimeError("search crashed")
         return state["responses"].get(query, ([], 0))
 
-    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
-    monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
+    monkeypatch.setattr(
+        series_workflows, "fetch_livelib_session_data",
+        lambda: ([{"name": "x", "value": "y"}], "UA-test"),
+    )
+    monkeypatch.setattr(work_search_http, "make_session", lambda cookies, user_agent="": object())
     monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
     monkeypatch.setattr(work_search_http, "_warmup", lambda session: None)
     monkeypatch.setattr(
@@ -99,7 +102,7 @@ def test_cancellation_breaks_loop(fake_http):
 
 def test_result_written_even_without_cookies(monkeypatch):
     """Polling contract: ключ research_results появляется даже при failure."""
-    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: None)
+    monkeypatch.setattr(series_workflows, "fetch_livelib_session_data", lambda: ([], ""))
     import time
 
     monkeypatch.setattr(time, "sleep", lambda s: None)

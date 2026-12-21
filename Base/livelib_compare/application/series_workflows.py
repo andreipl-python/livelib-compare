@@ -53,12 +53,14 @@ def canonical_series_url(url):
     return f"https://www.livelib.ru/pubseries/{series_id}"
 
 
-def fetch_livelib_cookies():
-    """Cookies LiveLib из персистентного профиля браузера приложения.
+def fetch_livelib_session_data():
+    """(cookies, user_agent) из персистентного профиля браузера приложения.
 
-    Headless-запуск на секунды только ради доступа к cookie-хранилищу —
-    навигации нет, поэтому VPN не мешает. Без профиля/при занятом профиле
-    возвращает пустой список: история тогда просто не обогащается.
+    UA нужен HTTP-сессии поиска: ddos-guard clearance привязан к fingerprint
+    браузера, и requests с чужим UA бессилен даже со свежими cookies
+    (инцидент 21.12.2026). HeadlessChrome в UA нормализуется в Chrome —
+    clearance для requests собирается видимым браузером, а голый
+    «Headless» в строке сам по себе бот-сигнатура.
     """
     try:
         from playwright.sync_api import sync_playwright
@@ -67,18 +69,36 @@ def fetch_livelib_cookies():
         from config import PW_PROFILE_DIR
 
         if not os.path.isdir(PW_PROFILE_DIR):
-            return []
+            return [], ""
         _cleanup_profile_locks()
         with sync_playwright() as pw:
             ctx = pw.chromium.launch_persistent_context(
                 PW_PROFILE_DIR, headless=True, timeout=20000
             )
             try:
-                return ctx.cookies("https://www.livelib.ru")
+                cookies = ctx.cookies("https://www.livelib.ru")
+                ua = ""
+                try:
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    ua = page.evaluate("navigator.userAgent") or ""
+                except Exception:
+                    pass
+                return cookies, ua.replace("HeadlessChrome/", "Chrome/")
             finally:
                 ctx.close()
     except Exception:
-        return []
+        return [], ""
+
+
+def fetch_livelib_cookies():
+    """Cookies LiveLib из персистентного профиля браузера приложения.
+
+    Headless-запуск на секунды только ради доступа к cookie-хранилищу —
+    навигации нет, поэтому VPN не мешает. Без профиля/при занятом профиле
+    возвращает пустой список: история тогда просто не обогащается.
+    """
+    cookies, _ua = fetch_livelib_session_data()
+    return cookies
 
 
 def collect_history_forensics(series_id, present_ids, log_queue, cancel_event):

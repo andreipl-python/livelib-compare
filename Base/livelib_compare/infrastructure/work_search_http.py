@@ -44,12 +44,23 @@ class WorkSearchError(Exception):
         self.status = status
 
 
-def make_session(cookies):
-    """requests.Session с cookies профиля LiveLib."""
+def make_session(cookies, user_agent=""):
+    """requests.Session с cookies профиля LiveLib.
+
+    user_agent — UA браузерного профиля: ddos-guard clearance привязан к
+    fingerprint браузера, requests с чужим UA бесполезен даже со свежими
+    cookies (инцидент 21.12.2026: проверка «пройдена», а запросы продолжали
+    падать с 404). Fallback — полноценный Chrome UA: усечённая строка
+    «Mozilla/5.0 (…)» без product tokens сама по себе бот-сигнатура.
+    """
     session = requests.Session()
     session.headers.update(
         {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+            "User-Agent": user_agent or (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/145.0.0.0 Safari/537.36"
+            ),
             "X-Requested-With": "XMLHttpRequest",
         }
     )
@@ -69,7 +80,27 @@ def _warmup(session):
         pass
 
 
-def searchwork(query, session, max_options=8, retries=2):
+def _describe_response(resp):
+    """Безопасная диагностика ответа: статус, размер, тип содержимого.
+
+    Позволяет различить ddos-guard challenge (маленькая HTML-страница
+    проверки), error-ответ приложения (JSON) и неожиданное — без секретов
+    и без персональных данных в логе.
+    """
+    size = len(resp.text or "")
+    low = (resp.text or "")[:2000].lower()
+    if "ddos-guard" in low or "check.ddos-guard.net" in low:
+        kind = "ddos-guard challenge"
+    elif (resp.text or "").lstrip().startswith("{"):
+        kind = "json"
+    elif "ratelimitcaptcha" in low:
+        kind = "ratelimit captcha"
+    else:
+        kind = "html/прочее"
+    return f"HTTP {resp.status_code}, {size}б, {kind}"
+
+
+def searchwork(query, session, max_options=8, retries=2, log_queue=None):
     """Поиск произведения по запросу. Возвращает (options, total_count).
 
     options — список {"text", "value"} в порядке выдачи сайта (первые
@@ -77,6 +108,10 @@ def searchwork(query, session, max_options=8, retries=2):
 
     Непред-200 ответы и сетевые сбои ретраятся с прогревом сессии и backoff —
     транзиентные 404 ddos-guard не должны обрывать поиск пункта.
+
+    Диагностика каждой попытки пишется в log_queue (если передан): статус,
+    размер, тип ответа и время — инцидент 21.12.2026 показал, что «HTTP 404»
+    без деталей не отличает ddos-guard challenge от rate-limit и прочего.
     """
     import time
 
@@ -85,6 +120,7 @@ def searchwork(query, session, max_options=8, retries=2):
         if attempt:
             time.sleep(1.5 * attempt)
             _warmup(session)
+        t0 = time.time()
         try:
             resp = session.post(
                 SEARCHWORK_URL,
@@ -96,7 +132,15 @@ def searchwork(query, session, max_options=8, retries=2):
             )
         except requests.RequestException as exc:
             last_exc = WorkSearchError(f"сеть: {exc}")
+            if log_queue is not None:
+                log_queue.put(f"  [diag] попытка {attempt + 1}: сеть — {exc}")
             continue
+        elapsed_ms = int((time.time() - t0) * 1000)
+        if log_queue is not None:
+            log_queue.put(
+                f"  [diag] попытка {attempt + 1}: "
+                f"{_describe_response(resp)}, {elapsed_ms}мс"
+            )
         if resp.status_code == 200:
             break
         last_exc = WorkSearchError(f"HTTP {resp.status_code}", status=resp.status_code)
@@ -107,6 +151,11 @@ def searchwork(query, session, max_options=8, retries=2):
     except ValueError as exc:
         raise WorkSearchError("ответ не JSON — вероятно, нет авторизации") from exc
     if payload.get("error_code") not in (0, None):
+        if log_queue is not None:
+            log_queue.put(
+                f"  [diag] error_code={payload.get('error_code')}: "
+                f"{payload.get('message', '')}"
+            )
         raise WorkSearchError(f"error_code={payload.get('error_code')}: "
                               f"{payload.get('message', '')}")
     html = payload.get("content", "")
@@ -204,6 +253,87 @@ def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):
     return authors
 
 
+class BrowserSearchSession:
+    """Сессия-адаптер: выполняет запросы поиска внутри браузера приложения.
+
+    Когда HTTP-слой бессилен даже после прохождения ddos-guard (инцидент
+    21.12.2026: проверка «пройдена», cookies свежие — а POST searchwork
+    продолжает падать с 404), единственное окружение, которому ddos-guard
+    доверяет, — сам браузер: fetch() из контекста страницы неотличим от
+    запросов живого редактора (те же cookies, TLS, fingerprint, referer).
+
+    Интерфейс совместим с requests.Session для нужд searchwork/_warmup:
+    post(url, data, headers, timeout) и get(url, timeout).
+    """
+
+    class _Resp:
+        def __init__(self, status, text):
+            self.status_code = status
+            self.text = text
+
+    def __init__(self, log_queue, cancel_event=None):
+        self.log_queue = log_queue
+        self.cancel_event = cancel_event
+        self._bs = None
+        self._page_ready = False
+
+    def _ensure_page(self):
+        """Браузер на странице livelib — fetch same-origin, как из редактора.
+
+        Персистентный профиль обязателен: в свежем контексте нет auth-cookies,
+        и endpoint отвечает tologin (дефект первой версии адаптера).
+        """
+        if self._bs is None:
+            from livelib_compare.infrastructure.browser_adapter import (
+                ManagedBrowserSession,
+            )
+
+            self._bs = ManagedBrowserSession(self.log_queue)
+            self._bs.start(interactive=False, persistent=True)
+        if not self._page_ready:
+            self._bs.fetch("https://www.livelib.ru/", cancel_event=self.cancel_event)
+            self._page_ready = True
+        return self._bs.page
+
+    def post(self, url, data=None, headers=None, timeout=None):
+        page = self._ensure_page()
+        result = page.evaluate(
+            """async ({url, data}) => {
+                try {
+                    const resp = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: new URLSearchParams(data).toString(),
+                        credentials: 'include',
+                    });
+                    const text = await resp.text();
+                    return {status: resp.status, text};
+                } catch (e) {
+                    return {status: 0, text: String(e)};
+                }
+            }""",
+            {"url": url, "data": data or {}},
+        )
+        return self._Resp(result["status"], result["text"])
+
+    def get(self, url, timeout=None):
+        # warmup для browser-сессии не нужен: страница уже на livelib,
+        # cookies живут в самом браузере — отвечаем успешным пустым shim
+        return self._Resp(200, "")
+
+    def close(self):
+        try:
+            if self._bs is not None:
+                self._bs.close()
+        except Exception:
+            pass
+        self._bs = None
+        self._page_ready = False
+
+
 class ClearanceSession:
     """HTTP-сессия поиска с самолечением протухшего ddos-guard clearance.
 
@@ -218,28 +348,35 @@ class ClearanceSession:
         self.log_queue = log_queue
         self.cancel_event = cancel_event
         self.refreshes_left = max_refreshes
+        self._browser_mode = isinstance(session, BrowserSearchSession)
 
     def run_with_retry(self, fn):
-        """fn(session) с retry после browser-refresh при clearance-сбое.
+        """fn(session) с эскалацией при clearance-сбоях.
 
-        Повторный запрос — сама проверка: refresh выполняется как best-effort,
-        его нештатное завершение (в т.ч. закрытие окна пользователем) НЕ
-        отменяет retry — cookies могут оказаться свежими и в этом случае
-        (инцидент 21.12.2026: проверка фактически прошла, детект страницы
-        этого не увидел, пользователь закрыл окно — а retry не выполнился
-        и пункт ложно пометился «не найдено»).
+        Ступени самолечения:
+        1. retry после browser-refresh clearance — повторный запрос сам
+           проверка: нештатное завершение refresh (закрытое окно) НЕ
+           отменяет retry, cookies могут быть свежими и в этом случае;
+        2. если и после refresh запросы падают — HTTP-слой для этого
+           окружения бесперспективен (инцидент 21.12.2026: проверка
+           «пройдена», cookies свежие, а 404 продолжаются) — поиск
+           переезжает внутрь браузера (BrowserSearchSession), которому
+           ddos-guard доверяет. Сессия заменяется перманентно: следующие
+           пункты задачи идут браузерным путём без повторных падений.
         """
-        for attempt in range(2):
+        # guard — страховка от бесконечного цикла; на практике бюджет
+        # refresh и одноразовость browser-эскалации завершают цикл раньше
+        refreshed_in_call = False
+        for _guard in range(self.refreshes_left + 3):
             try:
                 return fn(self.session)
             except Exception as exc:
                 status = getattr(exc, "status", None)
-                if status in (403, 404):
-                    if attempt == 1:
-                        # retry после refresh тоже упёрся в clearance —
-                        # новые окна в рамках этой задачи уже не помогут
-                        self.refreshes_left = 0
-                    elif self.refreshes_left:
+                if status in (403, 404) and not self._browser_mode:
+                    # в рамках одного пункта refresh один раз: если и после
+                    # него 404 — повторное окно не поможет, эскалация честнее
+                    if self.refreshes_left and not refreshed_in_call:
+                        refreshed_in_call = True
                         self.refreshes_left -= 1
                         self.log_queue.put(
                             "[!] Запросы бьются о проверку ddos-guard — "
@@ -253,15 +390,39 @@ class ClearanceSession:
                             log_info(f"[clearance] refresh error: {refresh_exc}")
                         try:
                             from livelib_compare.application.series_workflows import (
-                                fetch_livelib_cookies,
+                                fetch_livelib_session_data,
                             )
 
-                            self.session = make_session(fetch_livelib_cookies())
-                            continue
+                            cookies, ua = fetch_livelib_session_data()
+                            self.session = make_session(cookies, user_agent=ua)
                         except Exception as rebuild_exc:
                             log_info(f"[clearance] session rebuild error: {rebuild_exc}")
+                        continue
+                    # refresh не помог (или бюджет исчерпан раньше), а
+                    # clearance не отпускает — HTTP-слой для этого окружения
+                    # бесперспективен (инцидент 21.12.2026): поиск переезжает
+                    # в браузер; бюджет обнуляем — новые окна бессмысленны
+                    self.refreshes_left = 0
+                    self._browser_mode = True
+                    self.log_queue.put(
+                        "[!] HTTP-поиск недоступен даже после проверки — "
+                        "переезжаю в браузер (медленнее, но надёжно)"
+                    )
+                    self.close()
+                    self.session = BrowserSearchSession(
+                        self.log_queue, self.cancel_event
+                    )
+                    continue
                 raise
         return None
+
+    def close(self):
+        """Освобождает браузер, если поиск переехал в него."""
+        try:
+            if isinstance(self.session, BrowserSearchSession):
+                self.session.close()
+        except Exception:
+            pass
 
 
 def _looks_like_normal_livelib_page(html):

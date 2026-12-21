@@ -25,12 +25,15 @@ def fake_http(monkeypatch):
     """HTTP-швы заменены fakes: сеть и браузер не трогаются, троттлинг выключен."""
     state = {"queries": [], "responses": {}}
 
-    def fake_searchwork(query, session):
+    def fake_searchwork(query, session, log_queue=None):
         state["queries"].append(query)
         return state["responses"].get(query, ([], 0))
 
-    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: [{"name": "x", "value": "y"}])
-    monkeypatch.setattr(work_search_http, "make_session", lambda cookies: object())
+    monkeypatch.setattr(
+        series_workflows, "fetch_livelib_session_data",
+        lambda: ([{"name": "x", "value": "y"}], "UA-test"),
+    )
+    monkeypatch.setattr(work_search_http, "make_session", lambda cookies, user_agent="": object())
     monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
     monkeypatch.setattr(work_search_http, "_warmup", lambda session: None)
     monkeypatch.setattr(
@@ -155,7 +158,7 @@ def test_no_match_result(fake_http):
 
 def test_no_cookies_completes_task(monkeypatch):
     """Нет сессии LiveLib — task завершается с __DONE__, а не зависает."""
-    monkeypatch.setattr(series_workflows, "fetch_livelib_cookies", lambda: None)
+    monkeypatch.setattr(series_workflows, "fetch_livelib_session_data", lambda: ([], ""))
     monkeypatch.setattr(content_workflows, "send_telegram_notification", lambda *a, **k: None)
     log_queue = Queue()
     holder = {}
@@ -202,7 +205,7 @@ def test_cascade_survives_first_query_failure(fake_http, monkeypatch):
     real_fake = wsh.searchwork
     state = {"fails": 1}
 
-    def flaky(query, session):
+    def flaky(query, session, log_queue=None):
         if query.startswith("Барто") and state["fails"]:
             state["fails"] -= 1
             raise RuntimeError("HTTP 404")
