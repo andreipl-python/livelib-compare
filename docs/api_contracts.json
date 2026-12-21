@@ -418,10 +418,12 @@
    "starter_endpoint": "POST /search_content",
    "worker": "content_editor.run_content_search",
    "result_keys": [
-    "search_results"
+    "search_results",
+    "book_authors"
    ],
    "result_shapes": {
-    "search_results": "array of search_result_item"
+    "search_results": "array of search_result_item",
+    "book_authors": "array of author names со страницы книги — display-наследование single-author книги в премодерации"
    }
   },
   "load_content": {

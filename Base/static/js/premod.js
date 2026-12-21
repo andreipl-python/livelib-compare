@@ -18,6 +18,10 @@
 
 let premodSearchResults=[];
 let premodBookUrl='';
+// авторы книги с её страницы: при ровно одном авторе безавторные строки
+// ищутся с ним (наследование single-author книги, 21.12.2026) — показываем
+// это в таблице, чтобы связка автор+название была прозрачной
+let premodBookAuthors=[];
 let premodChangedRows=new Set();
 let premodSearching=false;
 let showTranslatorColPremod=false;
@@ -40,6 +44,7 @@ function startContentSearch(){
 function loadSearchResults(taskId){
     LLC.api.taskResults(taskId).then(data=>{
         premodSearchResults=data.search_results||[];
+        premodBookAuthors=data.book_authors||[];
         // Снапшот оригинальных поисковых данных для отката редактирования:
         // если пользователь вернул название обратно, строка должна перестать
         // считаться изменённой, а не навсегда оставаться в «Нужен перепоиск»
@@ -59,6 +64,15 @@ function loadSearchResults(taskId){
         document.getElementById('content-step-premod').style.display='';
         renderPremodResults();
     });
+}
+function premodAuthorLine(ci){
+    // display-only наследование: безавторная строка одноавторной книги
+    // ищется по связке автор+название — показываем откуда автор взялся
+    if(ci&&ci.author)return LLC.ui.dt.authorLine(ci);
+    if(premodBookAuthors.length===1){
+        return LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'});
+    }
+    return '';
 }
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
@@ -127,7 +141,7 @@ function renderPremodResults(){
             +D.grip('pmod-drag-handle','pi',i)
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':D.authorLine(ci)}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci)}</td>`
             +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`

@@ -123,31 +123,84 @@ def searchwork(query, session, max_options=8, retries=2):
     return options, total
 
 
-def fetch_book_authors(book_url, session):
-    """Авторы книги из шапки серверной страницы /book/<id>.
+def parse_book_authors_html(html):
+    """Авторы книги из HTML страницы /book/<id> — общий парсер для HTTP и browser путей.
 
-    Та же логика, что ContentEditor._extract_author: только .bc-header —
-    на странице полно посторонних /author/ ссылок из рекомендаций.
-    Возвращает список имён в порядке следования.
+    Две вёрстки LiveLib:
+    - новая (Next.js, ~2025+): авторы — ссылки с классом `*BookAuthorLink`
+      (хеш-префикс CSS-модуля меняется от деплоя к деплою, устойчивая часть —
+      суффикс), класс `.bc-header` отсутствует вовсе (21.12.2026);
+    - legacy: только ссылки /author/ внутри .bc-header — на странице полно
+      посторонних /author/ ссылок из рекомендаций и breadcrumbs.
     """
     import re
 
     from bs4 import BeautifulSoup
 
+    if not html:
+        return []
+    soup = BeautifulSoup(html, "html.parser")
+
+    authors = []
+    for a in soup.select('a[class*="BookAuthorLink"]'):
+        name = a.get_text(strip=True)
+        if name and len(name) > 2 and name not in authors:
+            authors.append(name)
+    if authors:
+        return authors
+
+    header = soup.select_one(".bc-header")
+    if header is None:
+        return []
+    re_href = re.compile(r"^(?:https?://(?:www\.)?livelib\.ru)?/author/\d+")
+    for a in header.find_all("a", href=re_href):
+        name = a.get_text(strip=True)
+        if name and len(name) > 2 and name not in authors:
+            authors.append(name)
+    return authors
+
+
+def fetch_book_authors(book_url, session):
+    """Авторы книги со страницы /book/<id> простым HTTP.
+
+    Возвращает [] при любой неудаче: ddos-guard отдаёт 403-challenge на GET
+    страниц книги даже когда поисковый POST проходит (21.12.2026) — тогда
+    вызывающий код использует fetch_book_authors_browser.
+    """
     try:
         resp = session.get(book_url, timeout=20)
     except requests.RequestException:
         return []
     if resp.status_code != 200:
         return []
-    soup = BeautifulSoup(resp.text, "html.parser")
-    header = soup.select_one(".bc-header") or soup
-    re_href = re.compile(r"^(?:https?://(?:www\.)?livelib\.ru)?/author/\d+")
-    authors = []
-    for a in header.find_all("a", href=re_href):
-        name = a.get_text(strip=True)
-        if name and len(name) > 2 and name not in authors:
-            authors.append(name)
+    return parse_book_authors_html(resp.text)
+
+
+def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):
+    """Авторы книги через браузерный профиль — fallback при blocked HTTP.
+
+    Браузер проходит ddos-guard там, где простой GET бессилен. Headless-first;
+    при captcha ManagedBrowserSession сам эскалирует в interactive режим.
+    """
+    try:
+        from livelib_compare.infrastructure.browser_adapter import (
+            ManagedBrowserSession,
+        )
+    except Exception as exc:
+        log_info(f"[authors] browser adapter unavailable: {exc}")
+        return []
+
+    log_queue.put("[*] Страница книги недоступна по HTTP — читаю авторов через браузер...")
+    try:
+        with ManagedBrowserSession(log_queue) as bs:
+            html = bs.fetch(book_url, cancel_event=cancel_event)
+    except Exception as exc:
+        log_info(f"[authors] browser fetch error: {exc}")
+        log_queue.put(f"  [!] Не удалось прочитать страницу книги: {exc}")
+        return []
+    authors = parse_book_authors_html(html or "")
+    if not authors:
+        log_queue.put("  [!] Авторы не найдены в разметке страницы книги")
     return authors
 
 

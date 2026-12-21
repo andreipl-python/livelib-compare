@@ -439,7 +439,8 @@ const dt={
     authorLine:function(it){
         if(!it||!it.author)return '';
         let t='автор: '+escHtml(it.author);
-        if(it.author_inherited)t+=' · по разделу';
+        if(it.author_inherited==='book')t+=' · из книги';
+        else if(it.author_inherited)t+=' · по разделу';
         return '<div class="pm-author">'+t+'</div>';
     },
     editable:function(html,emptyLabel){

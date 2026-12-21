@@ -1135,6 +1135,14 @@ def run_content_search(
 
         # авторы книги — для наследования фильтра безавторными строками
         page_authors = fetch_book_authors(book_url, session)
+        if not page_authors:
+            # ddos-guard отдаёт 403-challenge на GET страниц книги даже когда
+            # поисковый POST проходит — авторы добираем браузером (21.12.2026:
+            # одноавторная книга Чорны искалась без автора и терялась в шуме)
+            from livelib_compare.infrastructure.work_search_http import (
+                fetch_book_authors_browser,
+            )
+            page_authors = fetch_book_authors_browser(book_url, log_queue, cancel_event)
         book_surname = ""
         if page_authors:
             book_surname = page_authors[0].split()[-1]
@@ -1259,6 +1267,7 @@ def run_content_search(
                 )
 
         result_holder["search_results"] = search_results
+        result_holder["book_authors"] = page_authors
         log_queue.put(f"\n[+] Поиск завершён: {len(search_results)} пунктов")
         send_telegram_notification(
             f"✅ Премодерация завершена: {len(search_results)} пунктов"
@@ -2136,6 +2145,11 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
         clearance = ClearanceSession(session, log_queue, cancel_event)
 
         page_authors = fetch_book_authors(book_url, session)
+        if not page_authors:
+            from livelib_compare.infrastructure.work_search_http import (
+                fetch_book_authors_browser,
+            )
+            page_authors = fetch_book_authors_browser(book_url, log_queue, cancel_event)
         book_surname = page_authors[0].split()[-1] if page_authors else ""
 
         def _filter_author(item_author):
