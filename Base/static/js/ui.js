@@ -455,6 +455,11 @@ function llcWorkFormsSorted(){
     rest.sort((a,b)=>b.c-a.c||a.i-b.i);
     return [WORK_FORMS[0]].concat(rest.map(x=>x.f));
 }
+/* экспорт наружу замыкания: счётчик дёргают content.js/edit-content.js —
+   без этого ReferenceError обрывал обработчики ПОСЛЕ мутации данных, но ДО
+   перерисовки, и «всем» у формы выглядела мёртвой, а клик по языку потом
+   показывал оба размножения разом (инцидент 22.12.2026) */
+window.llcBumpFormFreq=llcBumpFormFreq;
 const dt={
     icons:ICONS,
     /* ячейка-ручка перетаскивания */
