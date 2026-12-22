@@ -241,6 +241,11 @@ def open_app_window(url):
                 [
                     browser_exe,
                     f"--app={url}",
+                    # развёрнуто на весь экран: интерфейс — рабочий инструмент
+                    # с широкими таблицами, оконный режим по умолчанию тесен
+                    # (решение 22.12.2026); это maximize, а не F11-полноэкранный —
+                    # заголовок и системные кнопки окна остаются доступны
+                    "--start-maximized",
                     "--force-dark-mode",
                     f"--user-data-dir={_appwindow_profile_dir()}",
                     "--no-first-run",
