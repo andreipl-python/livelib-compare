@@ -118,6 +118,7 @@ function changeContentType(idx,type){
 }
 function setWorkForm(idx,val){
     contentNormalizedItems[idx].work_form=val;
+    llcBumpFormFreq(val);
 }
 function setWorkLang(idx,val){
     contentNormalizedItems[idx].work_lang=val;

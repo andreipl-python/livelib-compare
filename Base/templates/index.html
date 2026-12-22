@@ -83,6 +83,18 @@
                     <span>Тестовый режим новых произведений — форма на сайте заполняется, но не сохраняется. Значения полей пишутся в лог для проверки; на LiveLib ничего не создаётся</span>
                 </label>
             </div>
+            <div style="margin-bottom:20px">
+                <label class="u-note-xs" style="display:block;font-size:11px;color:var(--text)">
+                    Язык произведений по умолчанию
+                    <select id="set-default-work-lang" style="display:block;margin-top:4px;padding:3px 6px;font-size:12px">
+                        <option value="">Авто — по большинству в списке</option>
+                        <option value="be">Белорусский</option>
+                        <option value="ru">Русский</option>
+                        <option value="en">Английский</option>
+                    </select>
+                    <span style="color:var(--muted)">Используется, когда в списке нет однозначных языковых маркеров (ў/і — белорусские, и/щ — русские). Если маркеры есть и большинство очевидно — побеждает большинство, а не эта настройка</span>
+                </label>
+            </div>
             <div class="u-divider">
                 <label class="u-label-mb6">Обновления</label>
                 <div class="u-row" style="align-items:center">

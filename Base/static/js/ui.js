@@ -434,6 +434,26 @@ const WORK_FORMS=[
 const WORK_LANGS=[
     ['ru','Русский'],['be','Белорусский'],['en','Английский'],
 ];
+/* накопительная частота выбора форм (22.12.2026): архивариус выбирает одни
+   и те же формы книга за книгой — частые всплывают наверх выпадающего
+   списка, редкие не мельтешат. Хранится в localStorage, без backend */
+function llcFormFreq(){
+    try{return JSON.parse(localStorage.getItem('llcFormFreq')||'{}')}catch(e){return{}}
+}
+function llcBumpFormFreq(v){
+    if(!v)return;
+    const f=llcFormFreq();
+    f[v]=(f[v]||0)+1;
+    try{localStorage.setItem('llcFormFreq',JSON.stringify(f))}catch(e){}
+}
+/* WORK_FORMS, отсортированные по частоте: заглушка всегда первая, дальше
+   по убыванию счётчика, при равенстве — штатный порядок списка */
+function llcWorkFormsSorted(){
+    const freq=llcFormFreq();
+    const rest=WORK_FORMS.slice(1).map((f,i)=>({f,i,c:freq[f[0]]||0}));
+    rest.sort((a,b)=>b.c-a.c||a.i-b.i);
+    return [WORK_FORMS[0]].concat(rest.map(x=>x.f));
+}
 const dt={
     icons:ICONS,
     /* ячейка-ручка перетаскивания */
@@ -465,7 +485,7 @@ const dt={
        прецеденту pm-select вариантов премодерации */
     newWorkFields:function(it,i,ns){
         ns=ns||'';
-        const form=WORK_FORMS.map(([v,l])=>`<option value="${v}"${String(it.work_form||'')===v?' selected':''}>${l}</option>`).join('');
+        const form=llcWorkFormsSorted().map(([v,l])=>`<option value="${v}"${String(it.work_form||'')===v?' selected':''}>${l}</option>`).join('');
         const lang=WORK_LANGS.map(([v,l])=>`<option value="${v}"${String(it.work_lang||'ru')===v?' selected':''}>${l}</option>`).join('');
         // noop на контейнере глотает click делегацией closest — редактирование
         // ячейки не срабатывает при работе с селектами (контракт LLC-075)

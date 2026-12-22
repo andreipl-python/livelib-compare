@@ -188,7 +188,7 @@ function editChangeType(idx,type){
     if(type!=='work'){editChangedRows.delete(idx)}
     renderEditContent();
 }
-function editSetWorkForm(idx,val){editItems[idx].work_form=val;}
+function editSetWorkForm(idx,val){editItems[idx].work_form=val;llcBumpFormFreq(val);}
 function editSetWorkLang(idx,val){editItems[idx].work_lang=val;}
 function editToggleDelete(idx){
     if(editDeletedRows.has(idx)){editDeletedRows.delete(idx);renderEditContent();return}

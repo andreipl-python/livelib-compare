@@ -43,6 +43,131 @@ def guess_work_lang(*texts):
     return 'be' if re.search(r'[ўЎіІ]', joined) else 'ru'
 
 
+# ── Секционные ключевые слова форм произведений (22.12.2026) ──
+# Содержания сборников устроены разделами «АПОВЕСЦІ»/«АПАВЯДАННІ»/«Повести» —
+# заголовок раздела прямо называет форму всех произведений под ним. Это
+# самый сильный доступный сигнал для предзаполнения формы новых произведений:
+# архивариусу не приходится выбирать форму у каждой строки вручную.
+# value — genre_id списка форм LiveLib (синхронно с WORK_FORMS в ui.js).
+# Словарь осознанно консервативен: только однозначные соответствия.
+SECTION_FORM_KEYWORDS = {
+    # повесть (genre_id 6)
+    "повесть": "6", "повести": "6", "аповесці": "6", "аповесьці": "6",
+    # рассказ (genre_id 8)
+    "рассказ": "8", "рассказы": "8", "апавяданні": "8",
+    # новелла (genre_id 2)
+    "новелла": "2", "новеллы": "2", "навелы": "2",
+    # стихотворение (genre_id 15)
+    "стихи": "15", "стихотворения": "15", "вершы": "15",
+    "паэзія": "15", "поэзия": "15",
+    # поэма (genre_id 14)
+    "поэма": "14", "поэмы": "14", "паэма": "14", "паэмы": "14",
+    # сказка (genre_id 20)
+    "сказка": "20", "сказки": "20", "казка": "20", "казкі": "20",
+    # пьеса (genre_id 7)
+    "пьеса": "7", "пьесы": "7", "п’еса": "7", "п’есы": "7", "драмы": "7",
+    # очерк (genre_id 5)
+    "очерк": "5", "очерки": "5", "нарыс": "5", "нарысы": "5",
+    # эссе (genre_id 13)
+    "эссе": "13", "эсэ": "13",
+    # статья (genre_id 18)
+    "статья": "18", "статьи": "18", "артыкул": "18", "артыкулы": "18",
+    # роман (genre_id 9)
+    "роман": "9", "романы": "9",
+}
+
+_RE_BE_MARKER = re.compile(r"[ўЎіІ]")
+# русские и/щ в белорусской орфографии отсутствуют вовсе (белорусская пишет
+# і вместо и) — это такой же однозначный маркер русского, как ў/і для
+# белорусского. Парная детекция нужна голосованию большинства (22.12.2026)
+_RE_RU_MARKER = re.compile(r"[иИщЩ]")
+
+
+def _lang_evidence(text):
+    """'be'/'ru' при однозначном маркере, '' при отсутствии или конфликте."""
+    be = bool(_RE_BE_MARKER.search(text))
+    ru = bool(_RE_RU_MARKER.search(text))
+    if be and not ru:
+        return "be"
+    if ru and not be:
+        return "ru"
+    return ""
+
+
+def apply_content_defaults(items):
+    """Пост-проход по разобранным пунктам: наследование формы от секций
+    и голосование языка большинством (22.12.2026).
+
+    Цель — минимум кликов архивариуса в премодерации: в типовом сборнике
+    форма и язык предзаполнены правильно у всех строк «новое» сразу.
+
+    Форма: строка-ключ («АПОВЕСЦІ», «Рассказы», «Вершы»…) задаёт контекст
+    для следующих за ней произведений до следующего ключа. Строка-ключ
+    распознаётся позиционно, независимо от того, как архивариус потом
+    разметит её тип — даже если она останется произведением, контекст
+    верен, потому что в реальных содержаниях это заголовок раздела.
+
+    Язык: каждая строка с однозначными маркерами голосует (ў/і — за
+    белорусский, и/щ — за русский). Строки без маркеров («Мост», «Кацюша»)
+    наследуют язык большинства. Пропуски и ничья — глобальная настройка
+    default_work_lang, затем 'ru'. Пользовательские явные правки не
+    затрагиваются — пост-проход работает только на этапе разбора.
+    """
+    # ── форма: позиционное наследование от секционных ключей ──
+    current_form = ""
+    for item in items:
+        probe = (item.get("original") or "").strip().lower()
+        probe = probe.strip(".:…●—–-· \t")
+        if probe in SECTION_FORM_KEYWORDS:
+            current_form = SECTION_FORM_KEYWORDS[probe]
+            # сама строка-ключ произведением не является — форму не хранит
+            continue
+        if not item.get("is_separator") and not item.get("work_form"):
+            if current_form:
+                item["work_form"] = current_form
+
+    # ── язык: голосование маркерами, наследование большинства ──
+    be_votes = 0
+    ru_votes = 0
+    evidence = []
+    for item in items:
+        if item.get("is_separator"):
+            evidence.append("")
+            continue
+        text = " ".join(
+            t for t in (item.get("author", ""), item.get("title", "")) if t
+        )
+        ev = _lang_evidence(text)
+        evidence.append(ev)
+        if ev == "be":
+            be_votes += 1
+        elif ev == "ru":
+            ru_votes += 1
+
+    if be_votes > ru_votes:
+        majority = "be"
+    elif ru_votes > be_votes:
+        majority = "ru"
+    else:
+        majority = ""
+    if not majority:
+        # ничья или нет свидетельств вовсе — глобальная настройка архивариуса
+        try:
+            from config import load_settings
+
+            majority = load_settings().get("default_work_lang", "")
+        except Exception:
+            majority = ""
+    if not majority:
+        majority = "ru"
+
+    for item, ev in zip(items, evidence):
+        if item.get("is_separator"):
+            continue
+        item["work_lang"] = ev or majority
+    return items
+
+
 def normalize_content_list(raw_text):
     """Parse raw user text into structured content items.
 
@@ -308,4 +433,4 @@ def normalize_content_list(raw_text):
             item["author"] = section_author
             item["author_inherited"] = True
 
-    return items
+    return apply_content_defaults(items)
