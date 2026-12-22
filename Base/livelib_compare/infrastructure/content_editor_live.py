@@ -126,6 +126,7 @@ class ContentEditor:
         self.page = None
         self.author_surname = ""
         self.page_authors = []
+        self.page_author_ids = {}
         self._last_alert = [None]
 
     # ── Lifecycle ──
@@ -316,6 +317,12 @@ class ContentEditor:
                 name = a.get_text(strip=True)
                 if name and len(name) > 2 and name not in authors:
                     authors.append(name)
+                    # id автора из href (/author/306754-ivan-naumenko) — нужен
+                    # пост-верификации создания: серверная связка идёт по точному
+                    # имени, и ошибка создаёт НОВОГО автора; сверка id созданного
+                    # произведения с id автора книги ловит это сразу
+                    mid = re.search(r"/author/(\d+)", a.get("href", ""))
+                    self.page_author_ids[name] = mid.group(1) if mid else ""
             self.page_authors = authors
             if authors:
                 parts = authors[0].split()
@@ -535,6 +542,28 @@ class ContentEditor:
         включает скрытые секции формы — переход через клиентский JS сайта
         обязателен, а не cosmetic.
         """
+        if not (author or "").strip():
+            # пустой автор = гарантированный сбой связки или анонимное
+            # произведение: в многоавторских сборниках без inline-автора
+            # автора создания знать нельзя — отказ, пусть архивариус
+            # укажет автора явно (инцидент 22.12.2026)
+            self.log_queue.put(
+                f"  [!] ОТКАЗ создания {title!r}: не указан автор произведения. "
+                f"Укажите автора в строке списка явно."
+            )
+            return False
+        # превентивный страж: автор, не совпадающий точно ни с одним автором
+        # книги — зона риска. Серверная связка идёт по точному имени, и
+        # любое расхождение с написанием в каталоге создаёт НОВОГО автора
+        # (инцидент 22.12.2026). Не блокируем: в многоавторских сборниках
+        # и при вводных статьях чужой автор легитимен — но архивариус
+        # должен видеть предупреждение в логе и сверить написание
+        if self.page_authors and author.strip() not in self.page_authors:
+            self.log_queue.put(
+                f"  [!] ВНИМАНИЕ: автор {author!r} не совпадает с автором книги "
+                f"({'; '.join(self.page_authors[:3])}). Если написание не совпадёт "
+                f"точно с каталогом — будет создан НОВЫЙ автор. Сверьте написание!"
+            )
         for attempt in range(retries + 1):
             try:
                 self.page.locator(
@@ -551,8 +580,25 @@ class ContentEditor:
                 self.page.wait_for_timeout(200)
 
                 author_inp = self.page.locator("input[name='content\\[author\\]']")
+                # поле предзаполнено автором книги (одноавторные) — fill()
+                # полностью заменяет значение точным автором из программы.
+                # Автодополнения на сайте НЕТ (зонд 22.12.2026): связка с
+                # каталогом серверная, по точному совпадению имени — опечатка
+                # или фамилия вместо полного имени создают НОВОГО автора
+                # (инцидент 22.12.2026: «Навуменка» породила мусорного автора
+                # с 14 произведениями). Поэтому после fill — обязательный
+                # readback: любое расхождение = отказ создания.
                 author_inp.fill(author)
                 self.page.wait_for_timeout(200)
+                actual_author = author_inp.input_value()
+                if actual_author != author:
+                    self.log_queue.put(
+                        f"  [!] ОТКАЗ: поле автора не приняло точное значение — "
+                        f"ожидали {author!r}, в поле {actual_author!r}. "
+                        f"Произведение НЕ создано (защита от мусорных авторов)."
+                    )
+                    self.close_popup()
+                    return False
 
                 if translator:
                     self.page.locator(
@@ -627,6 +673,7 @@ class ContentEditor:
                     return False
                 self._wait_page_ready(timeout=8000)
                 self._reset_popup_after_save()
+                self._verify_created_author(title, author)
                 return True
             except Exception as e:
                 if attempt < retries:
@@ -643,6 +690,67 @@ class ContentEditor:
         return False
 
     # ── Search & Score ──
+
+    def _verify_created_author(self, title, author):
+        """Пост-верификация связки созданного произведения с автором каталога.
+
+        Инцидент 22.12.2026: сервер LiveLib связывает автора по ТОЧНОМУ
+        совпадению имени, и «Навуменка» вместо «Іван Навуменка» молча породила
+        нового мусорного автора с 14 привязанными произведениями. Здесь —
+        детектор этого класса сбоев: если автор создания точно совпадает с
+        автором книги (id известен из шапки), страница созданного произведения
+        ОБЯЗАНА ссылаться на тот же id. Расхождение = создан мусорный автор,
+        и чем раньше архивариус узнает, тем дешевле чистка.
+
+        Проверка асимметрична: отсутствие id на странице — верный сбой,
+        присутствие — почти верный успех (тот же автор мог случайно
+        попасть в рекомендации, что даёт ложный пропуск, а не ложную тревогу).
+        Сбои самой проверки (сеть, парсинг) не ломают создание — только лог.
+        """
+        try:
+            expected_id = self.page_author_ids.get(author.strip())
+            if not expected_id:
+                # автор не из шапки книги (inline-автор многоавторского
+                # сборника) — эталонного id нет, строгая сверка невозможна
+                return
+            rows = self.read_existing_rows()
+            norm_title = _normalize_title_for_match(title)
+            work_id = ""
+            for row in rows:
+                if row.get("work_id") and _normalize_title_for_match(row.get("title", "")) == norm_title:
+                    work_id = row["work_id"]
+                    break
+            if not work_id:
+                self.log_queue.put(
+                    f"  [!] Верификация автора: созданная строка {title[:40]!r} "
+                    f"не найдена в содержании — связка не проверена"
+                )
+                return
+            resp = self.page.context.request.get(
+                f"https://www.livelib.ru/work/{work_id}", timeout=15000
+            )
+            if not resp.ok:
+                self.log_queue.put(
+                    f"  [!] Верификация автора: страница произведения недоступна "
+                    f"(HTTP {resp.status}) — связка не проверена"
+                )
+                return
+            body = resp.text()
+            if f"/author/{expected_id}" not in body:
+                self.log_queue.put(
+                    f"  [!][!] КРИТИЧНО: произведение {title[:40]!r} создано, но "
+                    f"НЕ привязано к автору книги (id {expected_id})! Вероятно, "
+                    f"создан НОВЫЙ мусорный автор — проверьте произведение "
+                    f"https://www.livelib.ru/work/{work_id} и удалите мусорную "
+                    f"привязку вручную, пока их не накопилось."
+                )
+            else:
+                self.log_queue.put(
+                    f"  [✓] Верификация: произведение привязано к автору книги "
+                    f"(id {expected_id})"
+                )
+        except Exception as e:
+            self.log_queue.put(f"  [!] Верификация автора не удалась: {e}")
 
     def get_filter_author(self, item_author=""):
         """Determine author filter: item-level or page-level.

@@ -354,3 +354,41 @@ def test_new_work_convert_skipped_by_user_decision(run_smart_merge, monkeypatch)
     assert not getattr(result["fake_editor"], "created", [])
     deletes = _delete_urls(result["fake_editor"])
     assert not any("/content/delete/201" in u for u in deletes)
+
+
+# ── регрессия инцидента 22.12.2026: автор создания — полное имя, не фамилия ──
+
+
+def test_new_work_fallback_author_is_full_page_author(run_smart_merge, monkeypatch):
+    """Инцидент 22.12.2026: у строк без inline-автора fallback брал
+    get_filter_author — а тот возвращает ФАМИЛИЮ для фильтра скоринга.
+    В поле автора ушло «Навуменка», сервер не нашёл точного совпадения и
+    создал мусорного автора с 14 произведениями. Fallback обязан подставлять
+    ПОЛНОЕ имя единственного автора книги."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    monkeypatch.setattr(
+        FakeEditor, "page_authors", ["Іван Навуменка"], raising=False
+    )
+    result = run_smart_merge(
+        [_source("Снежань", is_new_work=True)],
+        [],
+    )
+    created = getattr(result["fake_editor"], "created", [])
+    assert len(created) == 1
+    assert created[0]["author"] == "Іван Навуменка"
+
+
+def test_new_work_no_author_multi_author_book_skipped(run_smart_merge, monkeypatch):
+    """Многоавторский сборник + строка без inline-автора: автора создания
+    знать нельзя — произведение НЕ создаётся (лучше пропуск, чем мусорный
+    или анонимный автор в каталоге)."""
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: False)
+    monkeypatch.setattr(
+        FakeEditor, "page_authors", ["Автор Перший", "Автор Другий"], raising=False
+    )
+    result = run_smart_merge(
+        [_source("Снежань", is_new_work=True)],
+        [],
+    )
+    created = getattr(result["fake_editor"], "created", [])
+    assert not created

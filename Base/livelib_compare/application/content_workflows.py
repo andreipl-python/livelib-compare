@@ -404,7 +404,17 @@ def _smart_merge_content(
                     # существовании. Автор обязателен: без него сайт не
                     # создаст произведение, а пустое создание бессмысленно.
                     editor.ensure_add_popup()
-                    create_author = item_author or editor.get_filter_author("")
+                    # инцидент 22.12.2026: fallback НЕ через get_filter_author —
+                    # та функция возвращает только фамилию (фильтр скоринга),
+                    # и в поле автора ушло «Навуменка» вместо «Іван Навуменка»:
+                    # сайт создал нового автора и привязал к нему 14 произведений.
+                    # Автор создания — всегда ПОЛНОЕ имя: inline-автор строки или
+                    # полный автор книги (только когда он единственный)
+                    create_author = item_author or (
+                        editor.page_authors[0]
+                        if len(getattr(editor, "page_authors", [])) == 1
+                        else ""
+                    )
                     if not create_author:
                         log_queue.put(
                             "  [!] Новое произведение без автора — пропускаю; "
@@ -2017,7 +2027,17 @@ def run_update_content(
                     # существовании. Автор обязателен: без него сайт не
                     # создаст произведение, а пустое создание бессмысленно.
                     editor.ensure_add_popup()
-                    create_author = item_author or editor.get_filter_author("")
+                    # инцидент 22.12.2026: fallback НЕ через get_filter_author —
+                    # та функция возвращает только фамилию (фильтр скоринга),
+                    # и в поле автора ушло «Навуменка» вместо «Іван Навуменка»:
+                    # сайт создал нового автора и привязал к нему 14 произведений.
+                    # Автор создания — всегда ПОЛНОЕ имя: inline-автор строки или
+                    # полный автор книги (только когда он единственный)
+                    create_author = item_author or (
+                        editor.page_authors[0]
+                        if len(getattr(editor, "page_authors", [])) == 1
+                        else ""
+                    )
                     if not create_author:
                         log_queue.put(
                             "  [!] Новое произведение без автора — пропускаю; "
