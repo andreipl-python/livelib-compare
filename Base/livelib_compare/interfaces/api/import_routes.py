@@ -66,15 +66,44 @@ def _resolve_book_and_launch(payload, items):
     if core != title:
         queries.append(core)
     candidates, seen = [], set()
-    for q in queries:
-        if not q:
-            continue
-        for c in find_books(q):
-            if c["url"] not in seen:
-                seen.add(c["url"])
-                candidates.append(c)
-        if len(candidates) >= 3:
-            break
+
+    def _collect(query_list, enough=3):
+        for q in query_list:
+            if not q:
+                continue
+            for c in find_books(q):
+                if c["url"] not in seen:
+                    seen.add(c["url"])
+                    candidates.append(c)
+            if len(candidates) >= enough:
+                break
+
+    # ISBN-контур (22.12.2026): при валидном ISBN — он первый и главный.
+    # Хит по ISBN точен сам по себе, матчер по названию не нужен; LiveLib
+    # может хранить любую из форм 10/13 — ищем обе. Битая контрольная цифра
+    # (опечатка fantlab) = ISBN нет, уходим в текстовый fallback.
+    from livelib_compare.domain.isbn import both_forms, valid_checksum
+
+    isbn = (payload.get("isbn") or "").strip()
+    isbn_hit = None
+    isbn_rejected = False
+    if isbn:
+        if valid_checksum(isbn):
+            forms = both_forms(isbn)
+            for form in forms:
+                hits = find_books(form, max_results=2)
+                if hits:
+                    isbn_hit = hits[0]
+                    break
+            if isbn_hit is None:
+                # fallback по названию+автору перед объявлением нового издания:
+                # у существующей книги на LiveLib ISBN может быть не заполнен
+                _collect(queries)
+        else:
+            isbn_rejected = True
+            _collect(queries)
+    else:
+        _collect(queries)
     hit, score = pick_book(title, authors, candidates)
 
     pending = {
@@ -82,8 +111,18 @@ def _resolve_book_and_launch(payload, items):
         "source_url": payload.get("source_url", ""),
         "book_title": title,
         "book_authors": authors,
+        "isbn": isbn,
+        "edition": payload.get("edition") or {},
         "items": converted,
     }
+    # ISBN-хит точен сам по себе — обходит текстовый матчер полностью
+    if isbn_hit is not None:
+        hit, score = isbn_hit, 1000
+        pending["match_method"] = "isbn"
+    elif hit is not None:
+        pending["match_method"] = "title"
+    if isbn_rejected:
+        pending["isbn_rejected"] = isbn  # опечатка на fantlab — видно в UI
     if hit is None:
         pending["status"] = "book_not_found"
         pending["candidates"] = candidates[:5]

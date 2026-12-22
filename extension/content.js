@@ -12,7 +12,21 @@
     const title = clean(document.querySelector('#name')?.textContent);
     const authors = [...document.querySelectorAll('#autors a[itemprop="author"]')]
       .map((a) => clean(a.textContent));
-    return { title, authors };
+    // ISBN/серия/год — из og:description «…, Серия: X, ISBN: Y, Год издания: Z»
+    const ogDesc = document.querySelector('meta[property="og:description"]')?.content || '';
+    const isbn = (ogDesc.match(/ISBN:\s*([\dXx\-– ]+)/) || [])[1]?.trim() || '';
+    const series = (ogDesc.match(/Серия:\s*([^,]+)/) || [])[1]?.trim() || '';
+    const year = clean(document.querySelector('#year')?.textContent)
+      || (ogDesc.match(/Год издания:\s*(\d{4})/) || [])[1] || '';
+    // издательство: «М.: <a>АСТ</a>» — берём текст ссылки, город отдельно не нужен
+    const publisher = clean(document.querySelector('#publisher a')?.textContent);
+    // обложка — прямая ссылка для LiveLib «внешняя картинка»
+    let cover = document.querySelector('meta[property="og:image"]')?.content || '';
+    // og:image у fantlab битый — «https:/images/…» с одним слэшем; хост — fantlab.ru
+    if (cover.startsWith('https:/') && !cover.startsWith('https://'))
+      cover = 'https://fantlab.ru' + cover.slice(6);
+    if (cover.startsWith('/')) cover = 'https://fantlab.ru' + cover;
+    return { title, authors, isbn, series, year, publisher, cover };
   }
 
   // --- один пункт содержания <li class="element-of-list"> ---
@@ -138,6 +152,11 @@
           source_url: location.href,
           book_title: meta.title,
           book_authors: meta.authors,
+          isbn: meta.isbn,
+          edition: {
+            year: meta.year, publisher: meta.publisher,
+            series: meta.series, cover: meta.cover,
+          },
           items,
         },
       }, (resp) => {
