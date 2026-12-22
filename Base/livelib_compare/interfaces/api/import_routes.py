@@ -44,8 +44,37 @@ def _resolve_book_and_launch(payload, items):
     title = payload.get("book_title", "").strip()
     authors = payload.get("book_authors") or []
 
-    query = " ".join([title] + authors[:1]).strip()
-    candidates = find_books(query)
+    # Каскад запросов: полный заголовок fantlab часто слишком специфичен
+    # для /find/ («Собрание сочинений в двенадцати томах. Том 11-12» — 0 хитов).
+    # Сужаем до ядра названия и фамилии автора, объединяя выдачи без дублей.
+    def _core(text):
+        # ядро названия: первые значимые слова без «в N томах»/«Том X»
+        import re as _re
+        t = _re.sub(r"\s+в\s+\S+\s+томах?", "", text, flags=_re.I)
+        t = _re.sub(r"[.。]\s*Том\s+[\d\-–—]+$", "", t, flags=_re.I)
+        words = t.split()
+        return " ".join(words[:4])
+
+    def _surname(name):
+        words = [w for w in name.replace(".", " ").split() if len(w) > 2]
+        return words[-1] if words else ""
+
+    queries = [" ".join([title] + authors[:1]).strip()]
+    core = _core(title)
+    if authors:
+        queries.append((core + " " + _surname(authors[0])).strip())
+    if core != title:
+        queries.append(core)
+    candidates, seen = [], set()
+    for q in queries:
+        if not q:
+            continue
+        for c in find_books(q):
+            if c["url"] not in seen:
+                seen.add(c["url"])
+                candidates.append(c)
+        if len(candidates) >= 3:
+            break
     hit, score = pick_book(title, authors, candidates)
 
     pending = {

@@ -61,6 +61,28 @@ window.LLC = window.LLC || {};
             err.textContent = 'Импорт с fantlab: книга «' + (pending.book_title || '')
                 + '» не нашлась на LiveLib — издание нужно создать, затем вставьте ссылку выше.';
         }
+        // похожие издания из выдачи — вдруг Архивариус узнает нужное вручную
+        var cands = pending.candidates || [];
+        if (cands.length) {
+            var box = document.createElement('div');
+            box.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
+            var html = '<div style="margin-bottom:6px;color:var(--text-dim)">Похожие издания — если узнаёте нужное, клик подставит ссылку:</div>';
+            cands.forEach(function (c) {
+                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + c.url + '" style="color:var(--accent,#7aa2f7)">'
+                    + (c.author ? c.author + ' — ' : '') + c.title + '</a></div>';
+            });
+            box.innerHTML = html;
+            box.addEventListener('click', function (e) {
+                var a = e.target.closest('.llc-cand');
+                if (!a) return;
+                e.preventDefault();
+                var inp = document.getElementById('content-url-input');
+                if (inp) { inp.value = a.dataset.url; showToast('Ссылка подставлена — проверьте, что это то издание'); }
+                box.remove();
+            });
+            var anchor = document.getElementById('content-step-preview');
+            if (anchor) anchor.parentNode.insertBefore(box, anchor);
+        }
         showToast('Импорт с fantlab: книга не найдена на LiveLib');
     }
 
