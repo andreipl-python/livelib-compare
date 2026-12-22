@@ -470,13 +470,18 @@ window.llcBumpFormFreq=llcBumpFormFreq;
 window.applyTranslatorDown=function(items,mirror,idx,rerender){
     const val=(items[idx]&&items[idx].translator||'').trim();
     if(!val)return;
-    const hit=(it)=>{if(it&&(it.is_work||it.is_new_work)&&!it.is_separator&&!it.is_text)it.translator=val};
+    // тип — через канонический typeOf: реальные строки после нормализации НЕ
+    // несут флага is_work вовсе (произведение там — тип по умолчанию), и
+    // проверка по is_work молча пропускала ВСЕ строки — кнопка была глухой
+    // на живых данных при зелёном зонде на фикстурах (инцидент 22.12.2026)
+    const hit=(it)=>{const t=it&&typeOf0(it);if(t==='work'||t==='new')it.translator=val};
     for(let j=idx;j<items.length;j++){
         hit(items[j]);
         if(mirror&&mirror.length===items.length)hit(mirror[j]);
     }
     rerender();
 };
+function typeOf0(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':o&&o.is_new_work?'new':'work'}
 const dt={
     icons:ICONS,
     /* ячейка-ручка перетаскивания */
@@ -528,7 +533,7 @@ const dt={
     },
     /* текст разделителя */
     sep:function(text){return `<span class="sep-title">———${text||''}———</span>`},
-    typeOf:function(o){return o&&o.is_separator?'sep':o&&o.is_text?'text':o&&o.is_new_work?'new':'work'},
+    typeOf:typeOf0,
     /* бейдж уверенности совпадения по score */
     confidence:function(score,detail){
         const c=score>=1000?['high','Высокая']:score>=400?['mid','Средняя']:['low','Низкая'];
