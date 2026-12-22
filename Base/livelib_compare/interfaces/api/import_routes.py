@@ -1,0 +1,93 @@
+# -*- coding: utf-8 -*-
+"""Blueprint приёма содержания из браузерного расширения (fantlab → программа).
+
+Поток: расширение POST'ит структурированное содержание → программа ищет
+книгу на LiveLib по автору+названию → при уверенном совпадении сразу
+запускает поиск произведений (та же задача search_content, что и из
+мастера) → событие сохраняется в pending_import, и интерфейс поднимает
+Архивариусу готовую премодерацию. Если книга не нашлась — поиск всё равно
+не запускается, а в pending уходит статус book_not_found: издание на
+LiveLib придётся создать (редкий случай).
+"""
+import threading
+
+from flask import Blueprint, jsonify, request
+
+from .dependencies import get_container
+
+bp = Blueprint("import_content", __name__)
+
+
+def _validate_payload(body):
+    if not isinstance(body, dict):
+        return None, "некорректное тело запроса"
+    items = body.get("items") or []
+    if not items:
+        return None, "список содержания пуст — нечего импортировать"
+    if not (body.get("book_title") or "").strip():
+        return None, "нет названия книги"
+    return body, None
+
+
+def _resolve_book_and_launch(payload, items):
+    """Фоновый этап: поиск книги на LiveLib и запуск поиска произведений.
+
+    HTTP-запросы к LiveLib неспешные — выносим из request thread, чтобы
+    расширение получало ответ мгновенно, а статус доезжал через pending.
+    """
+    from livelib_compare.domain.book_matcher import pick_book
+    from livelib_compare.domain.fantlab_import import convert_items
+    from livelib_compare.infrastructure.book_search_http import find_books
+    from livelib_compare.infrastructure.import_store import save_pending
+
+    converted = convert_items(items)
+    title = payload.get("book_title", "").strip()
+    authors = payload.get("book_authors") or []
+
+    query = " ".join([title] + authors[:1]).strip()
+    candidates = find_books(query)
+    hit, score = pick_book(title, authors, candidates)
+
+    pending = {
+        "source": payload.get("source", "fantlab"),
+        "source_url": payload.get("source_url", ""),
+        "book_title": title,
+        "book_authors": authors,
+        "items": converted,
+    }
+    if hit is None:
+        pending["status"] = "book_not_found"
+        pending["candidates"] = candidates[:5]
+        save_pending(pending)
+        return
+
+    task_id = get_container().content_tasks.launch_search(hit["url"], converted)
+    pending.update({
+        "status": "searching",
+        "book_url": hit["url"],
+        "book_match_score": score,
+        "task_id": task_id,
+    })
+    save_pending(pending)
+
+
+@bp.route("/api/import_content", methods=["POST"])
+def api_import_content():
+    body, error = _validate_payload(request.json or {})
+    if error:
+        return jsonify({"ok": False, "error": error}), 400
+    items = body.get("items") or []
+    threading.Thread(
+        target=_resolve_book_and_launch,
+        args=(body, items),
+        daemon=True,
+    ).start()
+    return jsonify({"ok": True, "accepted": len(items)})
+
+
+@bp.route("/api/import_content/pending", methods=["GET", "POST"])
+def api_import_pending():
+    from livelib_compare.infrastructure.import_store import read_pending
+
+    data = read_pending(clear=(request.method == "POST"))
+    return jsonify({"pending": data})

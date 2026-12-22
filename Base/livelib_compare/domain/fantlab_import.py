@@ -1,0 +1,60 @@
+# -*- coding: utf-8 -*-
+"""Конвертация структурированного содержания fantlab в item-схему программы.
+
+Расширение Chrome извлекает пункты из DOM fantlab уже структурированными
+(автор/название/тип/переводчики/страницы по своим элементам), поэтому здесь
+нет регулярной разметки текста — только прямой перенос полей и нормализация
+мелочей вроде «стр.»/«с.» у страниц.
+"""
+import re
+
+_PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
+_WS_RE = re.compile(r"\s+")
+
+
+def _clean(text):
+    return _WS_RE.sub(" ", (text or "").strip())
+
+
+def convert_items(raw_items):
+    """Пункты fantlab → схема normalize_content.
+
+    Входной пункт: {kind, author, title, work_type, translators[], pages,
+    fantlab_work_id}. kind: work | section | text.
+    """
+    out = []
+    for raw in raw_items:
+        kind = raw.get("kind", "work")
+        author = _clean(raw.get("author", ""))
+        title = _clean(raw.get("title", ""))
+        work_type = _clean(raw.get("work_type", ""))
+        translators = [_clean(t) for t in (raw.get("translators") or []) if _clean(t)]
+        pages = _clean(raw.get("pages", ""))
+
+        if kind == "section":
+            item = {
+                "original": title, "author": "", "title": title,
+                "search_title": "", "score_title": "", "search_alt": "",
+                "translator": "", "pages": "", "warnings": [],
+                "is_separator": True, "is_new_work": False,
+                "work_form": "", "work_lang": "ru", "work_lang_auto": False,
+            }
+        elif kind == "text":
+            item = {
+                "original": title, "author": author, "title": title,
+                "search_title": "", "score_title": "", "search_alt": "",
+                "translator": "", "pages": "", "warnings": [],
+                "is_separator": False, "is_text": True, "is_new_work": False,
+                "work_form": "", "work_lang": "ru", "work_lang_auto": False,
+            }
+        else:
+            full_title = f"{title} ({work_type})" if work_type else title
+            item = {
+                "original": full_title, "author": author, "title": full_title,
+                "search_title": title, "score_title": title, "search_alt": "",
+                "translator": ", ".join(translators), "pages": pages,
+                "warnings": [], "is_separator": False, "is_new_work": False,
+                "work_form": work_type, "work_lang": "ru", "work_lang_auto": False,
+            }
+        out.append(item)
+    return out

@@ -5,6 +5,7 @@ from flask import jsonify
 from .schemas import ValidationError
 from . import (
     content_routes,
+    import_routes,
     diagnostics_routes,
     logs_routes,
     misc_routes,
@@ -22,6 +23,7 @@ BLUEPRINTS = (
     settings_routes.bp,
     parsing_routes.bp,
     content_routes.bp,
+    import_routes.bp,
     tasks_routes.bp,
     update_routes.bp,
     saved_routes.bp,

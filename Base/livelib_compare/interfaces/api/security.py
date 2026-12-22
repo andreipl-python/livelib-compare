@@ -51,10 +51,18 @@ def validate_local_mutation_request():
     if not _is_localhost_host(request.host):
         return jsonify({"error": "Запрос отклонён: недопустимый host"}), 403
 
-    # CSRF protection: Origin/Referer, если присутствует, обязан быть localhost
+    # CSRF protection: Origin/Referer, если присутствует, обязан быть localhost.
+    # Исключение ровно для одного endpoint'а: /api/import_content принимает
+    # POST от нашего Chrome-расширения — его Origin chrome-extension://<id>.
+    # Веб-страница злоумышленника не может подделать extension-Origin
+    # (браузер сам проставляет Origin), поэтому защита от CSRF не ослабевает;
+    # а любой локальный процесс и так может вызвать API вообще без Origin.
+    allow_extension = request.path == "/api/import_content"
     for header in ("Origin", "Referer"):
         value = request.headers.get(header)
         if not value:
+            continue
+        if allow_extension and value.startswith("chrome-extension://"):
             continue
         origin_host = _host_of(value)
         if origin_host not in LOCALHOST_NAMES:

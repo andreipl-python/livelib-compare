@@ -1,0 +1,157 @@
+// Content script fantlab.ru/edition*: кнопка «→ LiveLib Compare» и извлечение
+// структурированного содержания из DOM (без текстовых регулярок — у fantlab
+// всё размечено: span.fantlab[data-fantlab_type=work] + ссылки переводчиков).
+(() => {
+  if (window.__llcInjected) return;
+  window.__llcInjected = true;
+
+  const clean = (t) => (t || "").replace(/\s+/g, " ").trim();
+
+  // --- метаданные издания ---
+  function bookMeta() {
+    const title = clean(document.querySelector('#name')?.textContent);
+    const authors = [...document.querySelectorAll('#autors a[itemprop="author"]')]
+      .map((a) => clean(a.textContent));
+    return { title, authors };
+  }
+
+  // --- один пункт содержания <li class="element-of-list"> ---
+  function parseItem(li) {
+    const workSpan = li.querySelector(':scope > span.fantlab[data-fantlab_type="work"]');
+    // вложенный список — это раздел с собственными пунктами
+    const nested = li.querySelector(':scope > ol');
+
+    // автор — текстовый префикс до первого work-span, вида «Дэн Симмонс.»
+    let author = "";
+    for (const node of li.childNodes) {
+      if (node.nodeType === Node.ELEMENT_NODE && node.matches('span.fantlab')) break;
+      if (node.nodeType === Node.TEXT_NODE) {
+        const t = clean(node.textContent);
+        if (t) author = (author + " " + t).replace(/\.\s*$/, "").trim();
+      }
+    }
+
+    if (!workSpan) {
+      // служебная строка либо заголовок раздела
+      const title = clean(li.childNodes[0]?.textContent || li.textContent);
+      return {
+        kind: nested ? "section" : "text",
+        title: title.replace(/\.\s*$/, ""),
+        children: nested ? parseList(nested) : [],
+      };
+    }
+
+    const a = workSpan.querySelector("a");
+    const title = clean(a?.textContent);
+    const workId = workSpan.getAttribute("data-fantlab_id") || "";
+
+    // хвост в скобках после work-span: «(роман, перевод Н. Науменко), стр. 7-450»
+    let tail = "";
+    let seen = false;
+    for (const node of li.childNodes) {
+      if (node === workSpan) { seen = true; continue; }
+      if (!seen) continue;
+      if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "OL") break;
+      tail += node.textContent || "";
+    }
+    tail = clean(tail);
+
+    // тип произведения — первое слово-фраза в скобках до запятой/перевода
+    let workType = "";
+    const tm = tail.match(/\(([^,()]+?)(?:,\s*перевод|\))/);
+    if (tm) workType = clean(tm[1]);
+
+    // переводчики — ссылки после слова «перевод», полное имя в title
+    const translators = [];
+    for (const link of li.querySelectorAll(":scope > a[title]")) {
+      const full = clean(link.getAttribute("title"));
+      if (full) translators.push(full);
+    }
+
+    // страницы «стр. 7-450» / «с.4/36»
+    let pages = "";
+    const pm = tail.match(/(?:стр|с)\.\s*([\d]+\s*[-–—]\s*[\d]+)/);
+    if (pm) pages = pm[1].replace(/\s+/g, "");
+
+    const item = {
+      kind: "work", author, title, work_type: workType,
+      translators, pages, fantlab_work_id: workId,
+    };
+    if (nested) item.children = parseList(nested);
+    return item;
+  }
+
+  function parseList(ol) {
+    return [...ol.querySelectorAll(":scope > li.element-of-list")].map(parseItem);
+  }
+
+  // --- разворачивание разделов в плоский список для программы ---
+  function flatten(items) {
+    const out = [];
+    for (const it of items) {
+      if (it.kind === "section") {
+        out.push({ kind: "section", title: it.title });
+        out.push(...flatten(it.children || []));
+      } else {
+        const children = it.children || [];
+        delete it.children;
+        out.push(it);
+        // вложенный сборник внутри сборника: его пункты — тоже содержание
+        out.push(...flatten(children));
+      }
+    }
+    return out;
+  }
+
+  function extract() {
+    const anchor = document.querySelector("span#content");
+    if (!anchor) return null;
+    const block = anchor.closest("div") || anchor.parentElement;
+    const ol = block.querySelector(":scope > ol") || block.querySelector("ol");
+    if (!ol) return null;
+    return flatten(parseList(ol));
+  }
+
+  // --- кнопка ---
+  function injectButton() {
+    const anchor = document.querySelector("span#content");
+    if (!anchor || document.getElementById("llc-send")) return;
+    const btn = document.createElement("button");
+    btn.id = "llc-send";
+    btn.textContent = "→ LiveLib Compare";
+    btn.style.cssText =
+      "margin:8px 0;padding:6px 14px;background:#4a76b8;color:#fff;border:none;" +
+      "border-radius:4px;cursor:pointer;font-size:14px";
+    btn.onclick = () => {
+      const meta = bookMeta();
+      const items = extract();
+      if (!items || !items.length) {
+        btn.textContent = "содержание не распознано";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "отправляю…";
+      chrome.runtime.sendMessage({
+        type: "llc-import",
+        payload: {
+          source: "fantlab",
+          source_url: location.href,
+          book_title: meta.title,
+          book_authors: meta.authors,
+          items,
+        },
+      }, (resp) => {
+        btn.disabled = false;
+        if (resp && resp.ok) {
+          btn.textContent = "✓ в поиске";
+        } else {
+          btn.textContent = resp?.error || "ошибка — программа запущена?";
+        }
+        setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 4000);
+      });
+    };
+    (anchor.closest("div") || anchor.parentElement).prepend(btn);
+  }
+
+  injectButton();
+})();

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "LiveLib Compare — импорт с FantLab",
+  "version": "1.0.0",
+  "description": "Отправка содержания издания с fantlab.ru в LiveLib Compare с автозапуском поиска",
+  "permissions": ["scripting"],
+  "host_permissions": [
+    "https://fantlab.ru/*",
+    "http://127.0.0.1:5000/*",
+    "http://localhost:5000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://fantlab.ru/edition*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
