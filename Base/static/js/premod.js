@@ -159,7 +159,7 @@ function renderPremodResults(){
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
             +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}</td>`
-            +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))+(ci.translator?`<button class="nw-all tr-down" data-action="apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
+            +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))+(ci.translator?`<button class="nw-all tr-down" data-action="premod-apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
             +`<td class="c-center">${D.seg('premod-set-type',i,type)}</td>`
@@ -467,7 +467,7 @@ function doPremodFill(){
 // LLC-075 bindings: делегированные обработчики динамической разметки
 LLC.bindings.register('premod-edit-search',(e,el)=>premodEditSearch(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(parseInt(el.dataset.arg,10)));
-LLC.bindings.register('apply-translator-down',(e,el)=>{
+LLC.bindings.register('premod-apply-translator-down',(e,el)=>{
     e.stopPropagation();
     applyTranslatorDown(contentNormalizedItems,premodSearchResults,parseInt(el.dataset.arg,10),renderPremodResults);
 });
