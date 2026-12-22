@@ -66,6 +66,30 @@ async function refresh(){
         }
     }
     if(applying)return;
+    // зеркало в окне настроек: те же действия, что у баннера, доступны
+    // не закрывая настройки — иначе после «Проверить обновления» окно
+    // приходилось закрывать, чтобы нажать «Скачать» в шапке (22.12.2026)
+    const sb=document.getElementById('update-settings-btn');
+    const sp=document.getElementById('update-settings-progress');
+    if(sb){
+        sb.disabled=false;
+        if(st.state==='available'||(st.state==='error'&&st.error&&st.latest)){
+            sb.style.display='';sb.textContent='Скачать обновление';
+            if(sp)sp.textContent='';
+        }else if(st.state==='ready'){
+            sb.style.display='';sb.textContent='Установить и перезапустить';
+            if(sp)sp.textContent='';
+        }else if(st.state==='downloading'){
+            sb.style.display='';sb.textContent='Скачивается…';sb.disabled=true;
+            if(sp)sp.textContent=(st.progress||0)+'%';
+        }else if(st.state==='applying'){
+            sb.style.display='';sb.textContent='Установка…';sb.disabled=true;
+            if(sp)sp.textContent='';
+        }else{
+            sb.style.display='none';
+            if(sp)sp.textContent='';
+        }
+    }
     if(st.state==='available'){
         show('Доступна новая версия '+st.latest+' (у вас '+st.current+')','Скачать обновление');
         setProgress(null);
@@ -149,6 +173,7 @@ async function manualCheck(){
 LLC.bindings.register('update-banner-action',()=>onAction());
 LLC.bindings.register('update-banner-dismiss',()=>dismiss());
 LLC.bindings.register('check-updates-manual',()=>manualCheck());
+LLC.bindings.register('update-settings-action',()=>onAction());
 
 document.addEventListener('DOMContentLoaded',()=>{
     refresh();

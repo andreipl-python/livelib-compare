@@ -129,16 +129,39 @@ function setWorkLang(idx,val){
 /* размножение формы/языка строки на все новые произведения списка (22.12.2026);
    ручные правки других строк перезаписываются — кнопка именно про массовое
    выравнивание, архивариус жмёт её осознанно перед точечными правками */
+/* после размножения перерисовывается тот экран, который реально открыт:
+   премодерация рисуется renderPremodResults и живёт на своих строках
+   data-pi — renderContentPreview перестраивал бы скрытый экран ввода,
+   и клик выглядел «без эффекта» (инцидент 22.12.2026) */
+function refreshAfterApplyAll(){
+    const premodRow=document.querySelector('tr[data-pi]');
+    if(premodRow&&premodRow.offsetParent!==null&&typeof renderPremodResults==='function'){
+        renderPremodResults();
+    }else{
+        renderContentPreview();
+    }
+}
+/* премодерация работает на зеркальной копии premodSearchResults — оба
+   массива индексно-параллельны, и каждое редактирование в premod.js пишет
+   в оба; «всем» обязан делать так же, иначе значения в таблице совпадений
+   не меняются (инцидент 22.12.2026: клик «без эффекта») */
+function mirrorPremodNewWorks(fn){
+    if(typeof premodSearchResults!=='undefined'&&premodSearchResults.length===contentNormalizedItems.length){
+        premodSearchResults.forEach(it=>{if(it&&it.is_new_work)fn(it)});
+    }
+}
 function applyWorkFormAll(idx){
     const val=contentNormalizedItems[idx].work_form||'';
     contentNormalizedItems.forEach(it=>{if(it.is_new_work)it.work_form=val});
+    mirrorPremodNewWorks(it=>{it.work_form=val});
     llcBumpFormFreq(val);
-    renderContentPreview();
+    refreshAfterApplyAll();
 }
 function applyWorkLangAll(idx){
     const val=contentNormalizedItems[idx].work_lang||'ru';
     contentNormalizedItems.forEach(it=>{if(it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
-    renderContentPreview();
+    mirrorPremodNewWorks(it=>{it.work_lang=val;it.work_lang_auto=false});
+    refreshAfterApplyAll();
 }
 function editContentItem(idx){
     const cell=document.getElementById('cnt-cell-'+idx);

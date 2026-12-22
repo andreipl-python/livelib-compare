@@ -14,6 +14,7 @@ Endpoint `/content/searchwork` — тот же, что использует popu
 - В HTML приходит до ~50 опций; читаем первые 8 — паритет с browser-путём.
 """
 
+import html as html_lib
 import json
 import os
 import re
@@ -214,7 +215,10 @@ def searchwork(query, session, max_options=8, retries=2, log_queue=None):
     for value, text_html in _RE_OPTION.findall(html):
         if value == "0":
             continue
-        text = _RE_TAGS.sub("", text_html).strip()
+        # html.unescape обязателен: LiveLib кодирует апостроф как &#039;
+        # прямо в HTML опций («Іван ды Мар&#039;я») — без раскодирования
+        # entity ехала в UI как есть и отображалась машинным кодом (22.12.2026)
+        text = html_lib.unescape(_RE_TAGS.sub("", text_html)).strip()
         options.append({"text": text, "value": value})
         if len(options) >= max_options:
             break

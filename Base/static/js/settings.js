@@ -34,7 +34,23 @@ function openSettings(){
     }).catch(()=>{document.getElementById('set-log-size').textContent=''});
 }
 function downloadLogs(){
-    window.open('/logs/download','_blank');
+    // blob+anchor в DOM: window.open в app-режиме Chrome порождает пустое
+    // окно браузера, а anchor[download] скачивает внутри окна программы
+    // (инцидент 22.12.2026); anchor обязан быть в DOM — иначе click молчит
+    fetch('/logs/download').then(r=>{
+        if(!r.ok)throw new Error('download failed');
+        return r.blob().then(blob=>({blob:blob,disposition:r.headers.get('Content-Disposition')||''}));
+    }).then(({blob,disposition})=>{
+        const m=/filename="?([^";]+)"?/.exec(disposition);
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url;
+        a.download=m?m[1]:'livelib_compare_logs.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),5000);
+    }).catch(()=>{});
 }
 function closeSettings(){document.getElementById('settings-overlay').style.display='none'}
 function saveSettings(){

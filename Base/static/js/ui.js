@@ -410,6 +410,7 @@ const ICONS={
     plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>',
     restore:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>',
+    applyAll:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="13" y2="6"/><line x1="3" y1="12" x2="13" y2="12"/><line x1="3" y1="18" x2="13" y2="18"/><polyline points="16 9 20 12 16 15"/></svg>',
     book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
 };
 const TYPES=[
@@ -495,9 +496,9 @@ const dt={
         // в редактирование ячейки — контейнер noop глотает его раньше
         return `<div class="nw-fields" data-action="noop">`
             +`<select class="nw-select" title="Форма произведения (как на LiveLib)" data-action-change="${ns}set-work-form" data-arg="${i}">${form}</select>`
-            +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям в списке">всем</button>`
+            +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям в списке" aria-label="Применить эту форму ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
             +`<select class="nw-select" title="Язык произведения" data-action-change="${ns}set-work-lang" data-arg="${i}">${lang}</select>`
-            +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям в списке">всем</button>`
+            +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям в списке" aria-label="Применить этот язык ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
             +`</div>`;
     },
     editable:function(html,emptyLabel){

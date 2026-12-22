@@ -89,6 +89,12 @@
                     <button data-action="check-updates-manual" class="u-btn-chip">Проверить обновления</button>
                     <span id="update-check-msg" style="font-size:10px;color:var(--text-dim)"></span>
                 </div>
+                <div class="u-row" style="align-items:center;margin-top:6px">
+                    <!-- зеркало баннера обновления внутри настроек: скачивание
+                         и перезапуск доступны без закрытия окна (22.12.2026) -->
+                    <button data-action="update-settings-action" id="update-settings-btn" class="u-btn-primary" style="display:none;font-size:11px;padding:5px 10px"></button>
+                    <span id="update-settings-progress" style="font-size:10px;color:var(--text-dim)"></span>
+                </div>
                 <label class="u-note-xs" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer">
                     <input type="checkbox" id="set-check-updates" checked>
                     Проверять обновления автоматически
