@@ -285,13 +285,17 @@ def test_scoring_exact_match_outranks_short_substring_match():
     exact = score_content_option("Автор. «Сон»", "Сон", "")
     short_substring = score_content_option("Автор. «Сонет»", "Сон", "")
     assert exact == 500
-    assert short_substring == 336
+    assert short_substring == -464
     assert exact > short_substring
 
 
-def test_scoring_current_short_substring_also_gets_normalized_fallback_bonus():
-    assert score_content_option("Автор. «Сонет»", "Сон", "") == 336
-    assert score_content_option("Автор. «Длинное стихотворение»", "Длинное", "") == 320
+def test_scoring_partial_containment_gets_no_normalized_fallback_bonus():
+    # частичное вхождение короткого названия в более длинное чужое — слабое
+    # свидетельство: +50 за подстроку не суммируется с +300 нормализованного
+    # fallback'а, а итог уходит в минус за несовпадение названия
+    # (инцидент «Счастье» в «Поймай меня, Счастье!» от 22.12.2026)
+    assert score_content_option("Автор. «Сонет»", "Сон", "") == -464
+    assert score_content_option("Автор. «Длинное стихотворение»", "Длинное", "") == -480
 
 
 def test_scoring_exact_title_with_non_punctuation_suffix_gets_reduced_exact_bonus():
@@ -317,7 +321,7 @@ def test_scoring_length_penalty_is_capped_at_150():
     detail = score_content_option_detailed(long_option, "В дороге", "Автор")
     length_entries = [pts for comp, pts, _n in detail["breakdown"] if comp == "length"]
     assert length_entries == [-150]
-    assert detail["score"] == 1200
+    assert detail["score"] == 400
 
 
 def test_scoring_exact_title_exempt_from_length_penalty():

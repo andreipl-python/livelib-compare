@@ -460,6 +460,22 @@ function llcWorkFormsSorted(){
    перерисовки, и «всем» у формы выглядела мёртвой, а клик по языку потом
    показывал оба размножения разом (инцидент 22.12.2026) */
 window.llcBumpFormFreq=llcBumpFormFreq;
+/* размножение переводчика ВНИЗ по списку (22.12.2026): в книге обычно один
+   переводчик, но их бывает несколько — тогда они идут смежными участками,
+   и распространение только вниз не затирает переводчика верхних строк.
+   Затрагиваются строки от текущей до конца, только произведения (work/new)
+   — разделители и текст пропускаются. items — канонический массив строк
+   (contentNormalizedItems/editItems), mirror — зеркало premod/edit или null */
+window.applyTranslatorDown=function(items,mirror,idx,rerender){
+    const val=(items[idx]&&items[idx].translator||'').trim();
+    if(!val)return;
+    const hit=(it)=>{if(it&&(it.is_work||it.is_new_work)&&!it.is_separator&&!it.is_text)it.translator=val};
+    for(let j=idx;j<items.length;j++){
+        hit(items[j]);
+        if(mirror&&mirror.length===items.length)hit(mirror[j]);
+    }
+    rerender();
+};
 const dt={
     icons:ICONS,
     /* ячейка-ручка перетаскивания */

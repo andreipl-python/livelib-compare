@@ -164,7 +164,62 @@ def author_in_book_list(item_author, page_authors):
     return False
 
 
-def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True):
+def _fold_name(word):
+    """Свертка имени для сравнения: ё↔е и белорусско-русская орфография —
+    Іван/Иван один человек, у→ў не различаем (22.12.2026)."""
+    return (
+        word.lower()
+        .replace("ё", "е")
+        .replace("і", "и")
+        .replace("ў", "у")
+        .replace("ь", "")
+        .replace("'", "")
+    )
+
+
+def _first_real_name(tokens):
+    """Первый неинициальный токен из списка слов — кандидат в имя."""
+    for tok in tokens:
+        stripped = tok.strip(".,«»()")
+        if len(stripped) >= 2 and stripped[0].isalpha():
+            return stripped
+    return ""
+
+
+def first_name_conflict(expected_full, candidate_author_part):
+    """Конфликт имён при совпавшей фамилии — признак ДРУГОГО человека.
+
+    Инцидент 22.12.2026: «Счастье» Алексея Дударева совпало с произведением
+    Дмитрия Дударева — фамилия совпала, скоринг дал +1000 и Высокую
+    уверенность чужому автору. Возвращает True только когда обе стороны
+    имеют полное имя и имена явно разные; инициалы и однословные записи
+    неинформативны (None). Белорусская/русская орфография — не конфликт.
+    """
+    if not expected_full or not candidate_author_part:
+        return None
+    exp_tokens = expected_full.split()
+    if len(exp_tokens) < 2:
+        return None
+    exp_first = _first_real_name(exp_tokens[:-1] if len(exp_tokens) > 1 else exp_tokens)
+    cand_tokens = candidate_author_part.split()
+    cand_first = _first_real_name(cand_tokens)
+    # «А. Дударев»: после отбрасывания инициала первый настоящий токен — сама
+    # фамилия (последнее слово записи), а не имя — данных об имени нет
+    if cand_first and len(cand_tokens) > 1 and cand_tokens[-1].strip(".,«»()") == cand_first:
+        cand_first = ""
+    if not exp_first or not cand_first:
+        return None
+    ef, cf = _fold_name(exp_first), _fold_name(cand_first)
+    if ef == cf:
+        return False
+    # префиксная совместимость: «Алесь»/«Александр» не считаем конфликтом —
+    # усечённые формы в каталоге не редкость
+    if ef.startswith(cf[:3]) or cf.startswith(ef[:3]):
+        return False
+    return True
+
+
+def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True, full_author=""):
     """Score a dropdown option with explainable breakdown (LLC-092).
 
     Возвращает {"score": int, "breakdown": [(component, points, note), ...]} —
@@ -204,8 +259,19 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
                 author_part = t[:idx]
                 break
         if fuzzy_surname_match(author_lower, author_part):
-            s += 1000
-            breakdown.append(("author", 1000, f"совпадение «{f_author}»"))
+            conflict = first_name_conflict(full_author, author_part) if full_author else None
+            if conflict:
+                # фамилия совпала, но имя другое — это ДРУГОЙ человек
+                # (Дмитрий Дударев ≠ Алексей Дударев, 22.12.2026): бонуса нет,
+                # в strict-режиме — полноценное отклонение как при несовпадении
+                if strict_author:
+                    s -= 2000
+                    breakdown.append(("author", -2000, f"конфликт имён при «{f_author}» — другой автор"))
+                else:
+                    breakdown.append(("author", 0, f"конфликт имён при «{f_author}» — без бонуса"))
+            else:
+                s += 1000
+                breakdown.append(("author", 1000, f"совпадение «{f_author}»"))
         elif strict_author:
             s -= 2000
             breakdown.append(("author", -2000, f"нет «{f_author}» в авторах"))
@@ -246,8 +312,21 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
             breakdown.append(("title", 100, "название как подстрока"))
             title_matched = True
 
-    # Fallback: normalized comparison (strips punctuation differences)
-    if not title_matched and st_norm and len(st_norm) >= 3:
+    # Fallback: normalized comparison (strips punctuation differences).
+    # Частичное вхождение короткого названия в более длинное ЧУЖОЕ — слабое
+    # свидетельство («Счастье» в «Поймай меня, Счастье!»), и нормализованный
+    # fallback не должен начислять +300 поверх +50 за него же — double-dip
+    # (инцидент 22.12.2026). А вот полное совпадение с вариацией пунктуации
+    # («В дороге!» без кавычек) — легитимный случай fallback'а: там
+    # нормализованные строки равны, а не вложены
+    partial_containment = False
+    if st in t:
+        m_g = re.search(r"«([^»]+)»", txt)
+        if m_g:
+            g_norm = _normalize_for_compare(m_g.group(1))
+            if st_norm in g_norm and len(st_norm) < len(g_norm):
+                partial_containment = True
+    if not title_matched and not partial_containment and st_norm and len(st_norm) >= 3:
         if st_norm in t_norm:
             s += 300
             breakdown.append(("title", 300, "нормализованное совпадение"))
@@ -281,7 +360,7 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     return {"score": s, "breakdown": breakdown}
 
 
-def score_content_option(txt, s_title, f_author, f_translator="", strict_author=True):
+def score_content_option(txt, s_title, f_author, f_translator="", strict_author=True, full_author=""):
     """Score a dropdown option against search criteria.
 
     RULES (strict):
@@ -293,5 +372,6 @@ def score_content_option(txt, s_title, f_author, f_translator="", strict_author=
     которым нужен только числовой score.
     """
     return score_content_option_detailed(
-        txt, s_title, f_author, f_translator, strict_author=strict_author
+        txt, s_title, f_author, f_translator, strict_author=strict_author,
+        full_author=full_author,
     )["score"]

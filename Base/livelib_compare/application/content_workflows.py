@@ -564,6 +564,11 @@ def _smart_merge_content(
                         translator=item_translator,
                         search_alt=search_alt,
                         strict_author=bool(item_author),
+                        full_author=item_author or (
+                            editor.page_authors[0]
+                            if len(getattr(editor, "page_authors", [])) == 1
+                            else ""
+                        ),
                     )
                     if best:
                         # Popup is already open with results — click directly
@@ -1129,6 +1134,11 @@ def run_content_filler(
                             search_alt=search_alt,
                             work_id=item_work_id,
                             strict_author=bool(item_author),
+                            full_author=item_author or (
+                                editor.page_authors[0]
+                                if len(getattr(editor, "page_authors", [])) == 1
+                                else ""
+                            ),
                         )
 
                         if best:
@@ -1410,11 +1420,18 @@ def run_content_search(
                 log_queue.put(f"  [debug] filter_author={filter_author}")
 
             try:
+                # полное имя для различения тёзок-однофамильцев (22.12.2026 —
+                # «Счастье» Алексея Дударева совпало с Дмитрием Дударевым):
+                # inline-автор строки либо единственный автор книги
+                full_author = item_author or (
+                    page_authors[0] if len(page_authors) == 1 else ""
+                )
                 options_list, best = clearance.run_with_retry(
                     lambda sess: _search_item_cascade(
                         sess, searchwork, search_title, score_title,
                         filter_author, item_translator, search_alt, work_id,
                         log_queue, strict_author=bool(item_author),
+                        full_author=full_author,
                     )
                 )
                 search_results.append(
@@ -1488,7 +1505,7 @@ def _new_work_test_mode():
 def _search_item_cascade(
     session, searchwork, search_title, score_title,
     filter_author, item_translator, search_alt, work_id,
-    log_queue, strict_author=True,
+    log_queue, strict_author=True, full_author="",
 ):
     """Каскад запросов к /content/searchwork: узкий — первый.
 
@@ -1542,7 +1559,8 @@ def _search_item_cascade(
         scored = []
         for o in options:
             sc = score_content_option(
-                o["text"], score_title, filter_author, item_translator
+                o["text"], score_title, filter_author, item_translator,
+                full_author=full_author,
             )
             scored.append({**o, "score": sc})
         scored.sort(key=lambda x: -x["score"])
@@ -2152,6 +2170,11 @@ def run_update_content(
                                 sc = score_content_option(
                                     txt, score_title, filter_author, item_translator,
                                     strict_author=bool(item_author),
+                                    full_author=item_author or (
+                                        editor.page_authors[0]
+                                        if len(getattr(editor, "page_authors", [])) == 1
+                                        else ""
+                                    ),
                                 )
                                 scores.append((sc, oi, txt))
                             scores.sort(key=lambda x: -x[0])

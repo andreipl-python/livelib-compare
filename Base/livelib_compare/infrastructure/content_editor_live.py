@@ -876,7 +876,7 @@ class ContentEditor:
         except Exception:
             self.page.wait_for_timeout(1500)
 
-    def collect_options(self, score_title, filter_author, translator=""):
+    def collect_options(self, score_title, filter_author, translator="", full_author=""):
         """Collect and score search result options. Returns sorted list of dicts."""
         options_list = []
         try:
@@ -894,7 +894,7 @@ class ContentEditor:
             for oi in range(min(opt_count, 8)):
                 txt = (opts.nth(oi).text_content() or "").strip()
                 val = opts.nth(oi).get_attribute("data-value") or ""
-                sc = score_content_option(txt, score_title, filter_author, translator)
+                sc = score_content_option(txt, score_title, filter_author, translator, full_author=full_author)
                 options_list.append({"text": txt, "value": val, "score": sc})
 
             options_list.sort(key=lambda x: -x["score"])
@@ -989,6 +989,7 @@ class ContentEditor:
         work_id="",
         use_fallbacks=True,
         strict_author=True,
+        full_author="",
     ):
         """Unified search: open popup, search, score, fallback.
 
@@ -1052,7 +1053,7 @@ class ContentEditor:
                         seen_values.add(val)
                     detailed = score_content_option_detailed(
                         txt, score_title, filter_author, translator,
-                        strict_author=strict_author,
+                        strict_author=strict_author, full_author=full_author,
                     )
                     sc = detailed["score"]
                     ol.append({

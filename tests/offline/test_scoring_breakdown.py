@@ -2,6 +2,8 @@
 
 import pytest
 
+from livelib_compare.domain.scoring import score_content_option_detailed
+
 pytestmark = pytest.mark.offline
 
 
@@ -82,3 +84,61 @@ def test_numeric_wrapper_matches_detailed_score():
 
     args = ('Михаил Булгаков. «Египетская мумия» , рассказ', "Муму", "Тургенев")
     assert score_content_option(*args) == score_content_option_detailed(*args)["score"]
+
+def test_surname_collision_first_name_conflict_strict():
+    """Инцидент 22.12.2026: «Счастье» Алексея Дударева совпало с «Поймай меня,
+    Счастье!» Дмитрия Дударева — фамилия совпала, +1000, Высокая уверенность
+    у ЧУЖОГО автора. Когда известно полное имя автора книги, конфликт имён
+    при совпавшей фамилии — это другой человек, а не совпадение."""
+    txt = "Дмитрий Александрович Дударев. «Поймай меня, Счастье!» , повесть"
+    r = score_content_option_detailed(txt, "Счастье", "Дударев", strict_author=True, full_author="Алексей Дударев")
+    assert r["score"] < 0, f"конфликт имён обязан отклонить: {r['score']} {r['breakdown']}"
+    author_notes = [n for c, _p, n in r["breakdown"] if c == "author"]
+    assert any("имя" in n or "конфликт" in n for n in author_notes), author_notes
+
+
+def test_surname_collision_no_bonus_lenient():
+    txt = "Дмитрий Александрович Дударев. «Поймай меня, Счастье!» , повесть"
+    r = score_content_option_detailed(txt, "Счастье", "Дударев", strict_author=False, full_author="Алексей Дударев")
+    author_pts = sum(p for c, p, _n in r["breakdown"] if c == "author")
+    assert author_pts <= 0, f"бонуса за чужого автора быть не должно: {r['breakdown']}"
+
+
+def test_same_first_name_still_matches():
+    txt = "Алексей Дударев. «Счастье» , рассказ"
+    r = score_content_option_detailed(txt, "Счастье", "Дударев", strict_author=True, full_author="Алексей Дударев")
+    author_pts = sum(p for c, p, _n in r["breakdown"] if c == "author")
+    assert author_pts == 1000
+
+
+def test_initial_in_candidate_not_a_conflict():
+    """«А. Дударев» не доказывает и не опровергает — бонус сохраняется."""
+    txt = "А. Дударев. «Счастье»"
+    r = score_content_option_detailed(txt, "Счастье", "Дударев", strict_author=True, full_author="Алексей Дударев")
+    author_pts = sum(p for c, p, _n in r["breakdown"] if c == "author")
+    assert author_pts == 1000
+
+
+def test_belarusian_spelling_not_a_conflict():
+    """Іван/Иван — одно имя в двух орфографиях, не конфликт."""
+    txt = "Іван Навуменка. «Снежань»"
+    r = score_content_option_detailed(txt, "Снежань", "Навуменка", strict_author=True, full_author="Иван Навуменка")
+    author_pts = sum(p for c, p, _n in r["breakdown"] if c == "author")
+    assert author_pts == 1000
+
+
+def test_short_title_no_double_dip():
+    """Короткое название-подстрока: +50 за подстроку и +300 за нормализованное
+    совпадение за одно и то же слабое свидетельство — double-dip (22.12.2026)."""
+    txt = "Дмитрий Дударев. «Поймай меня, Счастье!» , повесть"
+    r = score_content_option_detailed(txt, "Счастье", "")
+    title_pts = sum(p for c, p, _n in r["breakdown"] if c == "title")
+    assert title_pts <= 100, f"короткая подстрока не может давать {title_pts}"
+
+
+def test_exact_short_title_still_strong():
+    txt = "Алексей Дударев. «Счастье» , рассказ"
+    r = score_content_option_detailed(txt, "Счастье", "")
+    title_pts = sum(p for c, p, _n in r["breakdown"] if c == "title")
+    assert title_pts >= 500
+

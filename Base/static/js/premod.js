@@ -48,13 +48,21 @@ function loadSearchResults(taskId){
         // Снапшот оригинальных поисковых данных для отката редактирования:
         // если пользователь вернул название обратно, строка должна перестать
         // считаться изменённой, а не навсегда оставаться в «Нужен перепоиск»
-        premodSearchResults.forEach(r=>{
+        premodSearchResults.forEach((r,i)=>{
             r._origSearch={
                 search_title:r.search_title||'',
                 options:r.options||[],
                 best_match:r.best_match||null,
                 searched:!!r.searched,
             };
+            // не найдено → «новое произведение» по умолчанию (22.12.2026):
+            // архивариус чаще создаёт, чем пишет текстом; ручной переключатель
+            // типа доступен как раньше. Сепараторы/текст не трогаем
+            const ci=contentNormalizedItems[i];
+            if(!r.best_match&&!r.is_separator&&!r.is_text&&ci){
+                r.is_new_work=true;r.is_work=false;
+                ci.is_new_work=true;ci.is_work=false;
+            }
         });
         premodChangedRows.clear();
         showScreen('screen-input');
@@ -151,7 +159,7 @@ function renderPremodResults(){
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
             +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}</td>`
-            +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))}</td>`:'')
+            +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''))+(ci.translator?`<button class="nw-all tr-down" data-action="apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
             +`<td class="c-center">${D.seg('premod-set-type',i,type)}</td>`
@@ -456,6 +464,10 @@ function doPremodFill(){
 // LLC-075 bindings: делегированные обработчики динамической разметки
 LLC.bindings.register('premod-edit-search',(e,el)=>premodEditSearch(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('apply-translator-down',(e,el)=>{
+    e.stopPropagation();
+    applyTranslatorDown(contentNormalizedItems,premodSearchResults,parseInt(el.dataset.arg,10),renderPremodResults);
+});
 LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-author',(e,el)=>premodEditAuthor(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('toggle-translator-col-premod',()=>{showTranslatorColPremod=!showTranslatorColPremod;renderPremodResults()});
