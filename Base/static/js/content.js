@@ -122,6 +122,23 @@ function setWorkForm(idx,val){
 }
 function setWorkLang(idx,val){
     contentNormalizedItems[idx].work_lang=val;
+    // ручной выбор архивариуса нерушим — голос названия книги перебивает
+    // только машинные auto-значения (22.12.2026)
+    contentNormalizedItems[idx].work_lang_auto=false;
+}
+/* размножение формы/языка строки на все новые произведения списка (22.12.2026);
+   ручные правки других строк перезаписываются — кнопка именно про массовое
+   выравнивание, архивариус жмёт её осознанно перед точечными правками */
+function applyWorkFormAll(idx){
+    const val=contentNormalizedItems[idx].work_form||'';
+    contentNormalizedItems.forEach(it=>{if(it.is_new_work)it.work_form=val});
+    llcBumpFormFreq(val);
+    renderContentPreview();
+}
+function applyWorkLangAll(idx){
+    const val=contentNormalizedItems[idx].work_lang||'ru';
+    contentNormalizedItems.forEach(it=>{if(it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
+    renderContentPreview();
 }
 function editContentItem(idx){
     const cell=document.getElementById('cnt-cell-'+idx);
@@ -267,6 +284,8 @@ LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(e
 LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));
 LLC.bindings.register('set-work-form',(e,el)=>setWorkForm(parseInt(el.dataset.arg,10),el.value));
 LLC.bindings.register('set-work-lang',(e,el)=>setWorkLang(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('apply-form-all',(e,el)=>applyWorkFormAll(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('apply-lang-all',(e,el)=>applyWorkLangAll(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(el.dataset.arg,10)));
 
 /* счётчик непустых строк в поле списка произведений */

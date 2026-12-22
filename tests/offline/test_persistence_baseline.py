@@ -585,11 +585,8 @@ def test_load_settings_missing_file_returns_defaults(settings_file):
         # тестовый режим создания произведений — форма заполняется без
         # сохранения, по умолчанию выключен (21.12.2026)
         "new_work_test_mode",
-        # язык произведений по умолчанию при немом голосовании (22.12.2026)
-        "default_work_lang",
     }
     assert settings["new_work_test_mode"] is False
-    assert settings["default_work_lang"] == ""
 
 
 def test_load_settings_corrupt_json_silently_returns_defaults(settings_file):

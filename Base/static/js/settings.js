@@ -25,8 +25,6 @@ function openSettings(){
         if(cu)cu.checked=data.check_updates!==false;
         const nwt=document.getElementById('set-newwork-test');
         if(nwt)nwt.checked=data.new_work_test_mode===true;
-        const dwl=document.getElementById('set-default-work-lang');
-        if(dwl)dwl.value=data.default_work_lang||'';
         document.getElementById('settings-overlay').style.display='';
     }).catch(()=>{document.getElementById('settings-overlay').style.display=''});
     LLC.api.logsInfo().then(data=>{
@@ -53,8 +51,7 @@ function saveSettings(){
         livelib_password:document.getElementById('set-password').value,
         telegram_chat_id:document.getElementById('set-tg-chat').value,
         check_updates:cu?cu.checked:true,
-        new_work_test_mode:(document.getElementById('set-newwork-test')||{}).checked===true,
-        default_work_lang:(document.getElementById('set-default-work-lang')||{}).value||''
+        new_work_test_mode:(document.getElementById('set-newwork-test')||{}).checked===true
     };
     LLC.api.saveSettings(body)
     .then(data=>{

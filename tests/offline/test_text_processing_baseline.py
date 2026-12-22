@@ -63,6 +63,9 @@ def test_normalization_simple_item_has_full_current_schema():
         "is_new_work": False,
         "work_form": "",
         "work_lang": "ru",
+        # auto-флаг машинного языка (22.12.2026): «В дороге» без маркеров —
+        # значение fallback, голос названия книги может перебить
+        "work_lang_auto": True,
     }
 
 

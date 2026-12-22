@@ -106,33 +106,6 @@ def test_lang_no_evidence_falls_to_ru_without_setting():
     assert items[0]["work_lang"] == "ru"
 
 
-def test_lang_global_setting_used_when_no_evidence(monkeypatch):
-    """Настройка архивариуса — запасной дефолт, когда голосование немое."""
-    import config
-
-    monkeypatch.setattr(
-        config, "load_settings", lambda: {"default_work_lang": "be"}
-    )
-    items = [_item("Мост"), _item("Кацюша")]
-    apply_content_defaults(items)
-    assert items[0]["work_lang"] == "be"
-
-
-def test_lang_majority_beats_global_setting(monkeypatch):
-    """Свидетельства списка сильнее глобальной настройки: русская книга
-    остаётся русской, даже если дефолт — белорусский."""
-    import config
-
-    monkeypatch.setattr(
-        config, "load_settings", lambda: {"default_work_lang": "be"}
-    )
-    items = [
-        _item("Жизнь и судьба"),
-        _item("Война и мир"),
-        _item("Мост"),
-    ]
-    apply_content_defaults(items)
-    assert items[2]["work_lang"] == "ru"
 
 
 # ── сквозной разбор реального содержания ──
@@ -156,3 +129,64 @@ def test_end_to_end_incident_book_content():
     assert by_title["Вераніка"]["work_lang"] == "be"
     # «Мост» — без единого маркера, но наследует большинство сборника
     assert by_title["Мост"]["work_lang"] == "be"
+
+
+# ── голос названия книги (fill-этап) ──
+
+def test_book_title_vote_flips_auto_items_at_parity():
+    """Паритет в списке (или немое голосование): белорусское название книги
+    перевешивает — auto-строки становятся белорусскими."""
+    from livelib_compare.domain.normalization import apply_book_title_lang_vote
+
+    items = [
+        _item("Мост"),     # без маркеров, auto
+        _item("Кацюша"),   # без маркеров, auto
+    ]
+    apply_content_defaults(items)
+    assert items[0]["work_lang"] == "ru"  # немое голосование — ru fallback
+    apply_book_title_lang_vote(items, "Аповесці і апавяданні")
+    assert items[0]["work_lang"] == "be"
+    assert items[1]["work_lang"] == "be"
+
+
+def test_book_title_vote_does_not_override_evidence_or_manual():
+    """Строки с собственными маркерами и ручные правки (auto=False) нерушимы
+    даже при сильном книжном свидетельстве."""
+    from livelib_compare.domain.normalization import apply_book_title_lang_vote
+
+    items = [
+        _item("Жизнь и судьба"),  # ru маркер — не auto
+        _item("Мост"),
+    ]
+    apply_content_defaults(items)
+    items[1]["work_lang"] = "ru"
+    items[1]["work_lang_auto"] = False  # ручная правка архивариуса
+    apply_book_title_lang_vote(items, "Аповесці і апавяданні")
+    assert items[0]["work_lang"] == "ru"
+    assert items[1]["work_lang"] == "ru"
+
+
+def test_book_title_single_vote_does_not_beat_majority():
+    """Название — рядовой голос: русское большинство списка не переворачивается
+    одним белорусским названием книги."""
+    from livelib_compare.domain.normalization import apply_book_title_lang_vote
+
+    items = [
+        _item("Жизнь и судьба"),
+        _item("Война и мир"),
+        _item("Мост"),
+    ]
+    apply_content_defaults(items)
+    apply_book_title_lang_vote(items, "Зборнік твораў")
+    # свидетельства: ru=2 vs be=1 (название) — большинство русское
+    assert items[2]["work_lang"] == "ru"
+
+
+def test_auto_flag_set_on_inheritance_not_on_evidence():
+    items = [
+        _item("Вайна каля Цітавай копанкі"),  # маркер — не auto
+        _item("Мост"),                         # наследник — auto
+    ]
+    apply_content_defaults(items)
+    assert items[0]["work_lang_auto"] is False
+    assert items[1]["work_lang_auto"] is True

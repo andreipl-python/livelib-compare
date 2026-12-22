@@ -50,9 +50,5 @@ def post_settings():
         current["check_updates"] = bool(body["check_updates"])
     if "new_work_test_mode" in body:
         current["new_work_test_mode"] = bool(body["new_work_test_mode"])
-    if "default_work_lang" in body:
-        val = str(body["default_work_lang"] or "").strip()
-        if val in ("", "ru", "be", "en"):
-            current["default_work_lang"] = val
     service.save(current)
     return jsonify({"ok": True})

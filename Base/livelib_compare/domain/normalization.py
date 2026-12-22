@@ -151,20 +151,67 @@ def apply_content_defaults(items):
     else:
         majority = ""
     if not majority:
-        # ничья или нет свидетельств вовсе — глобальная настройка архивариуса
-        try:
-            from config import load_settings
-
-            majority = load_settings().get("default_work_lang", "")
-        except Exception:
-            majority = ""
-    if not majority:
+        # ничья или нет свидетельств вовсе — 'ru'; книжный уровень решается
+        # в премодерации кнопками «всем» (решение пользователя 22.12.2026:
+        # глобальная настройка на всю программу здесь бесполезна — язык
+        # меняется от книги к книге)
         majority = "ru"
 
     for item, ev in zip(items, evidence):
         if item.get("is_separator"):
             continue
         item["work_lang"] = ev or majority
+        # auto-флаг: язык унаследован/угадан машиной, а не доказан маркерами
+        # самой строки и не задан архивариусом. Такие значения разрешается
+        # перебивать более сильному книжному свидетельству на этапе
+        # заполнения (голос названия книги, 22.12.2026); ручные правки
+        # в премодерации снимают флаг в UI-обработчиках
+        item["work_lang_auto"] = not ev
+    return items
+
+
+def apply_book_title_lang_vote(items, book_title):
+    """Уточнение языка новых произведений голосом названия книги (22.12.2026).
+
+    На этапе разбора списка книга неизвестна — голосование идёт только по
+    строкам. Когда заполнение начинается, название книги уже есть, и это
+    полноценное языковое свидетельство. Название входит в голосование одним
+    рядовым голосом наряду со строками — само по себе большинство не
+    перебивает, но перевешивает при паритете.
+
+    Перезаписываются только auto-значения: строки с собственными маркерами
+    и ручные правки архивариуса нерушимы.
+    """
+    title_ev = _lang_evidence(book_title or "")
+    if not title_ev:
+        return items
+    be_votes = 0
+    ru_votes = 0
+    for item in items:
+        if item.get("is_separator"):
+            continue
+        text = " ".join(
+            t for t in (item.get("author", ""), item.get("title", "")) if t
+        )
+        ev = _lang_evidence(text)
+        if ev == "be":
+            be_votes += 1
+        elif ev == "ru":
+            ru_votes += 1
+    if title_ev == "be":
+        be_votes += 1
+    else:
+        ru_votes += 1
+    if be_votes > ru_votes:
+        majority = "be"
+    elif ru_votes > be_votes:
+        majority = "ru"
+    else:
+        return items
+    for item in items:
+        if item.get("is_separator") or not item.get("work_lang_auto"):
+            continue
+        item["work_lang"] = majority
     return items
 
 

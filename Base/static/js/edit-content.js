@@ -189,7 +189,18 @@ function editChangeType(idx,type){
     renderEditContent();
 }
 function editSetWorkForm(idx,val){editItems[idx].work_form=val;llcBumpFormFreq(val);}
-function editSetWorkLang(idx,val){editItems[idx].work_lang=val;}
+function editSetWorkLang(idx,val){editItems[idx].work_lang=val;editItems[idx].work_lang_auto=false;}
+function editApplyFormAll(idx){
+    const val=editItems[idx].work_form||'';
+    editItems.forEach(it=>{if(it.is_new_work)it.work_form=val});
+    llcBumpFormFreq(val);
+    renderEditContent();
+}
+function editApplyLangAll(idx){
+    const val=editItems[idx].work_lang||'ru';
+    editItems.forEach(it=>{if(it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
+    renderEditContent();
+}
 function editToggleDelete(idx){
     if(editDeletedRows.has(idx)){editDeletedRows.delete(idx);renderEditContent();return}
     // If it's a new row (not from site), remove it entirely
@@ -394,6 +405,8 @@ LLC.bindings.register('edit-research-row',(e,el)=>editResearchRow(parseInt(el.da
 LLC.bindings.register('edit-set-type',(e,el)=>{if(!el.disabled)editChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2);});
 LLC.bindings.register('edit-set-work-form',(e,el)=>editSetWorkForm(parseInt(el.dataset.arg,10),el.value));
 LLC.bindings.register('edit-set-work-lang',(e,el)=>editSetWorkLang(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('edit-apply-form-all',(e,el)=>editApplyFormAll(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('edit-apply-lang-all',(e,el)=>editApplyLangAll(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-toggle-options',(e,el)=>{const sel=document.getElementById('edit-sel-'+el.dataset.arg);if(sel)sel.style.display=sel.style.display==='none'?'':'none';});
 LLC.bindings.register('edit-insert-row',(e,el)=>editInsertRow(parseInt(el.dataset.arg,10)));
 

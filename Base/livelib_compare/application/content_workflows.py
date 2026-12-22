@@ -117,7 +117,9 @@ def _smart_merge_content(
     # phases ниже не изменены и читают те же (action, item, row) tuples.
     from livelib_compare.domain.policies import plan_smart_merge
     from livelib_compare.domain.content import MergeActionType
+    from livelib_compare.domain.normalization import apply_book_title_lang_vote
 
+    apply_book_title_lang_vote(works, getattr(editor, "book_title", ""))
     merge_plan = plan_smart_merge(works, existing_rows)
     row_by_cid = {er["content_id"]: er for er in existing_rows}
 
@@ -1621,7 +1623,11 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event):
 
         from livelib_compare.application.preview import build_merge_preview, build_fill_badge_rows
         from livelib_compare.domain.policies import plan_smart_merge
+        from livelib_compare.domain.normalization import apply_book_title_lang_vote
 
+        # голос названия книги в языковом голосовании: книга на этом этапе
+        # уже известна, а при разборе списка не была (22.12.2026)
+        apply_book_title_lang_vote(items, getattr(editor, "book_title", ""))
         plan = plan_smart_merge(items, existing_rows)
         preview = build_merge_preview("smart_merge", items, existing_rows)
         preview["badge_rows"] = build_fill_badge_rows(plan)

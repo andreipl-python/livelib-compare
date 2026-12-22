@@ -489,9 +489,15 @@ const dt={
         const lang=WORK_LANGS.map(([v,l])=>`<option value="${v}"${String(it.work_lang||'ru')===v?' selected':''}>${l}</option>`).join('');
         // noop на контейнере глотает click делегацией closest — редактирование
         // ячейки не срабатывает при работе с селектами (контракт LLC-075)
+        // «всем» — размножение значения строки на все новые произведения
+        // книги: один клик против N, когда секционное наследование не
+        // сработало (решение 22.12.2026). Клик по кнопке не должен всплывать
+        // в редактирование ячейки — контейнер noop глотает его раньше
         return `<div class="nw-fields" data-action="noop">`
             +`<select class="nw-select" title="Форма произведения (как на LiveLib)" data-action-change="${ns}set-work-form" data-arg="${i}">${form}</select>`
+            +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям в списке">всем</button>`
             +`<select class="nw-select" title="Язык произведения" data-action-change="${ns}set-work-lang" data-arg="${i}">${lang}</select>`
+            +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям в списке">всем</button>`
             +`</div>`;
     },
     editable:function(html,emptyLabel){

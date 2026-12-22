@@ -128,6 +128,7 @@ class ContentEditor:
         self.page_authors = []
         self.page_author_ids = {}
         self._verified_author_ids = set()
+        self.book_title = ""
         self._last_alert = [None]
 
     # ── Lifecycle ──
@@ -313,6 +314,13 @@ class ContentEditor:
             html_tmp = self.page.content()
             soup_tmp = BeautifulSoup(html_tmp, "html.parser")
             header = soup_tmp.select_one(".bc-header") or soup_tmp
+            # название книги — языковое свидетельство для голосования языка
+            # новых произведений (apply_book_title_lang_vote, 22.12.2026)
+            try:
+                h1 = soup_tmp.select_one("h1")
+                self.book_title = h1.get_text(strip=True) if h1 else ""
+            except Exception:
+                self.book_title = ""
             authors = []
             for a in header.find_all("a", href=RE_AUTHOR_HREF):
                 name = a.get_text(strip=True)
