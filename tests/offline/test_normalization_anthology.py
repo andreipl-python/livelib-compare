@@ -86,6 +86,40 @@ def test_real_translator_still_extracted():
     assert item["search_title"] == "Сонет"
 
 
+def test_full_name_translator_male():
+    """«Перевод Евгения Мозолькова» — полное имя в родительном падеже:
+    обе части переводятся в именительный, фамилия не теряется
+    (инцидент 22.12.2026 — захватывалось только имя «Евгения»)."""
+    item = _single("Трое из зеленой будки. Перевод Евгения Мозолькова ....3")
+    assert item["translator"] == "Евгений Мозольков"
+    assert item["search_title"] == "Трое из зеленой будки"
+    assert item["pages"] == "3"
+
+
+def test_full_name_translator_female():
+    item = _single("Трепет дубовой листвы. Перевод Катерины Добровольской ...132")
+    assert item["translator"] == "Катерина Добровольская"
+    assert item["search_title"] == "Трепет дубовой листвы"
+
+
+def test_full_name_translator_ressed():
+    item = _single("За грибами. Перевод Василия Бароновского....150")
+    assert item["translator"] == "Василий Бароновский"
+
+
+def test_unknown_translator_not_extracted():
+    """«Перевод неизвестного» — нет персоналии, поле остаётся пустым."""
+    item = _single("Солдаты вернулись. Перевод неизвестного......153")
+    assert item["translator"] == ""
+    assert item["search_title"] == "Солдаты вернулись"
+
+
+def test_surname_only_translator_still_works():
+    """Одиночная фамилия без имени — прежнее поведение не ломается."""
+    item = _single("Сонет. Перевод Мозолькова")
+    assert item["translator"] == "Мозольков"
+
+
 def test_single_page_not_half_eaten():
     """«с. 46» извлекается целиком: раньше trailing-page regex съедал
     только «. 46», оставляя мусор «Телепатия, с» в поисковом запросе."""

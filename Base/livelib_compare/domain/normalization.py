@@ -25,9 +25,10 @@ from config import (
     RE_SPACED_YEAR_PREFIX,
     RE_TRAILING_PAGE,
     RE_TRANSLATOR,
+    RE_TRANSLATOR_UNKNOWN,
 )
 
-from .scoring import surname_to_nominative
+from .scoring import surname_to_nominative, translator_full_name_to_nominative
 
 
 
@@ -328,12 +329,19 @@ def normalize_content_list(raw_text):
         tr_match = RE_TRANSLATOR.search(cleaned)
         if tr_match:
             raw_name = tr_match.group(1).strip()
-            # Extract surname: strip initials like "П." or "Л." even if
-            # glued to surname without space (e.g. "Л.Шапиро")
-            surname_raw = re.sub(r"^(?:[А-ЯЁA-Z]\.\s*)+", "", raw_name)
-            if not surname_raw:
-                surname_raw = raw_name.split()[-1]
-            translator = surname_to_nominative(surname_raw)
+            second_word = (tr_match.group(2) or "").strip() if tr_match.lastindex and tr_match.lastindex >= 2 else ""
+            has_initials = bool(re.match(r"^(?:[А-ЯЁA-Z]\.)", raw_name))
+            if second_word and not has_initials:
+                # полное имя в родительном падеже «Евгения Мозолькова» —
+                # склоняются обе части, род фамилии от имени (22.12.2026)
+                translator = translator_full_name_to_nominative(raw_name, second_word)
+            else:
+                # Extract surname: strip initials like "П." or "Л." even if
+                # glued to surname without space (e.g. "Л.Шапиро")
+                surname_raw = re.sub(r"^(?:[А-ЯЁA-Z]\.\s*)+", "", raw_name)
+                if not surname_raw:
+                    surname_raw = raw_name.split()[-1]
+                translator = surname_to_nominative(surname_raw)
             # Remove the whole ". Перевод ..." segment from cleaned text
             # so it doesn't leak into title / search_title
             start = tr_match.start()
@@ -343,6 +351,17 @@ def normalize_content_list(raw_text):
             if start > 0 and cleaned[start - 1] == ".":
                 start -= 1
             cleaned = cleaned[:start].strip()
+        else:
+            # «Перевод неизвестного» — персоналии нет, поле пустое, но хвост
+            # в название утекать не должен (книга «Последняя осень», 22.12.2026)
+            m_unk = RE_TRANSLATOR_UNKNOWN.search(cleaned)
+            if m_unk:
+                start = m_unk.start()
+                if start > 0 and cleaned[start - 1] == " ":
+                    start -= 1
+                if start > 0 and cleaned[start - 1] == ".":
+                    start -= 1
+                cleaned = cleaned[:start].strip()
 
         # ── Phase 3: extract author ──
         author = ""

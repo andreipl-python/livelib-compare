@@ -64,6 +64,44 @@ def surname_to_nominative(surname):
     return surname
 
 
+def _gent_word_to_nominative(word, gender=None):
+    """Одно слово из родительного падежа в именительный.
+
+    Контекст «Перевод X» — почти всегда родительный падеж, поэтому разбор
+    с 'gent' предпочтителен: «Евгения» — это мужское «Евгений» в родительном,
+    а не женское имя в именительном (женское было бы «Евгении»). gender —
+    согласование рода для фамилии-адъектива: «Бароновского» склоняется
+    и как мужская, и как средняя форма, род берётся от имени.
+    """
+    morph = _get_morph()
+    gent_parses = [p for p in morph.parse(word) if "gent" in p.tag]
+    if gender:
+        gendered = [p for p in gent_parses if gender in p.tag]
+        if gendered:
+            gent_parses = gendered
+    for p in gent_parses:
+        nom = p.inflect({"nomn"})
+        if nom:
+            out = nom.word
+            if word[0].isupper():
+                out = out[0].upper() + out[1:]
+            gender = "masc" if "masc" in p.tag else "femn" if "femn" in p.tag else None
+            return out, gender
+    return surname_to_nominative(word), None
+
+
+def translator_full_name_to_nominative(first, second):
+    """Полное имя переводчика из родительного падежа в именительный.
+
+    «Евгения Мозолькова» → «Евгений Мозольков»: обе части склоняются,
+    род фамилии согласуется с родом имени (22.12.2026 — книга
+    «Последняя осень», полные имена вместо библиографических инициалов).
+    """
+    first_nom, gender = _gent_word_to_nominative(first)
+    second_nom, _ = _gent_word_to_nominative(second, gender=gender)
+    return first_nom + " " + second_nom
+
+
 def fuzzy_surname_match(surname, text):
     """Check if surname fuzzy-matches any word in text.
 
