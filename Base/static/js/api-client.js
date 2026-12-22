@@ -192,6 +192,13 @@ window.LLC = window.LLC || {};
         normalizeContent(body) {
             return request('/normalize_content', { method: 'POST', body: body });
         },
+        // ── импорт содержания из расширения fantlab ──
+        importContentPending() {
+            return request('/api/import_content/pending', { method: 'GET' });
+        },
+        importContentTake() {
+            return request('/api/import_content/pending', { method: 'POST' });
+        },
         contentSnapshots(body) {
             return request('/content_snapshots', { method: 'POST', body: body });
         },

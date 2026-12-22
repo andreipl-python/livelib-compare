@@ -1647,6 +1647,53 @@
     "Загрузка сохранённого индекса серии"
    ],
    "discrepancies": []
+  },
+  {
+   "path": "/api/import_content",
+   "methods": [
+    "POST"
+   ],
+   "kind": "json",
+   "request_json_keys": {
+    "source": "string источник (fantlab)",
+    "source_url": "string страница издания fantlab",
+    "book_title": "string название издания",
+    "book_authors": "array авторов издания",
+    "items": "array структурированных пунктов {kind, author, title, work_type, translators[], pages}"
+   },
+   "success_response_keys": {
+    "ok": "true",
+    "accepted": "число принятых пунктов"
+   },
+   "error_response_keys": {
+    "ok": "false",
+    "error": "validation message"
+   },
+   "frontend_callers": [
+    "chrome extension background.js"
+   ],
+   "task_type": null,
+   "discrepancies": [],
+   "notes": []
+  },
+  {
+   "path": "/api/import_content/pending",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "kind": "json",
+   "request_json_keys": {},
+   "success_response_keys": {
+    "pending": "object|null: status (searching|book_not_found), book_url, task_id, items, candidates"
+   },
+   "error_response_keys": {},
+   "frontend_callers": [
+    "static/js — опрос ожидающего импорта (POST = забрать и очистить)"
+   ],
+   "task_type": null,
+   "discrepancies": [],
+   "notes": []
   }
  ]
 }

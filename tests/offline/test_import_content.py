@@ -3,6 +3,10 @@
 import sys
 import os
 
+import pytest
+
+pytestmark = pytest.mark.offline
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "Base"))
 
 from livelib_compare.domain.fantlab_import import convert_items
