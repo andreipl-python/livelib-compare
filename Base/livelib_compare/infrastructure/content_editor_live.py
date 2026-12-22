@@ -726,16 +726,31 @@ class ContentEditor:
                     f"не найдена в содержании — связка не проверена"
                 )
                 return
-            resp = self.page.context.request.get(
-                f"https://www.livelib.ru/work/{work_id}", timeout=15000
+            # загрузка страницы произведения — ТОЛЬКО изнутри браузерной
+            # страницы (fetch в контексте редактора): служебный
+            # context.request.get не проходит ddos-guard и получает 403
+            # даже с cookies браузера (боевой прогон 22.12.2026 — все 22
+            # верификации слепые). fetch из page.evaluate идёт с полным
+            # браузерным fingerprint и clearance-cookies — same-origin,
+            # навигация редактора не затрагивается
+            result = self.page.evaluate(
+                """async (url) => {
+                  try {
+                    const r = await fetch(url, {credentials: 'include'});
+                    return {status: r.status, text: r.ok ? (await r.text()) : ''};
+                  } catch (e) {
+                    return {status: 0, text: ''};
+                  }
+                }""",
+                f"https://www.livelib.ru/work/{work_id}",
             )
-            if not resp.ok:
+            if not result.get("text"):
                 self.log_queue.put(
                     f"  [!] Верификация автора: страница произведения недоступна "
-                    f"(HTTP {resp.status}) — связка не проверена"
+                    f"(HTTP {result.get('status', 0)}) — связка не проверена"
                 )
                 return
-            body = resp.text()
+            body = result["text"]
             if f"/author/{expected_id}" not in body:
                 self.log_queue.put(
                     f"  [!][!] КРИТИЧНО: произведение {title[:40]!r} создано, но "
