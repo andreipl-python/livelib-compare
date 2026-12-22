@@ -93,6 +93,34 @@ def test_ddos_headless_exhausted_raises_and_emits_failed():
     assert events[-1]["stage"] == "ddos_guard"
 
 
+def test_ratelimit_interactive_nudges_when_content_clean_but_url_stuck():
+    """Инцидент 22.12.2026: rate-limit истёк сам, captcha-URL отдаёт
+    нормальную страницу без редиректа — URL-признак «ratelimitcaptcha»
+    держит цикл ожидания вечно, хотя контент здоров. Страж обязан сам
+    перезагрузить страницу (ровно то, что пользователь делал руками)
+    и выйти из ожидания, когда URL отпускает."""
+    events = []
+    guard = make_guard(events)
+
+    class StuckUrlPage(FakePage):
+        def __init__(self):
+            big = "<html><body>" + "нормальный контент страницы поиска " * 2000 + "</body></html>"
+            super().__init__([big] * 60, url="https://www.livelib.ru/ratelimitcaptcha")
+            self._big = big
+
+        def reload(self, wait_until=None, timeout=None):
+            super().reload(wait_until=wait_until, timeout=timeout)
+            # после перезагрузки сервер отпускает URL — как в боевом инциденте
+            self.url = "https://www.livelib.ru/"
+
+    page = StuckUrlPage()
+    html = guard.fetch(page, "https://www.livelib.ru/ratelimitcaptcha", interactive=True)
+    assert page.reload_count >= 1, "страж обязан перезагрузить застрявшую страницу сам"
+    assert "нормальный контент" in html
+    assert events[-1]["stage"] == "ratelimit_captcha"
+    assert events[-1]["result"] == "recovered"
+
+
 def test_ratelimit_headless_raises_immediately():
     events = []
     guard = make_guard(events)

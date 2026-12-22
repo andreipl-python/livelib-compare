@@ -270,10 +270,13 @@ class NavigationGuard:
                 )
                 raise CaptchaRequired("RateLimitCaptcha")
             self.log_queue.put(
-                "[*] Ожидаю верификацию в окне браузера (пройдите капчу/проверку)..."
+                "[*] Ожидаю проверку в окне браузера: если есть капча — "
+                "пройдите её, если страница обычная — ничего делать не нужно, "
+                "проверка снимется автоматически"
             )
             t0 = time.time()
             outcome = "recovered"
+            nudges = 0
             while time.time() - t0 < 300:
                 if cancel_event is not None and cancel_event.is_set():
                     outcome = "cancelled"
@@ -290,6 +293,28 @@ class NavigationGuard:
                     break
                 if not page_is_blocked(pw_page, html):
                     break
+                # rate-limit может истечь сам: captcha-URL начинает отдавать
+                # нормальную страницу БЕЗ редиректа, и URL-признак
+                # «ratelimitcaptcha» держит это ожидание вечно, хотя контент
+                # здоров (инцидент 22.12.2026 — пользователь снимал состояние
+                # ручной перезагрузкой). Если контент чист от маркеров блока
+                # и достаточно большой — перезагружаем сами: после reload
+                # сервер отпускает URL. Маркеры в html — надёжный признак
+                # настоящей капчи, тогда reload бессмысленен и вреден.
+                if (
+                    nudges < 2
+                    and html
+                    and len(html) > 30000
+                    and not is_blocked_html(html)
+                ):
+                    nudges += 1
+                    self.log_queue.put(
+                        "[*] Страница выглядит пройденной — обновляю её для снятия проверки..."
+                    )
+                    try:
+                        pw_page.reload(wait_until="domcontentloaded", timeout=30000)
+                    except Exception:
+                        pass
             self._emit(
                 "ratelimit_captcha",
                 outcome,

@@ -160,7 +160,10 @@ class ContentSnapshotStore:
             name = os.path.basename(path)
             if not name.startswith("snapshot-"):
                 continue
-            if book_url and _book_slug(book_url) not in name:
+            # префиксное совпадение slug-должности: подстрока «111» искала по
+            # всему имени файла включая timestamp и ловила чужие книги, когда
+            # микросекунды содержали цифры slug — флаки гейта (22.12.2026)
+            if book_url and not name.startswith(f"snapshot-{_book_slug(book_url)}-"):
                 continue
             data = self.load(path)
             if not data or data.get("kind") != "content_snapshot":
