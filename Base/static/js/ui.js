@@ -528,8 +528,12 @@ const dt={
             +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям в списке" aria-label="Применить этот язык ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
             +`</div>`;
     },
-    editable:function(html,emptyLabel){
-        return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+'<span class="pen" aria-hidden="true">&#9998;</span>';
+    editable:function(html,emptyLabel,extra){
+        // карандаш и доп.контент (пиктограмма размножения переводчика) — в
+        // nowrap-обёртке: в узкой колонке длинное значение переносится, и без
+        // обёртки карандаш с пиктограммой разъезжаются на разные строки
+        const pen='<span class="pen" aria-hidden="true">&#9998;</span>';
+        return (html||`<span class="cell-empty">${emptyLabel||'добавить'}</span>`)+`<span class="cell-tools">${pen}${extra||''}</span>`;
     },
     /* текст разделителя */
     sep:function(text){return `<span class="sep-title">———${text||''}———</span>`},

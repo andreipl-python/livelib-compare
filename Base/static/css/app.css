@@ -608,6 +608,7 @@
         .dt td.cell-edit{cursor:pointer}
         .dt td.cell-edit:hover{box-shadow:inset 0 0 0 1px var(--border)}
         .cell-edit .pen{margin-left:5px;font-size:11px;color:var(--text-dim);opacity:.45;transition:opacity .15s}
+        .cell-tools{white-space:nowrap}
         /* размножение переводчика «вниз» — неброская серая пиктограмма вровень
            с карандашом, а не чёрная кнопка с рамкой: действие вспомогательное,
            не должно шуметь в каждой строке (разбор 22.12.2026) */

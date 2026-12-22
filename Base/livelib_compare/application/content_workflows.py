@@ -1579,7 +1579,13 @@ def _search_item_cascade(
                 if o["value"] == work_id:
                     best = o
                     break
-        # кэш: подтверждённое ранее соответствие в этой выдаче
+        # кэш: подтверждённое АРХИВАРИУСОМ ранее соответствие в этой выдаче.
+        # Пишется только с экрана премодерации (source=«confirmed»), поэтому
+        # доверие безусловное: архивариус часто выбирает именно слабо
+        # скорящиеся варианты, и валидация скорингом сломала бы сам смысл
+        # памяти решений. Автозаписи убраны 22.12.2026 — они не экономили
+        # ни одного запроса и лишь закрепляли ошибки скоринга (ядовитое
+        # «Счастье»→Дмитрий Дударев переживало фиксы скоринга)
         if not best and cached_wid:
             for o in scored:
                 if o["value"] == cached_wid:
@@ -1590,15 +1596,9 @@ def _search_item_cascade(
                     break
 
         if best:
-            if cached_wid is None and best["score"] >= 1000:
-                try:
-                    from livelib_compare.infrastructure.match_cache import (
-                        get_match_cache,
-                    )
-
-                    get_match_cache().put(score_title, filter_author, best["value"])
-                except Exception:
-                    pass
+            # автозапись в match_cache убрана 22.12.2026: кэш — память решений
+            # Архивариуса, а не автоматики; авто-записи не экономили запросов
+            # (кэш-хит проверяется после выдачи) и закрепляли ошибки скоринга
             return scored, best
 
     if not succeeded and query_errors:

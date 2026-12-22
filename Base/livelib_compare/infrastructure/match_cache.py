@@ -96,12 +96,20 @@ class MatchCache:
             pass
 
     def get(self, title, author):
-        """work_id по ключу или None. Обновляет hit-count и ts (LRU)."""
+        """work_id по ключу или None. Обновляет hit-count и ts (LRU).
+
+        Доверие только записям с source=«confirmed» — решениям Архивариуса
+        на экране премодерации. Записи без пометки происхождения — наследие
+        эпохи автокэширования (до 22.12.2026), непроверенная смесь верных и
+        ошибочных совпадений: различить их нельзя, поэтому они инертны.
+        Файл при этом не удаляется — новые подтверждения пишутся поверх."""
         key = make_key(title, author)
         with self._lock:
             self._load()
             entry = self._entries.get(key)
             if not entry:
+                return None
+            if entry.get("source") != "confirmed":
                 return None
             work_id = entry.get("work_id")
             if not work_id:
@@ -111,8 +119,10 @@ class MatchCache:
             self._save_locked()
             return str(work_id)
 
-    def put(self, title, author, work_id, matched_text=""):
-        """Запоминает соответствие. Пустые title/work_id игнорируются."""
+    def put(self, title, author, work_id, matched_text="", source="confirmed"):
+        """Запоминает соответствие. Пустые title/work_id игнорируются.
+
+        source — происхождение записи; читаются только «confirmed»."""
         if not (title or "").strip() or not str(work_id or "").strip():
             return
         key = make_key(title, author)
@@ -126,6 +136,7 @@ class MatchCache:
                 "matched_text": (matched_text or "")[:200],
                 "ts": time.time(),
                 "hits": int(existing.get("hits", 0)) if existing else 0,
+                "source": source,
             }
             self._evict_locked()
             self._save_locked()

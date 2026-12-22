@@ -98,7 +98,7 @@ function renderContentPreview(){
             +`<td class="c-num">${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
             +`<td id="cnt-cell-${i}" class="cell-edit" data-action="edit-content-item" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${type==='work'||type==='new'?contentAuthorLine(it,i):''}${type==='new'?D.newWorkFields(it,i):''}</td>`
-            +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''))+(it.translator?`<button class="tr-down" data-action="apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
+            +(showTr?`<td id="cnt-tr-${i}" class="cell-edit c-dim" data-action="edit-translator" data-arg="${i}">${D.editable(escHtml(it.translator||''),null,it.translator?`<button class="tr-down" data-action="apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
             +`<td id="cnt-pg-${i}" class="cell-edit c-dim" data-action="edit-pages" data-arg="${i}" title="Страницы в сборнике, например 9-10">${D.editable(escHtml(it.pages||''))}</td>`
             +`<td class="c-center">${D.seg('content-set-type',i,type)}</td>`
             +`<td class="c-actions">${D.ib('insert-content-item',i,'plus','Вставить строку ниже','ib-accent')}${D.ib('remove-content-item',i,'x','Удалить строку','ib-red')}</td>`

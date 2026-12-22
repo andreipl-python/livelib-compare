@@ -1174,29 +1174,15 @@ class ContentEditor:
         return options_list, None, winning_query
 
     def _cache_confident_match(self, score_title, filter_author, best, strict_author):
-        """Запись confident auto-match в кэш (LLC-094).
+        """Автозапись в match_cache отключена 22.12.2026.
 
-        Порог зеркалит strict-семантику: score >= CONFIDENT_THRESHOLD
-        практически гарантирует совпавшего автора (author bonus доминирует).
-        Слабые positive matches без strict-порога не кэшируются — риск
-        закрепить ошибочное соответствие.
+        Кэш — память решений Архивариуса с экрана премодерации, а не
+        автоматики: авто-записи не экономили ни одного запроса (кэш-хит
+        проверяется уже после получения выдачи) и закрепляли ошибки скоринга
+        намертво — ошибочное «Счастье»→Дмитрий Дударев пережило исправление
+        самого скоринга. Оставлена как no-op, чтобы не трогать вызовы.
         """
-        try:
-            from livelib_compare.infrastructure.match_cache import (
-                CONFIDENT_THRESHOLD,
-                get_match_cache,
-            )
-
-            if not best or best.get("score", 0) < CONFIDENT_THRESHOLD:
-                return
-            get_match_cache().put(
-                score_title,
-                filter_author,
-                best.get("value", ""),
-                matched_text=best.get("text", ""),
-            )
-        except Exception:
-            pass
+        return
 
     def find_by_work_id(self, work_id):
         """Find option with matching work_id (data-value). Returns index or None."""
