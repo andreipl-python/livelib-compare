@@ -631,6 +631,11 @@
         .nw-all{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:22px;padding:2px 0;background:var(--surface);color:var(--text-dim);border:1px solid var(--border);border-radius:5px;cursor:pointer}
         .nw-all svg{width:12px;height:12px}
         .nw-all:hover{color:var(--accent);border-color:var(--accent)}
+        /* пиктограмма отвергнутых скорингом вариантов у бейджа уверенности —
+           неброская: решение уже принято скорингом, это лишь вход для перепроверки */
+        .pm-opts-ico{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:5px;padding:0;background:none;border:none;color:var(--text-dim);opacity:.55;cursor:pointer;vertical-align:middle}
+        .pm-opts-ico svg{width:12px;height:12px}
+        .pm-opts-ico:hover{opacity:1;color:var(--accent)}
         .seg button:disabled{cursor:default;opacity:.5}
         /* иконки-кнопки действий строки */
         .ib{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:6px;background:none;color:var(--text-dim);cursor:pointer;vertical-align:middle;transition:background .15s,color .15s}

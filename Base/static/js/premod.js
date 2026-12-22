@@ -179,7 +179,10 @@ function premodBestHtml(i){
     const best=r&&r.best_match;
     if(!best)return '';
     let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best))}`;
-    if(r.options&&r.options.length>1)h+=`<button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Другие варианты (${r.options.length-1})</button>`;
+    // отвергнутые скорингом варианты при совпадении — маленькая серая
+    // пиктограмма у бейджа, а не большая синяя ссылка: основной сценарий —
+    // доверие скорингу, но Архивариус может заглянуть и перепроверить
+    if(r.options&&r.options.length>1)h+=`<button class="pm-opts-ico" data-action="premod-toggle-options" data-arg="${i}" title="Отвергнутые скорингом варианты (${r.options.length-1}) — показать для проверки" aria-label="Отвергнутые скорингом варианты (${r.options.length-1})">${LLC.ui.dt.icons.list}</button>`;
     // ручной выбор из отвергнутых вариантов обратим: возврат к «не найдено»
     if(r._manualPick)h+=`<button class="link-btn" data-action="premod-reset-pick" data-arg="${i}" title="Сбросить выбор — строка снова будет записана текстом">отменить выбор</button>`;
     return h+'</div>';
