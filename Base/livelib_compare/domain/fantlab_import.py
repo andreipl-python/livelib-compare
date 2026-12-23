@@ -8,14 +8,17 @@
 """
 import re
 
-from .normalization import FORM_WORD_TO_ID
+from .normalization import FORM_WORD_TO_ID, fold_homoglyph_words
 
 _PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
 _WS_RE = re.compile(r"\s+")
 
 
 def _clean(text):
-    return _WS_RE.sub(" ", (text or "").strip())
+    # складирование омоглифов раскладки прямо здесь: fantlab местами хранит
+    # имена/названия с латинскими буквами-двойниками (инцидент 23.12.2026 —
+    # «Баравiкова» с латинской i), и опечатка ломала строгий author-фильтр
+    return fold_homoglyph_words(_WS_RE.sub(" ", (text or "").strip()))
 
 
 def convert_items(raw_items):

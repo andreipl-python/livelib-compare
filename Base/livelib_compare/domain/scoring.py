@@ -109,8 +109,13 @@ def fuzzy_surname_match(surname, text):
     """
     if not surname or len(surname) < 2:
         return False
-    surname = surname.replace("ё", "е")
-    text = text.replace("ё", "е")
+    # омоглифы раскладки — защитное складирование на случай данных, не
+    # прошедших normalization (инцидент 23.12.2026: «Баравiкова» с латинской
+    # i против «Баравікова» на сайте — strict-фильтр отклонял верный вариант)
+    from livelib_compare.domain.normalization import fold_homoglyph_words
+
+    surname = fold_homoglyph_words(surname).replace("ё", "е")
+    text = fold_homoglyph_words(text).replace("ё", "е")
 
     # Very short surnames (2 chars, e.g. "По") — exact word match only
     if len(surname) == 2:
@@ -234,6 +239,14 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     """
     breakdown = []
     s = 0
+    # защитное складирование омоглифов: опечатка раскладки может сидеть
+    # и в данных сайта, не только в источнике (см. fuzzy_surname_match)
+    from livelib_compare.domain.normalization import fold_homoglyph_words
+
+    txt = fold_homoglyph_words(txt)
+    s_title = fold_homoglyph_words(s_title)
+    f_author = fold_homoglyph_words(f_author)
+    full_author = fold_homoglyph_words(full_author)
     t = txt.lower().replace("ё", "е")
     st = s_title.lower().replace("ё", "е")
 

@@ -142,3 +142,35 @@ def test_exact_short_title_still_strong():
     title_pts = sum(p for c, p, _n in r["breakdown"] if c == "title")
     assert title_pts >= 500
 
+
+
+def test_latin_homoglyph_in_surname_not_rejected():
+    """Инцидент 23.12.2026: fantlab хранит «Баравiкова» с латинской i (U+0069),
+    LiveLib — с кириллической і. Strict-фильтр отклонял единственный
+    правильный вариант, премодерация предлагала создать дубль."""
+    txt = "Раіса Баравікова. «Казімір — сын Ягайлы + Насця з 8 «Б» = каханне» , повесть"
+    r = score_content_option_detailed(
+        txt, "Казімір — сын Ягайлы + Насця з 8 «Б» = каханне",
+        "Баравiкова", strict_author=True, full_author="Раiса Баравiкова",
+    )
+    assert r["score"] >= 1000, r["breakdown"]
+
+
+def test_pure_latin_words_not_folded():
+    """Лацінка и английские названия — легитимная латиница, не опечатка."""
+    from livelib_compare.domain.normalization import fold_homoglyph_words
+    assert fold_homoglyph_words("Kazimir") == "Kazimir"
+    assert fold_homoglyph_words("Harry Potter") == "Harry Potter"
+    # а смешанное слово — всегда опечатка раскладки
+    assert fold_homoglyph_words("Баравiкова") == "Баравікова"
+
+
+def test_fantlab_convert_folds_homoglyphs():
+    """convert_items чистит автора с латинской i до записи в item — опечатка
+    не должна уезжать ни в поиск, ни в создание произведения (новый автор-дубль)."""
+    from livelib_compare.domain.fantlab_import import convert_items
+    items = convert_items([{
+        "kind": "work", "author": "Раiса Баравiкова",
+        "title": "Казімір — сын Ягайлы", "work_type": "повесть", "line": "x",
+    }])
+    assert items[0]["author"] == "Раіса Баравікова"

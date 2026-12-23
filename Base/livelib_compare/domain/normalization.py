@@ -31,6 +31,39 @@ from config import (
 from .scoring import surname_to_nominative, translator_full_name_to_nominative
 
 
+# Латинские буквы, визуально совпадающие с кириллическими. Слово, в котором
+# смешаны обе азбуки, — всегда опечатка раскладки (инцидент 23.12.2026:
+# fantlab хранит «Баравiкова» с латинской i, LiveLib — с кириллической і;
+# strict-фильтр автора отклонял единственный правильный вариант, а при
+# создании произведения опечатанное имя породило бы НОВОГО автора-дубля).
+_HOMOGLYPH_TABLE = str.maketrans({
+    "a": "а", "c": "с", "e": "е", "i": "і", "o": "о", "p": "р", "x": "х", "y": "у",
+    "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "I": "І", "K": "К",
+    "M": "М", "O": "О", "P": "Р", "T": "Т", "X": "Х",
+})
+_CYRILLIC_RE = re.compile(r"[А-Яа-яЁёІіЎў]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def fold_homoglyph_words(text):
+    """Складировать латинские омоглифы в кириллицу внутри смешанных слов.
+
+    Чисто латинские слова (лацінка «Kazimir», английские названия) не
+    трогаем — там латиница легитимна. Складываются только омоглифы:
+    латинская буква без кириллического двойника (f, d, q…) остаётся как есть.
+    """
+    if not text or not _LATIN_RE.search(text) or not _CYRILLIC_RE.search(text):
+        return text
+
+    def _fold_word(m):
+        word = m.group(0)
+        if _CYRILLIC_RE.search(word) and _LATIN_RE.search(word):
+            return word.translate(_HOMOGLYPH_TABLE)
+        return word
+
+    return re.sub(r"[A-Za-zА-Яа-яЁёІіЎў]+", _fold_word, text)
+
+
 
 def guess_work_lang(*texts):
     """Угадывание языка произведения по характерным буквам (21.12.2026).
@@ -526,6 +559,15 @@ def normalize_content_list(raw_text):
             warnings.append(
                 "строка начинается похожим на автора образцом, но автор не распознан"
             )
+
+        # омоглифы раскладки — см. fold_homoglyph_words: складываем до
+        # записи в item, чтобы опечатка не уехала ни в поиск, ни в создание
+        author = fold_homoglyph_words(author)
+        title = fold_homoglyph_words(title)
+        search_clean = fold_homoglyph_words(search_clean)
+        score_title = fold_homoglyph_words(score_title)
+        search_alt = fold_homoglyph_words(search_alt)
+        translator = fold_homoglyph_words(translator)
 
         items.append(
             {
