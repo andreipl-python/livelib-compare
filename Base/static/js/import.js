@@ -67,6 +67,14 @@ window.LLC = window.LLC || {};
             }[pending.not_found_reason] || 'книга не нашлась на LiveLib';
             err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
                 + '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.';
+            if (pending.search_blocked) {
+                // поисковые запросы упали (ddos-guard/VPN) — ноль похожих здесь
+                // ничего не доказывает: книга может существовать (23.12.2026)
+                err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — LiveLib '
+                    + 'блокирует поисковые запросы с этого компьютера (обычно из-за VPN), поэтому '
+                    + 'проверить, есть ли книга, не удалось. Отключите VPN и нажмите кнопку на fantlab '
+                    + 'ещё раз — иначе легко создать дубликат существующей книги.';
+            }
             err.dataset.importOwned = '1';
         }
         clearImportArtifacts();

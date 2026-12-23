@@ -29,10 +29,20 @@ def _split_title(title):
     return "", title.strip()
 
 
-def find_books(query, session=None, max_results=10):
-    """Издания по запросу: [{url, author, title}]. Пусто при любой сетевой ошибке."""
+def find_books_verbose(query, session=None, max_results=10):
+    """Издания по запросу с различением «пусто» и «поиск недоступен».
+
+    Возвращает {"hits": [{url, author, title}], "error": None | str}.
+    error — "network" при сетевом сбое, "http_<код>" при не-200 ответе
+    (ddos-guard/ratelimit LiveLib отвечает 404 — инцидент 23.12.2026:
+    голая сессия молча возвращала [], и контур импорта предлагал создать
+    книгу, которая на самом деле существует).
+    """
     sess = session or requests.Session()
-    sess.headers.setdefault("User-Agent", LIVELIB_UA)
+    headers = getattr(sess, "headers", None)
+    if headers is not None:
+        # BrowserSearchSession headers не имеет — UA там задаёт сам браузер
+        headers.setdefault("User-Agent", LIVELIB_UA)
     # именно /find/books/ — общая лента /find/ урезана и не содержит
     # части книг (24.12.2026: свежесозданная «Вясёлка» была только на вкладке);
     # ISBN-запросы на вкладке «Книги» работают так же, в обеих формах
@@ -40,9 +50,9 @@ def find_books(query, session=None, max_results=10):
     try:
         resp = sess.get(url, timeout=15)
     except requests.RequestException:
-        return []
+        return {"hits": [], "error": "network"}
     if resp.status_code != 200:
-        return []
+        return {"hits": [], "error": "http_%d" % resp.status_code}
     out = []
     seen = set()
     for href, title in _BLOCK_RE.findall(resp.text):
@@ -57,4 +67,9 @@ def find_books(query, session=None, max_results=10):
         })
         if len(out) >= max_results:
             break
-    return out
+    return {"hits": out, "error": None}
+
+
+def find_books(query, session=None, max_results=10):
+    """Издания по запросу: [{url, author, title}]. Пусто при любой сетевой ошибке."""
+    return find_books_verbose(query, session=session, max_results=max_results)["hits"]

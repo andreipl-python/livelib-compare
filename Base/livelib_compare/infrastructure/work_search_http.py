@@ -402,9 +402,27 @@ class BrowserSearchSession:
         return self._Resp(result["status"], result["text"])
 
     def get(self, url, timeout=None):
-        # warmup для browser-сессии не нужен: страница уже на livelib,
-        # cookies живут в самом браузере — отвечаем успешным пустым shim
-        return self._Resp(200, "")
+        """GET через fetch() в контексте страницы — same-origin, как из браузера.
+
+        Раньше был успешным пустым shim под нужды _warmup; настоящий GET
+        понадобился контуру импорта fantlab: поиск изданий /find/books/
+        при заблокированном HTTP (23.12.2026). Для warmup лишний fetch
+        главной безвреден.
+        """
+        page = self._ensure_page()
+        result = page.evaluate(
+            """async (url) => {
+                try {
+                    const resp = await fetch(url, {credentials: 'include'});
+                    const text = await resp.text();
+                    return {status: resp.status, text};
+                } catch (e) {
+                    return {status: 0, text: String(e)};
+                }
+            }""",
+            url,
+        )
+        return self._Resp(result["status"], result["text"])
 
     def close(self):
         try:
@@ -640,15 +658,24 @@ def _refresh_clearance_inner(log_queue, cancel_event):
                     return False
                 page.wait_for_timeout(2000)
                 continue
-            # страница распознана как challenge: nudge только маленькому
-            # interstitial, перезагрузка нормальной страницы бессмысленна
-            # и вредна (инцидент 21.12.2026 — reload здоровой страницы).
+            # страница распознана как challenge — перезагружаем независимо
+            # от размера: большая страница проверки застревает так же, как
+            # маленькая (дефект 23.12.2026: окно висело, пока пользователь
+            # сам не нажимал F5). Единственное исключение — ratelimitcaptcha,
+            # собственная captcha LiveLib: её перезагрузка сбрасывает ввод,
+            # там нужен человек. Здоровая страница сюда не попадает —
+            # _page_passed отвечает True раньше (инцидент 21.12.2026).
             if nudges < 2 and not manual_prompted and _time.time() - t0 >= 12 * (nudges + 1):
                 try:
-                    html_len = len(page.content() or "")
+                    low_html = (page.content() or "").lower()
                 except Exception:
-                    html_len = 0
-                if html_len < 30000:
+                    low_html = ""
+                try:
+                    low_url = (page.url or "").lower()
+                except Exception:
+                    low_url = ""
+                is_captcha = "ratelimitcaptcha" in low_html or "ratelimitcaptcha" in low_url
+                if not is_captcha:
                     nudges += 1
                     log_queue.put("[*] Проверка не движется — перезагружаю страницу...")
                     try:

@@ -59,7 +59,7 @@ def _resolve_impl(payload, items):
     from logging_system import log_info
     from livelib_compare.domain.book_matcher import pick_book
     from livelib_compare.domain.fantlab_import import convert_items
-    from livelib_compare.infrastructure.book_search_http import find_books
+    from livelib_compare.infrastructure.book_search_http import find_books_verbose
     from livelib_compare.infrastructure.import_store import save_pending
 
     converted = convert_items(items)
@@ -87,47 +87,115 @@ def _resolve_impl(payload, items):
         queries.append((core + " " + _surname(authors[0])).strip())
     if core != title:
         queries.append(core)
-    candidates, seen = [], set()
-
-    def _collect(query_list, enough=3):
-        for q in query_list:
-            if not q:
-                continue
-            for c in find_books(q):
-                if c["url"] not in seen:
-                    seen.add(c["url"])
-                    candidates.append(c)
-            if len(candidates) >= enough:
-                break
 
     # ISBN-контур (22.12.2026): при валидном ISBN — он первый и главный.
     # Хит по ISBN точен сам по себе, матчер по названию не нужен; LiveLib
     # может хранить любую из форм 10/13 — ищем обе. Битая контрольная цифра
-    # (опечатка fantlab) = ISBN нет. Похожие по названию собираются всегда,
-    # но только для выбора архивариусом — не для автоматического решения.
+    # (опечатка fantlab) = ISBN нет.
     from livelib_compare.domain.isbn import both_forms, valid_checksum
 
     isbn = (payload.get("isbn") or "").strip()
-    isbn_hit = None
-    isbn_rejected = False
-    if isbn:
-        if valid_checksum(isbn):
-            forms = both_forms(isbn)
-            for form in forms:
-                hits = find_books(form, max_results=2)
-                if hits:
-                    isbn_hit = hits[0]
+    isbn_rejected = bool(isbn) and not valid_checksum(isbn)
+
+    def _collect_all(sess):
+        """Весь каскад (ISBN + похожие) через одну сессию.
+
+        Возвращает (isbn_hit, candidates, errors). Вынесено ради двухэтапной
+        схемы: сначала HTTP с cookies профиля, при блокировке — тот же
+        каскад внутри браузера (инцидент 23.12.2026).
+        """
+        errors = [0]
+
+        def _search(query, max_results=10):
+            res = find_books_verbose(query, session=sess, max_results=max_results)
+            if res["error"]:
+                errors[0] += 1
+                log_info("импорт fantlab: запрос «%s» — ошибка %s" % (query, res["error"]))
+            return res["hits"]
+
+        candidates, seen = [], set()
+
+        def _collect(query_list, enough=3):
+            for q in query_list:
+                if not q:
+                    continue
+                for c in _search(q):
+                    if c["url"] not in seen:
+                        seen.add(c["url"])
+                        candidates.append(c)
+                if len(candidates) >= enough:
                     break
-            if isbn_hit is None:
+
+        hit = None
+        if isbn and not isbn_rejected:
+            for form in both_forms(isbn):
+                hits = _search(form, max_results=2)
+                if hits:
+                    hit = hits[0]
+                    break
+            if hit is None:
                 # похожие по названию+автору — только для ВЫБОРА архивариусом:
                 # у книги на LiveLib ISBN может быть не заполнен, но это может
                 # быть и другое издание того же произведения (23.12.2026)
                 _collect(queries)
         else:
-            isbn_rejected = True
             _collect(queries)
-    else:
-        _collect(queries)
+        return hit, candidates, errors[0]
+
+    # Этап 1 — HTTP с cookies браузерного профиля: голый requests ddos-guard
+    # блокирует (404 на всё), и поиск молча возвращает ноль кандидатов —
+    # инцидент 23.12.2026: «Полесские были» есть на LiveLib, а контур
+    # предлагал создать новую книгу. Та же механика, что у контура поиска
+    # произведений: headless-подъём профиля на секунды только ради cookie-
+    # хранилища. Профиль занят (идёт заполнение) → cookies пусты → голая
+    # сессия → почти наверняка эскалация в браузер.
+    http_session = None
+    try:
+        from livelib_compare.application.series_workflows import fetch_livelib_session_data
+        from livelib_compare.infrastructure.work_search_http import _warmup, make_session
+
+        cookies, ua = fetch_livelib_session_data()
+        if cookies:
+            http_session = make_session(cookies, ua)
+            _warmup(http_session)
+            log_info("импорт fantlab: сессия LiveLib с cookies профиля (%d шт)" % len(cookies))
+    except Exception as exc:
+        log_info("импорт fantlab: cookies профиля не поднялись (%s) — голая сессия" % exc)
+
+    isbn_hit, candidates, query_errors = _collect_all(http_session)
+
+    # Этап 2 — эскалация в браузер: если HTTP бессилен (запросы падают,
+    # ничего не найдено), единственное окружение, которому ddos-guard
+    # доверяет, — сам браузер: fetch() из контекста страницы неотличим от
+    # запросов живого пользователя. Та же механика, что «переезд в браузер»
+    # у контура поиска произведений (инцидент 21.12.2026). Без этого шага
+    # на машине с блокировкой контур ВСЕГДА предлагает создать дубликат.
+    if isbn_hit is None and not candidates and query_errors:
+        log_info("импорт fantlab: HTTP-поиск заблокирован — переезжаю в браузер")
+        browser_sess = None
+        try:
+            from livelib_compare.infrastructure.work_search_http import (
+                BrowserSearchSession,
+            )
+
+            class _LogShim:
+                # BrowserSearchSession хочет log_queue с .put — журналируем
+                def put(self, item, *a, **kw):
+                    log_info("импорт fantlab [browser]: %s" % item)
+
+            browser_sess = BrowserSearchSession(_LogShim())
+            hit2, cand2, err2 = _collect_all(browser_sess)
+            if hit2 is not None or cand2:
+                isbn_hit, candidates = hit2, cand2
+            query_errors = err2  # статус блокировки — по финальной попытке
+        except Exception as exc:
+            log_info("импорт fantlab: браузерный поиск не поднялся (%s)" % exc)
+        finally:
+            try:
+                if browser_sess is not None:
+                    browser_sess.close()
+            except Exception:
+                pass
     log_info("импорт fantlab: кандидатов %d, isbn-хит %s"
              % (len(candidates), "есть" if isbn_hit else "нет"))
 
@@ -159,11 +227,18 @@ def _resolve_impl(payload, items):
         best, _score = pick_book(title, authors, candidates)
         if best is not None:
             candidates = [best] + [c for c in candidates if c["url"] != best["url"]]
-        log_info("импорт fantlab: ISBN-совпадения нет (%s) — экран выбора, похожих %d"
-                 % (reason, len(candidates)))
+        # ноль найденного при упавших запросах — это не «книги нет», а
+        # «поиск заблокирован»: показать честное предупреждение вместо
+        # уверенного предложения создать дубликат существующей книги
+        search_blocked = bool(query_errors) and not candidates
+        log_info("импорт fantlab: ISBN-совпадения нет (%s) — экран выбора, похожих %d%s"
+                 % (reason, len(candidates),
+                    ", ПОИСК ЗАБЛОКИРОВАН" if search_blocked else ""))
         pending["status"] = "book_not_found"
         pending["not_found_reason"] = reason
         pending["candidates"] = candidates[:5]
+        if search_blocked:
+            pending["search_blocked"] = True
         save_pending(pending)
         return
 

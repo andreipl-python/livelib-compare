@@ -27,14 +27,28 @@ ISBN_HIT = {
 
 @pytest.fixture
 def env(monkeypatch):
-    state = {"saved": None, "launched": [], "isbn_index": {}}
+    state = {"saved": None, "launched": [], "isbn_index": {}, "errors": set()}
+
+    class FakeBrowserSession:
+        """Имитация BrowserSearchSession: браузер проходит ddos-guard."""
+
+        def __init__(self, *a, **kw):
+            state["browser_used"] = True
+
+        def close(self):
+            pass
 
     def fake_find(query, session=None, max_results=10):
+        # блокировка ddos-guard бьёт только HTTP — браузерную сессию
+        # (fake или настоящую) она не касается
+        in_browser = isinstance(session, FakeBrowserSession)
+        if query in state["errors"] and not in_browser:
+            return {"hits": [], "error": "http_404"}
         if query in state["isbn_index"]:
-            return [state["isbn_index"][query]]
+            return {"hits": [state["isbn_index"][query]], "error": None}
         if query[:1].isdigit():
-            return []
-        return [TITLE_HIT]
+            return {"hits": [], "error": None}
+        return {"hits": [TITLE_HIT], "error": None}
 
     class _Tasks:
         def launch_search(self, url, items):
@@ -44,9 +58,19 @@ def env(monkeypatch):
     class _Container:
         content_tasks = _Tasks()
 
-    monkeypatch.setattr(book_search_http, "find_books", fake_find)
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
     monkeypatch.setattr(import_store, "save_pending", lambda p: state.__setitem__("saved", p))
     monkeypatch.setattr(import_routes, "get_container", lambda: _Container())
+    # cookies профиля в офлайн-тестах не поднимаем: иначе headless-запуск
+    # playwright на каждый прогон — секунды на ровном месте
+    import livelib_compare.application.series_workflows as sw
+
+    monkeypatch.setattr(sw, "fetch_livelib_session_data", lambda: ([], ""))
+    # браузерная эскалация — подменённая сессия вместо настоящего chromium
+    import livelib_compare.infrastructure.work_search_http as wsh
+
+    monkeypatch.setattr(wsh, "BrowserSearchSession", FakeBrowserSession)
+    state["browser_used"] = False
     return state
 
 
@@ -93,3 +117,54 @@ def test_invalid_isbn_shows_choice_screen(env):
     assert env["launched"] == []
     assert env["saved"]["not_found_reason"] == "isbn_invalid"
     assert env["saved"]["isbn_rejected"] == "5-7880-0686-5"
+
+
+def test_blocked_http_escalates_to_browser_and_finds(env):
+    """HTTP заблокирован → эскалация в браузер → кандидаты находятся,
+    search_blocked в pending НЕ выставляется (инцидент 23.12.2026:
+    «Полесские были» есть на LiveLib, а контур предлагал создать дубликат)."""
+    env["errors"].update(["Полесские были Борис Саченко", "Полесские были Саченко"])
+    payload = _payload("")
+    payload["book_title"] = "Полесские были"
+    payload["book_authors"] = ["Борис Саченко"]
+    _run(payload)
+    assert env["browser_used"] is True
+    saved = env["saved"]
+    assert saved["candidates"], "браузерный поиск должен вернуть кандидатов"
+    assert "search_blocked" not in saved
+
+
+def test_blocked_everywhere_sets_search_blocked_flag(env):
+    """Запросы падают и в браузере тоже ничего — честный флаг search_blocked:
+    ноль кандидатов здесь не «книги нет», а «проверить не удалось»."""
+    # все запросы падают, браузерная сессия по fake не лечит —
+    # имитация: digits-only ответы пусты, текстовые запросы blocked везде
+    env["errors"].update(["Полесские были Борис Саченко", "Полесские были Саченко"])
+    payload = _payload("")
+    payload["book_title"] = "Полесские были"
+    payload["book_authors"] = ["Борис Саченко"]
+    # ломаем и браузерный путь: fake_find отвечает ошибкой даже в браузере
+    import livelib_compare.infrastructure.book_search_http as bsh
+
+    orig = bsh.find_books_verbose
+
+    def always_blocked(query, session=None, max_results=10):
+        if query in env["errors"]:
+            return {"hits": [], "error": "http_404"}
+        return orig(query, session=session, max_results=max_results)
+
+    # monkeypatch уже отработал в fixture — патчим напрямую на время прогона
+    bsh.find_books_verbose = always_blocked
+    try:
+        _run(payload)
+    finally:
+        bsh.find_books_verbose = orig
+    saved = env["saved"]
+    assert saved.get("search_blocked") is True
+    assert not saved["candidates"]
+
+
+def test_working_http_never_opens_browser(env):
+    """Штатный путь: HTTP отвечает — браузерная эскалация не нужна."""
+    _run(_payload(""))
+    assert env["browser_used"] is False
