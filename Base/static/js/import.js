@@ -68,10 +68,17 @@ window.LLC = window.LLC || {};
             err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
                 + '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.';
         }
+        // повторный импорт/повторный приём события не плодит дубли —
+        // ранее вставленные блоки сносим перед вставкой (23.12.2026: две кнопки)
+        Array.prototype.forEach.call(
+            document.querySelectorAll('.llc-candidates-box,.llc-create-book-btn,.llc-created-book-link'),
+            function (el) { el.remove(); });
+
         // похожие издания из выдачи — вдруг Архивариус узнает нужное вручную
         var cands = pending.candidates || [];
         if (cands.length) {
             var box = document.createElement('div');
+            box.className = 'llc-candidates-box';
             box.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
             var html = '<div style="margin-bottom:6px;color:var(--text-dim)">Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:</div>';
             cands.forEach(function (c) {
@@ -94,7 +101,7 @@ window.LLC = window.LLC || {};
 
         // пайплайн создания: кнопка с предпросмотром всех полей (FANTLAB_INTEGRATION §2)
         var createBtn = document.createElement('button');
-        createBtn.className = 'btn';
+        createBtn.className = 'btn llc-create-book-btn';
         createBtn.style.cssText = 'margin:4px 0 12px;padding:8px 18px';
         createBtn.textContent = 'Создать книгу на LiveLib…';
         createBtn.onclick = function () { openCreateBookDialog(pending); };
@@ -181,6 +188,17 @@ window.LLC = window.LLC || {};
                 return;
             }
             showToast('Книга создана — запускаю поиск содержания');
+            // кнопка создания на экране ввода превращается в ссылку на созданную
+            // книгу — повторный клик по ней не должен плодить дубли в базе LiveLib
+            Array.prototype.forEach.call(document.querySelectorAll('.llc-create-book-btn'), function (btn) {
+                var link = document.createElement('a');
+                link.className = 'llc-created-book-link';
+                link.href = data.book_url;
+                link.target = '_blank';
+                link.style.cssText = 'display:inline-block;margin:4px 0 12px;color:var(--accent,#7aa2f7)';
+                link.textContent = 'Книга создана на LiveLib — открыть ↗';
+                btn.parentNode.replaceChild(link, btn);
+            });
             var urlInput = document.getElementById('content-url-input');
             if (urlInput) urlInput.value = data.book_url;
             premodBookUrl = data.book_url;
@@ -201,17 +219,21 @@ window.LLC = window.LLC || {};
         });
     };
 
+    var pollInFlight = false;
+
     function poll() {
-        if (interfaceBusy()) return;
+        if (interfaceBusy() || pollInFlight) return;
+        pollInFlight = true;
         LLC.api.importContentPending().then(function (data) {
             var pending = data && data.pending;
-            if (!pending) return;
+            if (!pending) { pollInFlight = false; return; }
             // забираем с очисткой — событие одноразовое
             LLC.api.importContentTake().then(function (taken) {
+                pollInFlight = false;
                 var p = taken && taken.pending;
                 if (p) acceptImport(p);
-            });
-        }).catch(function () { /* сеть/сервер — следующий опрос */ });
+            }).catch(function () { pollInFlight = false; });
+        }).catch(function () { pollInFlight = false; /* сеть/сервер — следующий опрос */ });
     }
 
     document.addEventListener('DOMContentLoaded', function () {

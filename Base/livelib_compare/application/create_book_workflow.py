@@ -66,19 +66,56 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
             result_holder["steps"] = steps + ["dry_run: submit создания НЕ выполнен"]
             return
 
-        page.click('input[type="submit"]')
+        # кнопка «Добавить книгу» блокируется onclick="return false;" и
+        # разблокируется валидацией check_addbook_form(), которая слушает
+        # keyup — programmatic fill его не генерирует, вызываем валидацию явно
+        # (23.12.2026: иначе клик молча ничего не делал, создание умирало без ошибки)
+        page.evaluate("()=>{ if(typeof check_addbook_form==='function') check_addbook_form(); }")
+        page.wait_for_timeout(300)
+        btn_state = page.evaluate(
+            """()=>{ const b=document.querySelector('form[name=book_info] input[type=submit]');
+                   return b ? (b.getAttribute('onclick')||'') : 'no-button'; }"""
+        )
+        if "return false" in btn_state:
+            empty = page.evaluate(
+                """()=>{ const t=document.getElementById('book_type_edition').checked?'edition':'work';
+                       return [...document.querySelectorAll('.'+t+'-input')]
+                         .filter(i=>!(i.id==='isbn-field'&&(document.getElementById('no-isbn')||{}).checked)&&!(i.value||'').length)
+                         .map(i=>i.name); }"""
+            )
+            msg = "валидация формы не пропускает сабмит, пустые поля: " + (", ".join(empty) or "?")
+            log_queue.put("[!] " + msg)
+            result_holder["error"] = msg
+            result_holder["steps"] = steps
+            return
+        page.click('form[name=book_info] input[type="submit"]')
         page.wait_for_load_state("domcontentloaded", timeout=45000)
         page.wait_for_timeout(2000)
 
         m = re.search(r"/book/edit/(\d+)", page.url)
         if not m:
-            # создание могло отказать (дубль? ошибка валидации) — читаем страницу
-            error_text = page.evaluate(
-                "()=>document.body.innerText.slice(0,600)"
-            )
-            result_holder["error"] = "нет редиректа на редактирование: " + error_text[:300]
-            result_holder["steps"] = steps
-            return
+            # LiveLib показывает экран «Возможно, вы имели в виду книги…» со
+            # списком похожих — решение о создании уже принято Архивариусом
+            # на экране выбора (там же показывались похожие издания), поэтому
+            # подтверждаем кнопкой «Нет, добавить новую книгу»
+            force = page.locator('form[name=book_info] input[name=force_add_book]')
+            if force.count():
+                log_queue.put("[*] LiveLib предупреждает о похожих книгах — подтверждаю создание новой")
+                force.first.click()
+                page.wait_for_load_state("domcontentloaded", timeout=45000)
+                page.wait_for_timeout(2000)
+                m = re.search(r"/book/edit/(\d+)", page.url)
+            if not m:
+                # создание могло отказать (ошибка валидации) — читаем текст
+                # самой формы, а не всей страницы (innerText body начинается с меню)
+                error_text = page.evaluate(
+                    """()=>{ const f=document.querySelector('form[name=book_info]');
+                            return (f?f.innerText:document.body.innerText).replace(/\s+/g,' ').slice(0,400); }"""
+                )
+                log_queue.put("[!] Создание не подтвердилось: " + error_text[:200])
+                result_holder["error"] = "нет редиректа на редактирование: " + error_text[:300]
+                result_holder["steps"] = steps
+                return
         book_id = m.group(1)
         steps.append(f"книга создана, id={book_id}")
         log_queue.put(f"[+] Книга создана (id {book_id}), заполняю детали...")
@@ -152,7 +189,7 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
             result_holder["created_id"] = book_id
             return
 
-        page.click('input[type="submit"]')
+        page.click('form#edit-form input[type="submit"], form[name=book_info] input[type="submit"]')
         page.wait_for_load_state("domcontentloaded", timeout=45000)
         page.wait_for_timeout(2000)
 
@@ -175,7 +212,11 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
             result_holder["created_id"] = book_id
             result_holder["steps"] = steps
         else:
-            error_text = page.evaluate("()=>document.body.innerText.slice(0,600)")
+            error_text = page.evaluate(
+                """()=>{ const f=document.querySelector('form#edit-form')||document.querySelector('form[name=book_info]');
+                        return (f?f.innerText:document.body.innerText).replace(/\s+/g,' ').slice(0,400); }"""
+            )
+            log_queue.put("[!] Сохранение деталей не подтвердилось: " + error_text[:200])
             result_holder["error"] = "нет редиректа на страницу книги: " + error_text[:300]
             result_holder["created_id"] = book_id
             result_holder["steps"] = steps
