@@ -71,6 +71,10 @@ class LegacyContentWorkers:
         self.run_update_preview = run_update_preview
         self.run_fill_preview = run_fill_preview
 
+        from livelib_compare.application.create_book_workflow import run_create_book
+
+        self.run_create_book = run_create_book
+
 
 class LegacySeriesWorkers:
     """SeriesWorkers поверх application series workflows."""

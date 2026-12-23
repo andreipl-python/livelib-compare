@@ -78,6 +78,12 @@ class LaunchContentTaskUseCase:
             "load_content", self._workers.run_load_content, (url,)
         )
 
+    def launch_create_book(self, payload):
+        # payload уже проверен Архивариусом в UI — исполнение write-флоу
+        return self._task_launcher.launch(
+            "create_book", self._workers.run_create_book, (payload,)
+        )
+
     def launch_update_preview(self, url, items):
         return self._task_launcher.launch(
             "update_preview", self._workers.run_update_preview, (url, items)

@@ -125,13 +125,13 @@ def _result_holder_writes_by_function(path):
     return writes
 
 
-def test_inventory_is_valid_and_covers_exactly_48_endpoint_method_pairs():
+def test_inventory_is_valid_and_covers_exactly_50_endpoint_method_pairs():
     contracts = _contracts()
     assert contracts["schema_version"] == 1
-    assert len(contracts["endpoints"]) == 48
-    assert len(_documented_routes(contracts)) == 49
+    assert len(contracts["endpoints"]) == 49
+    assert len(_documented_routes(contracts)) == 50
     path_counts = Counter(e["path"] for e in contracts["endpoints"])
-    assert len(path_counts) == 44
+    assert len(path_counts) == 45
     assert {path for path, count in path_counts.items() if count > 1} == {
         "/settings",
         "/saved/<save_id>",

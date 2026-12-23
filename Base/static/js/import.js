@@ -83,8 +83,111 @@ window.LLC = window.LLC || {};
             var anchor = document.getElementById('content-step-preview');
             if (anchor) anchor.parentNode.insertBefore(box, anchor);
         }
+
+        // пайплайн создания: кнопка с предпросмотром всех полей (FANTLAB_INTEGRATION §2)
+        var createBtn = document.createElement('button');
+        createBtn.className = 'btn';
+        createBtn.style.cssText = 'margin:4px 0 12px;padding:8px 18px';
+        createBtn.textContent = 'Создать книгу на LiveLib…';
+        createBtn.onclick = function () { openCreateBookDialog(pending); };
+        var anchor2 = document.getElementById('content-step-preview');
+        if (anchor2) anchor2.parentNode.insertBefore(createBtn, anchor2);
         showToast('Импорт с fantlab: книга не найдена на LiveLib');
     }
+
+    // ── пайплайн создания книги ──
+
+    function authorStringOf(authors) {
+        var list = (authors || []).filter(Boolean);
+        if (!list.length || list.length > 10) return 'без автора';
+        return list.join(', ');
+    }
+
+    function openCreateBookDialog(pending) {
+        var ed = pending.edition || {};
+        var overlay = document.getElementById('modal-overlay');
+        var box = document.getElementById('modal-content');
+        if (!overlay || !box) return;
+        var isbnNote = pending.isbn_rejected
+            ? '<div style="color:var(--red,#ef4444);font-size:12px;margin-top:2px">ISBN с fantlab не прошёл проверку контрольной цифры: ' + escHtml(pending.isbn_rejected) + ' — проверьте вручную</div>' : '';
+        function row(label, id, val, wide) {
+            return '<div style="margin:8px 0"><label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:3px">' + label + '</label>'
+                + '<input type="text" id="' + id + '" value="' + escHtml(val || '') + '" style="width:' + (wide || '100%') + ';padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text)"></div>';
+        }
+        box.innerHTML = '<h3 style="margin:0 0 10px">Создание книги на LiveLib</h3>'
+            + '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Проверьте поля — после подтверждения книга будет создана в общей базе LiveLib. Возрастное ограничение — ваше редакционное решение.</div>'
+            + row('Название', 'cb-title', pending.book_title)
+            + row('Автор(ы) — через запятую, больше 10 → «без автора»', 'cb-author', authorStringOf(pending.book_authors))
+            + row('ISBN (пусто = галочка «у книги нет ISBN»)', 'cb-isbn', pending.isbn || '') + isbnNote
+            + row('Год выпуска', 'cb-year', ed.year, '110px')
+            + row('Издательство', 'cb-publisher', ed.publisher)
+            + row('Серия', 'cb-series', ed.series)
+            + row('Обложка — ссылка на картинку', 'cb-cover', ed.cover)
+            + row('Возраст «от» (по умолчанию 12)', 'cb-age', '12', '70px')
+            + '<div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end">'
+            + '<button class="btn-back" data-action="dismiss" data-target="modal-overlay">Отмена</button>'
+            + '<button class="btn" id="cb-launch">Создать книгу</button></div>';
+        overlay.classList.add('active');
+        document.getElementById('cb-launch').onclick = function () {
+            var val = function (id) { return (document.getElementById(id).value || '').trim(); };
+            var payload = {
+                title: val('cb-title'), author_string: val('cb-author'),
+                isbn: val('cb-isbn'), year: val('cb-year'), publisher: val('cb-publisher'),
+                series: val('cb-series'), cover_url: val('cb-cover'), age: val('cb-age') || '12',
+            };
+            if (!payload.title) { showToast('Название обязательно'); return; }
+            overlay.classList.remove('active');
+            launchCreateBook(payload);
+        };
+    }
+
+    function launchCreateBook(payload) {
+        currentMode = 'create_book';
+        disableInputs(true);
+        resetTerminal();
+        LLC.api.createBook(payload).then(function (data) {
+            if (data.error) {
+                document.getElementById('error-msg').textContent = data.error;
+                disableInputs(false);
+                return;
+            }
+            currentTaskId = data.task_id;
+            showScreen('screen-terminal');
+            startStream(data.task_id);
+        }).catch(function () {
+            document.getElementById('error-msg').textContent = 'Ошибка подключения';
+            disableInputs(false);
+        });
+    }
+
+    // продолжение контура после создания: поиск содержания на новой книге
+    window.__llcAfterCreateBook = function (taskId) {
+        LLC.api.taskResults(taskId).then(function (data) {
+            if (!data.book_url) {
+                document.getElementById('error-msg').textContent = data.error || 'создание не завершилось страницей книги';
+                showScreen('screen-input');
+                return;
+            }
+            showToast('Книга создана — запускаю поиск содержания');
+            var urlInput = document.getElementById('content-url-input');
+            if (urlInput) urlInput.value = data.book_url;
+            premodBookUrl = data.book_url;
+            premodChangedRows.clear();
+            currentMode = 'content_search';
+            disableInputs(true);
+            resetTerminal();
+            LLC.api.searchContent({ url: data.book_url, items: contentNormalizedItems }).then(function (resp) {
+                if (resp.error) {
+                    document.getElementById('error-msg').textContent = resp.error;
+                    disableInputs(false);
+                    return;
+                }
+                currentTaskId = resp.task_id;
+                showScreen('screen-terminal');
+                startStream(resp.task_id);
+            });
+        });
+    };
 
     function poll() {
         if (interfaceBusy()) return;

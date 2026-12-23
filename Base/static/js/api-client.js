@@ -199,6 +199,9 @@ window.LLC = window.LLC || {};
         importContentTake() {
             return request('/api/import_content/pending', { method: 'POST' });
         },
+        createBook(body) {
+            return request('/api/create_book', { method: 'POST', body: body });
+        },
         contentSnapshots(body) {
             return request('/content_snapshots', { method: 'POST', body: body });
         },

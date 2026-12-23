@@ -172,6 +172,12 @@ function handleTaskDone(taskId,terminal){
         setTimeout(()=>loadEditContentResults(taskId),500);
         return;
     }
+    if(currentMode==='create_book'){
+        document.getElementById('progress-text').textContent='Создание завершено';
+        disableInputs(false);
+        if(window.__llcAfterCreateBook)setTimeout(()=>window.__llcAfterCreateBook(taskId),500);
+        return;
+    }
     if(currentMode==='content_search'){
         document.getElementById('progress-text').textContent='Поиск завершён';
         disableInputs(false);

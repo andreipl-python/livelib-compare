@@ -159,3 +159,40 @@ def api_import_pending():
 
     data = read_pending(clear=(request.method == "POST"))
     return jsonify({"pending": data})
+
+@bp.route("/api/create_book", methods=["POST"])
+def api_create_book():
+    """Запуск создания книги на LiveLib из данных, проверенных Архивариусом.
+
+    UI показывает все поля перед запуском; здесь — только валидация
+    минимума и запуск write-задачи. dry_run для проверки автоматики.
+    """
+    data = request.json or {}
+    if not (data.get("title") or "").strip():
+        return jsonify({"error": "нет названия книги"}), 400
+    dry_run = bool(data.get("dry_run"))
+    payload = {
+        "title": data.get("title", "").strip(),
+        "author_string": (data.get("author_string") or "").strip(),
+        "isbn": (data.get("isbn") or "").strip(),
+        "year": (data.get("year") or "").strip(),
+        "publisher": (data.get("publisher") or "").strip(),
+        "series": (data.get("series") or "").strip(),
+        "details": (data.get("details") or "").strip(),
+        "cover_url": (data.get("cover_url") or "").strip(),
+        "age": str(data.get("age") or "12").strip(),
+    }
+    if dry_run:
+        from functools import partial
+
+        from livelib_compare.application.create_book_workflow import run_create_book
+
+        task_id = get_container().task_launcher.launch(
+            "create_book_dry",
+            partial(run_create_book, dry_run=True),
+            (payload,),
+        )
+    else:
+        task_id = get_container().content_tasks.launch_create_book(payload)
+    return jsonify({"task_id": task_id})
+

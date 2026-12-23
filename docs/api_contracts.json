@@ -528,6 +528,25 @@
    "notes": [
     "read-only browser task: читает existing rows и строит smart-merge план с бейджами; execution — отдельная задача fill_content с merge_payload из подтверждённого preview"
    ]
+  },
+  "create_book": {
+   "starter_endpoint": "POST /api/create_book",
+   "worker": "create_book_workflow.run_create_book",
+   "result_keys": [
+    "book_url",
+    "created_id",
+    "steps",
+    "error",
+    "cancelled"
+   ]
+  },
+  "create_book_dry": {
+   "starter_endpoint": "POST /api/create_book (dry_run=true)",
+   "worker": "create_book_workflow.run_create_book(dry_run=True)",
+   "result_keys": [
+    "steps",
+    "error"
+   ]
   }
  },
  "endpoints": [
@@ -1692,6 +1711,32 @@
     "static/js — опрос ожидающего импорта (POST = забрать и очистить)"
    ],
    "task_type": null,
+   "discrepancies": [],
+   "notes": []
+  },
+  {
+   "path": "/api/create_book",
+   "methods": [
+    "POST"
+   ],
+   "kind": "json",
+   "request_json_keys": {
+    "title": "string обязательное название",
+    "author_string": "string авторы через запятую или «без автора»",
+    "isbn/year/publisher/series/details/cover_url": "string опциональные поля издания",
+    "age": "string возраст «от», дефолт 12 — решение Архивариуса",
+    "dry_run": "bool — заполнить формы без записи (проверка автоматики)"
+   },
+   "success_response_keys": {
+    "task_id": "browser task; result: book_url/created_id/steps/error"
+   },
+   "error_response_keys": {
+    "error": "validation message"
+   },
+   "frontend_callers": [
+    "static/js/import.js — диалог создания после book_not_found"
+   ],
+   "task_type": "create_book",
    "discrepancies": [],
    "notes": []
   }
