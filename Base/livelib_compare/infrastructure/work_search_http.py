@@ -402,7 +402,7 @@ class BrowserSearchSession:
         )
         return self._Resp(result["status"], result["text"])
 
-    def get(self, url, timeout=None):
+    def get(self, url, timeout=None, headers=None):
         """GET через fetch() в контексте страницы — same-origin, как из браузера.
 
         Раньше был успешным пустым shim под нужды _warmup; настоящий GET

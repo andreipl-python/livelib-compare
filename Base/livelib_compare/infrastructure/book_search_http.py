@@ -7,6 +7,7 @@
 импорте содержания с fantlab (расширение 22.12.2026).
 """
 import html
+import json
 import re
 import urllib.parse
 
@@ -29,6 +30,23 @@ def _split_title(title):
         author, _, name = title.partition(" - ")
         return author.strip(), name.strip()
     return "", title.strip()
+
+
+# None в заголовках запроса requests удаляет одноимённый заголовок сессии
+_HTML_HEADERS = {
+    "X-Requested-With": None,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+}
+
+
+def _page_html(text):
+    """HTML выдачи; JSON-режим LiveLib ({"content": "<div…>"}) разворачивается."""
+    if (text or "").lstrip().startswith("{"):
+        try:
+            return json.loads(text).get("content") or ""
+        except (ValueError, AttributeError):
+            return ""
+    return text or ""
 
 
 def blockage_kind(resp):
@@ -70,14 +88,19 @@ def find_books_verbose(query, session=None, max_results=10):
     # ISBN-запросы на вкладке «Книги» работают так же, в обеих формах
     url = "https://www.livelib.ru/find/books/" + urllib.parse.quote(query)
     try:
-        resp = sess.get(url, timeout=15)
+        # сессия поиска произведений (make_session) шлёт X-Requested-With:
+        # на него LiveLib отвечает урезанным JSON-фрагментом, где поиск по
+        # ISBN всегда пуст (инцидент 24.12.2026: книга с ISBN
+        # 978-5-17-193768-3 есть, а резолв с cookies профиля видел ноль) —
+        # нужна обычная HTML-страница, как у браузера
+        resp = sess.get(url, timeout=15, headers=_HTML_HEADERS)
     except requests.RequestException:
         return {"hits": [], "error": "network"}
     if resp.status_code != 200:
         return {"hits": [], "error": "http_%d" % resp.status_code}
     out = []
     seen = set()
-    for href, title in _BLOCK_RE.findall(resp.text):
+    for href, title in _BLOCK_RE.findall(_page_html(resp.text)):
         if href in seen:
             continue
         seen.add(href)

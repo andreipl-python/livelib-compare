@@ -194,7 +194,8 @@ class _FakeSess:
         self.resp = resp
         self.headers = {}
 
-    def get(self, url, timeout=None):
+    def get(self, url, timeout=None, headers=None):
+        self.last_headers = headers
         return self.resp
 
 
@@ -220,3 +221,17 @@ def test_find_books_normal_page_with_ddos_scripts_is_not_blocked():
     empty = book_search_http.find_books_verbose(
         "Книга", session=_FakeSess(_FakeResp("x" * 5000 + "<script>ddos-guard</script>")))
     assert empty == {"hits": [], "error": None}
+
+
+def test_find_books_requests_html_not_ajax_json():
+    """Инцидент 24.12.2026: сессия с X-Requested-With получала от LiveLib
+    JSON-фрагмент, где ISBN-поиск пуст. Заголовок снимается на запросе,
+    а JSON-ответ всё равно разворачивается."""
+    sess = _FakeSess(_FakeResp(
+        r'{"error_code":0,"content":"<a href=\"\/book\/1018423906-schaste\" '
+        r'title=\"&lt;не указано&gt; - Счастье\">","last_page":false}'))
+    res = book_search_http.find_books_verbose("Счастье", session=sess)
+    assert sess.last_headers["X-Requested-With"] is None
+    assert res["error"] is None
+    assert res["hits"][0]["url"].endswith("/book/1018423906-schaste")
+    assert res["hits"][0]["author"] == "<не указано>"

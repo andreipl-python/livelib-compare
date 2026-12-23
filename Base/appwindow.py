@@ -126,8 +126,11 @@ def activate_existing_window(title=WINDOW_TITLE):
         return False
     hwnd = found[0]
     force_dark_titlebar(hwnd)
-    SW_RESTORE = 9
-    u32.ShowWindow(hwnd, SW_RESTORE)
+    # SW_RESTORE только для свёрнутого окна: развёрнутое он сворачивает в
+    # обычный размер, и Chrome перерисовывает окно с чёрным кадром
+    if u32.IsIconic(hwnd):
+        SW_RESTORE = 9
+        u32.ShowWindow(hwnd, SW_RESTORE)
     # SetForegroundWindow часто блокируется для фоновых процессов —
     # стандартный обход: эмуляция ввода через AttachThreadInput не нужна,
     # если использовать BringWindowToTop + SetForegroundWindow вместе
@@ -252,6 +255,12 @@ def open_app_window(url):
                     "--no-default-browser-check",
                     "--disable-session-crashed-bubble",
                     "--hide-crash-restore-bubble",
+                    # окно, закрытое другим окном, Chrome считает невидимым и
+                    # перестаёт рисовать; при выводе на передний план извне
+                    # (activate_existing_window при импорте с fantlab) оно
+                    # оставалось чёрным до клика (24.12.2026)
+                    "--disable-features=CalculateNativeWinOcclusion",
+                    "--disable-backgrounding-occluded-windows",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
