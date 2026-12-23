@@ -59,24 +59,25 @@ fallback. Извлекаются также год/издательство/се
 
 ### 2a. Разведка DOM флоу создания (23.12.2026, read-only, на живой «Вясёлке»)
 
-Точка входа:  (кнопка внизу /find/).
+Точка входа: `https://www.livelib.ru/addons/addbook` (кнопка внизу /find/).
 
-Форма создания  (POST multipart на /addons/addbook):
--  radio edition|work — всегда edition
-- ,  (свободный текст), ,  checkbox
+Форма создания `book_info` (POST multipart на /addons/addbook):
+- `book[type]` radio edition|work — всегда edition
+- `book[name]`, `book[author]` (свободный текст), `book[isbn]`, `no_isbn` checkbox
 - submit → редирект на /book/edit/<id>
 
-Форма редактирования  (POST на /book/edit/<id>):
-- ,  hidden (0 = не привязан)
-- : 1=Книга (наш случай), 2=Фанфик, 3=Периодика, 4=Полиграфия, 5=Учебные, 7=Подкаст, 6=Остальное
-- : 1=бумажное (наш случай), 4=электронное, 3=аудио, 5=сетевое
-- , ,  текст,  текст
-- ,  (заполняем только age, дефолт 12 — решение Архивариуса)
--  аннотация,  содержание,  доп.инфо
-- обложка:  radio current|new|url|no +  для url
+Форма редактирования `book_info` (POST на /book/edit/<id>):
+- `book[name]`, `book[author_id]` hidden (0 = не привязан)
+- `book[books_type_id]`: 1=Книга (наш случай), 2=Фанфик, 3=Периодика,
+  4=Полиграфия, 5=Учебные, 7=Подкаст, 6=Остальное
+- `book[type_id]`: 1=бумажное (наш случай), 4=электронное, 3=аудио, 5=сетевое
+- `book[isbn]`, `book[year]`, `book[series]` текст, `book[publishing]` текст
+- `book[age]`, `book[age_to]` (заполняем только age, дефолт 12 — решение Архивариуса)
+- `book[description]` аннотация, `book[contents]` содержание, `book[details]` доп.инфо
+- обложка: `book[picture_action]` radio current|new|url|no + `book[url]` для url
 - submit «Сохранить» → редирект на страницу книги
 
-Привязка авторов — ОТДЕЛЬНАЯ страница 
+Привязка авторов — ОТДЕЛЬНАЯ страница `/book/<id>/setauthors`
 (разведка механики — отдельная задача; книга создаётся и без неё).
 
 ### 2. Пайплайн создания книги на LiveLib
