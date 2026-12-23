@@ -657,6 +657,13 @@
         .ib:disabled{opacity:.5;cursor:default}
         .ib-busy svg{animation:ibSpin 1s linear infinite}
         @keyframes ibSpin{to{transform:rotate(360deg)}}
+        /* затемнение «импорт с fantlab идёт» на время поиска книги */
+        .llc-import-progress-card{display:flex;align-items:center;gap:16px;max-width:520px;padding:22px 26px}
+        .llc-import-spinner{flex:none;width:28px;height:28px;border:3px solid var(--surface3);border-top-color:var(--accent);border-radius:50%;animation:ibSpin .9s linear infinite}
+        .llc-import-title{font-size:15px;font-weight:600;margin-bottom:4px}
+        .llc-import-stage{font-size:13px;color:var(--text-dim)}
+        .llc-import-hint{font-size:11px;color:var(--text-dim);opacity:.7;margin-top:8px}
+        .llc-import-progress{cursor:pointer}
         /* результат поиска */
         .pm-best{font-size:12px;line-height:1.35}
         .pm-meta{margin-top:3px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}

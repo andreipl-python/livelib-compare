@@ -256,3 +256,35 @@ def test_title_alone_is_queried_when_author_spelling_differs(env, monkeypatch):
     _run(payload)
     assert "Чэрці ў коміне" in asked
     assert env["saved"]["candidates"][0]["url"] == hit["url"]
+
+
+def test_progress_visible_during_resolve_and_cleared_after(env, monkeypatch):
+    """24.12.2026: после клика по кнопке расширения интерфейс должен сразу
+    видеть, что импорт идёт, и текущий этап; после резолва — состояние снято."""
+    stages = []
+    orig = import_routes._set_progress
+
+    def spy(stage, book_title=None):
+        orig(stage, book_title)
+        stages.append(import_routes.get_progress())
+
+    monkeypatch.setattr(import_routes, "_set_progress", spy)
+    import_routes._set_progress("Получено содержание: 1 пунктов", book_title="Сярэбраная табакерка")
+    payload = _payload("978-5-17-193768-3")
+    import_routes._resolve_book_and_launch(payload, payload["items"])
+    assert stages[0]["book_title"] == "Сярэбраная табакерка"
+    assert any("ISBN" in s["stage"] for s in stages)
+    assert import_routes.get_progress() is None
+
+
+def test_resolve_crash_reports_failed_pending(env, monkeypatch):
+    """Сбой резолва не должен молча снимать затемнение: pending status=failed."""
+    def boom(*a, **kw):
+        raise RuntimeError("сломалось")
+
+    monkeypatch.setattr(import_routes, "_resolve_impl", boom)
+    payload = _payload("")
+    import_routes._resolve_book_and_launch(payload, payload["items"])
+    assert env["saved"]["status"] == "failed"
+    assert "сломалось" in env["saved"]["error"]
+    assert import_routes.get_progress() is None

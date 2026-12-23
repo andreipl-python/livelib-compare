@@ -17,6 +17,32 @@ from .dependencies import get_container
 
 bp = Blueprint("import_content", __name__)
 
+# Ход резолва книги для интерфейса (24.12.2026): после клика по кнопке
+# расширения окно программы выходит на передний план, а резолв идёт в фоне
+# секунды (cookies профиля, поиск, иногда браузер) — пользователь видел
+# «ничего не происходит». Интерфейс опрашивает это состояние вместе с
+# pending и сразу показывает затемнение с текущим этапом.
+_progress = {}
+_progress_lock = threading.Lock()
+
+
+def _set_progress(stage, book_title=None):
+    with _progress_lock:
+        if book_title is not None:
+            _progress.clear()
+            _progress["book_title"] = book_title
+        _progress["stage"] = stage
+
+
+def _clear_progress():
+    with _progress_lock:
+        _progress.clear()
+
+
+def get_progress():
+    with _progress_lock:
+        return dict(_progress) or None
+
 
 def _validate_payload(body):
     if not isinstance(body, dict):
@@ -48,6 +74,13 @@ def _resolve_book_and_launch(payload, items):
             "импорт fantlab: резолв книги «%s»" % payload.get("book_title", "?"),
             "%s: %s\n%s" % (type(exc).__name__, exc, traceback.format_exc()),
         )
+        # без pending интерфейс снял бы затемнение молча — сообщаем о сбое
+        from livelib_compare.infrastructure.import_store import save_pending
+
+        save_pending({"status": "failed", "book_title": payload.get("book_title", ""),
+                      "error": "%s: %s" % (type(exc).__name__, exc)})
+    finally:
+        _clear_progress()
 
 
 def _resolve_impl(payload, items):
@@ -159,6 +192,8 @@ def _resolve_impl(payload, items):
     # произведений: headless-подъём профиля на секунды только ради cookie-
     # хранилища. Профиль занят (идёт заполнение) → cookies пусты → голая
     # сессия → почти наверняка эскалация в браузер.
+    _set_progress("Ищу книгу на LiveLib "
+                  + ("по ISBN " + isbn if isbn and not isbn_rejected else "по названию и автору"))
     http_session = None
     try:
         from livelib_compare.application.series_workflows import fetch_livelib_session_data
@@ -182,6 +217,8 @@ def _resolve_impl(payload, items):
     # на машине с блокировкой контур ВСЕГДА предлагает создать дубликат.
     if isbn_hit is None and not candidates and query_errors:
         log_info("импорт fantlab: HTTP-поиск заблокирован — переезжаю в браузер")
+        _set_progress("LiveLib ограничил запросы — ищу через браузер "
+                      "(может открыться окно проверки)")
         browser_sess = None
         try:
             from livelib_compare.infrastructure.work_search_http import (
@@ -257,6 +294,7 @@ def _resolve_impl(payload, items):
 
     log_info("импорт fantlab: книга найдена %s (score %s) — запуск поиска"
              % (hit["url"], score))
+    _set_progress("Книга найдена — запускаю поиск произведений")
     task_id = get_container().content_tasks.launch_search(hit["url"], converted)
     log_info("импорт fantlab: поиск запущен, задача %s — пишу pending" % task_id)
     pending.update({
@@ -283,6 +321,10 @@ def api_import_content():
         activate_existing_window()
     except Exception:
         pass  # активация — best effort, импорт от неё не зависит
+    # прогресс выставляется ДО старта потока: первый же опрос интерфейса
+    # после активации окна должен увидеть, что импорт идёт
+    _set_progress("Получено содержание: %d пунктов" % len(items),
+                  book_title=(body.get("book_title") or "").strip())
     threading.Thread(
         target=_resolve_book_and_launch,
         args=(body, items),
@@ -296,7 +338,7 @@ def api_import_pending():
     from livelib_compare.infrastructure.import_store import read_pending
 
     data = read_pending(clear=(request.method == "POST"))
-    return jsonify({"pending": data})
+    return jsonify({"pending": data, "progress": get_progress()})
 
 @bp.route("/api/create_book", methods=["POST"])
 def api_create_book():

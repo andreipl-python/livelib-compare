@@ -19,7 +19,46 @@ window.LLC = window.LLC || {};
 (function () {
     'use strict';
 
-    var POLL_MS = 5000;
+    // опрос частый: после клика по кнопке расширения окно программы выходит
+    // вперёд сразу, и затемнение «импорт идёт» должно появиться без паузы
+    // (24.12.2026); запрос локальный и дешёвый
+    var POLL_MS = 1000;
+
+    // затемнение на время резолва книги: пользователь видит, что импорт
+    // начался, и текущий этап (поиск по ISBN, браузер, запуск поиска)
+    // клик по затемнению прячет его до следующего импорта: ожидание капчи
+    // в окне браузера может длиться минуты, интерфейс не должен быть заперт
+    var dismissedImport = null;
+
+    function showImportProgress(progress) {
+        if (dismissedImport === progress.book_title) return;
+        var ov = document.getElementById('llc-import-progress');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.id = 'llc-import-progress';
+            ov.className = 'u-overlay-flex llc-import-progress';
+            ov.innerHTML = '<div class="modal llc-import-progress-card">'
+                + '<div class="llc-import-spinner"></div>'
+                + '<div><div class="llc-import-title"></div>'
+                + '<div class="llc-import-stage"></div>'
+                + '<div class="llc-import-hint">щелчок — скрыть, импорт продолжится в фоне</div>'
+                + '</div></div>';
+            ov.addEventListener('click', function () {
+                dismissedImport = ov.dataset.bookTitle;
+                hideImportProgress();
+            });
+            document.body.appendChild(ov);
+        }
+        ov.dataset.bookTitle = progress.book_title || '';
+        ov.querySelector('.llc-import-title').textContent =
+            'Импорт с fantlab: «' + (progress.book_title || '') + '»';
+        ov.querySelector('.llc-import-stage').textContent = (progress.stage || '') + '…';
+    }
+
+    function hideImportProgress() {
+        var ov = document.getElementById('llc-import-progress');
+        if (ov) ov.remove();
+    }
 
     function interfaceBusy() {
         // parsingActive/currentEvtSource — shared state app.js; занятый
@@ -29,6 +68,11 @@ window.LLC = window.LLC || {};
     }
 
     function acceptImport(pending) {
+        if (pending.status === 'failed') {
+            showToast('Импорт с fantlab: «' + (pending.book_title || '')
+                + '» не удался — ' + (pending.error || 'подробности в журнале'));
+            return;
+        }
         var items = pending.items || [];
         if (!items.length) return;
 
@@ -246,18 +290,24 @@ window.LLC = window.LLC || {};
     var pollInFlight = false;
 
     function poll() {
-        if (interfaceBusy() || pollInFlight) return;
+        if (interfaceBusy() || pollInFlight) { hideImportProgress(); return; }
         pollInFlight = true;
         LLC.api.importContentPending().then(function (data) {
             var pending = data && data.pending;
-            if (!pending) { pollInFlight = false; return; }
+            if (!pending) {
+                pollInFlight = false;
+                if (data && data.progress) showImportProgress(data.progress);
+                else { hideImportProgress(); dismissedImport = null; }
+                return;
+            }
             // забираем с очисткой — событие одноразовое
             LLC.api.importContentTake().then(function (taken) {
                 pollInFlight = false;
+                hideImportProgress();
                 var p = taken && taken.pending;
                 if (p) acceptImport(p);
-            }).catch(function () { pollInFlight = false; });
-        }).catch(function () { pollInFlight = false; /* сеть/сервер — следующий опрос */ });
+            }).catch(function () { pollInFlight = false; hideImportProgress(); });
+        }).catch(function () { pollInFlight = false; hideImportProgress(); /* сеть/сервер — следующий опрос */ });
     }
 
     document.addEventListener('DOMContentLoaded', function () {
