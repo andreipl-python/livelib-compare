@@ -192,13 +192,13 @@ function editSetWorkForm(idx,val){editItems[idx].work_form=val;llcBumpFormFreq(v
 function editSetWorkLang(idx,val){editItems[idx].work_lang=val;editItems[idx].work_lang_auto=false;}
 function editApplyFormAll(idx){
     const val=editItems[idx].work_form||'';
-    editItems.forEach(it=>{if(it.is_new_work)it.work_form=val});
+    editItems.forEach((it,j)=>{if(j>=idx&&it.is_new_work)it.work_form=val});
     llcBumpFormFreq(val);
     renderEditContent();
 }
 function editApplyLangAll(idx){
     const val=editItems[idx].work_lang||'ru';
-    editItems.forEach(it=>{if(it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
+    editItems.forEach((it,j)=>{if(j>=idx&&it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
     renderEditContent();
 }
 function editToggleDelete(idx){

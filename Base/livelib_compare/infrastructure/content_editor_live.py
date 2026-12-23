@@ -651,6 +651,28 @@ class ContentEditor:
                     except Exception:
                         pass
 
+                # снимок формы ДО сохранения — и для тестового режима, и для
+                # журнала успешного создания: архивариус должен видеть в логе,
+                # ЧТО именно создано (форма/язык словами), а не голый номер
+                # строки (замечание 23.12.2026)
+                readback = {}
+                try:
+                    readback = self.page.evaluate(
+                        """
+                      () => {
+                        const gv = (sel) => { const el = document.querySelector(sel); return el ? el.value : ''; };
+                        const gt = (sel) => { const el = document.querySelector(sel); return el ? (el.options[el.selectedIndex]||{}).text || '' : ''; };
+                        return {
+                          genre: gt("select[name='content[genre_id]']"),
+                          lang: gt("select[name='content[lang_alias]']"),
+                          translator: gv("input[name='content[translator]']"),
+                        };
+                      }
+                    """
+                    ) or {}
+                except Exception:
+                    readback = {}
+
                 if dry_run:
                     readback = self.page.evaluate(
                         """
@@ -694,6 +716,16 @@ class ContentEditor:
                     return False
                 self._wait_page_ready(timeout=8000)
                 self._reset_popup_after_save()
+                details = [f"автор {author}"]
+                for label, key in (("форма", "genre"), ("язык", "lang"), ("перевод", "translator")):
+                    val = (readback.get(key) or "").strip()
+                    if val and not val.startswith("—"):
+                        details.append(f"{label} {val}")
+                if pages:
+                    details.append(f"стр. {pages}")
+                self.log_queue.put(
+                    f"  [N] Создано новое произведение «{title}» — {', '.join(details)}"
+                )
                 self._verify_created_author(title, author)
                 return True
             except Exception as e:

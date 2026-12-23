@@ -517,9 +517,9 @@ const dt={
         const lang=WORK_LANGS.map(([v,l])=>`<option value="${v}"${String(it.work_lang||'ru')===v?' selected':''}>${l}</option>`).join('');
         // noop на контейнере глотает click делегацией closest — редактирование
         // ячейки не срабатывает при работе с селектами (контракт LLC-075)
-        // «всем» — размножение значения строки на все новые произведения
-        // книги: один клик против N, когда секционное наследование не
-        // сработало (решение 22.12.2026). Клик по кнопке не должен всплывать
+        // «вниз» — размножение значения строки на новые произведения ниже
+        // по списку: один клик против N, когда секционное наследование не
+        // сработало (решение 22.12.2026; с 23.12.2026 вниз, как у переводчика). Клик по кнопке не должен всплывать
         // в редактирование ячейки — контейнер noop глотает его раньше
         // название, под которым произведение будет СОЗДАНО (поле title), а не
         // поисковое: инцидент 23.12.2026 — ячейка показывала чистый поисковый
@@ -535,9 +535,9 @@ const dt={
         }
         return createAs+`<div class="nw-fields" data-action="noop">`
             +`<select class="nw-select" title="Форма произведения (как на LiveLib)" data-action-change="${ns}set-work-form" data-arg="${i}">${form}</select>`
-            +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям в списке" aria-label="Применить эту форму ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
+            +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям ниже включая эту строку" aria-label="Применить эту форму ко всем новым произведениям ниже">${ICONS.applyAll}</button>`
             +`<select class="nw-select" title="Язык произведения" data-action-change="${ns}set-work-lang" data-arg="${i}">${lang}</select>`
-            +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям в списке" aria-label="Применить этот язык ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
+            +`<button class="nw-all" data-action="${ns}apply-lang-all" data-arg="${i}" title="Применить этот язык ко всем новым произведениям ниже включая эту строку" aria-label="Применить этот язык ко всем новым произведениям ниже">${ICONS.applyAll}</button>`
             +`</div>`;
     },
     editable:function(html,emptyLabel,extra){

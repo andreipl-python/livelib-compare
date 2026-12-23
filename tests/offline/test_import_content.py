@@ -45,6 +45,41 @@ class TestConvertItems:
         assert items[0].get("is_text") is True
         assert items[0]["is_separator"] is False
 
+    def test_section_text_goes_to_search_title(self):
+        """Запись разделителя на сайт читает search_title — пустое значение
+        писало голое «——————» (инцидент 23.12.2026, edition111455)."""
+        items = convert_items([{"kind": "section", "title": "За лужком, за рэчкаю"}])
+        assert items[0]["search_title"] == "За лужком, за рэчкаю"
+
+    def test_single_page_from_line(self):
+        """«стр. 138» — одна страница; расширение 1.1.2 понимало только
+        диапазон, сервер добирает страницы из строки-оригинала."""
+        items = convert_items([_work(
+            title="Згубленная сэрца", work_type="пародия", pages="",
+            line="Павел Місько. Згубленная сэрца (пародия), стр. 138")])
+        assert items[0]["pages"] == "138"
+
+    def test_parody_maps_to_sketch(self):
+        from livelib_compare.domain.normalization import FORM_WORD_TO_ID
+
+        items = convert_items([_work(title="Выбраныя выбрыкі", work_type="пародия")])
+        assert items[0]["work_form"] == FORM_WORD_TO_ID["скетч"]
+
+    def test_language_votes_and_edition_lang(self):
+        """Белорусские названия → be (раньше всем стоял жёсткий ru);
+        строка без маркеров получает язык издания, перевод — нет."""
+        items = convert_items([
+            _work(title="Дзівак-чалавек"),
+            _work(title="Чыгунок"),
+            _work(title="Мост"),
+            _work(title="Соль", translators=["А.И. Чеснокова"]),
+        ], edition_lang="белорусский")
+        langs = [it["work_lang"] for it in items]
+        assert langs[0] == "be" and langs[1] == "be" and langs[2] == "be"
+        assert items[3]["work_lang"] == "be"  # большинство, не язык издания
+        items = convert_items([_work(title="Мост")], edition_lang="русский")
+        assert items[0]["work_lang"] == "ru"
+
     def test_translators_joined(self):
         items = convert_items([_work(title="X", translators=["А Б", "В Г"])])
         assert items[0]["translator"] == "А Б, В Г"

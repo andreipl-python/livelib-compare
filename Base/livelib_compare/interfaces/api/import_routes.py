@@ -62,7 +62,7 @@ def _resolve_impl(payload, items):
     from livelib_compare.infrastructure.book_search_http import find_books_verbose
     from livelib_compare.infrastructure.import_store import save_pending
 
-    converted = convert_items(items)
+    converted = convert_items(items, (payload.get("edition") or {}).get("lang", ""))
     title = payload.get("book_title", "").strip()
     authors = payload.get("book_authors") or []
 

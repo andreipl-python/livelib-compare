@@ -137,6 +137,8 @@ _GENRE_TAGS = {
     "притчи",
     "фрагмент",
     "фрагменты",
+    "пароди",
+    "скетч",
 }
 RE_ROMAN_PREFIX = re.compile(r"^[IVXLCDM]+\.\s+")
 RE_AUTHOR_FULLNAME = re.compile(

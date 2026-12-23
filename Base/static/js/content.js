@@ -145,22 +145,25 @@ function refreshAfterApplyAll(){
    массива индексно-параллельны, и каждое редактирование в premod.js пишет
    в оба; «всем» обязан делать так же, иначе значения в таблице совпадений
    не меняются (инцидент 22.12.2026: клик «без эффекта») */
-function mirrorPremodNewWorks(fn){
+function mirrorPremodNewWorks(fn,fromIdx){
     if(typeof premodSearchResults!=='undefined'&&premodSearchResults.length===contentNormalizedItems.length){
-        premodSearchResults.forEach(it=>{if(it&&it.is_new_work)fn(it)});
+        premodSearchResults.forEach((it,j)=>{if(j>=(fromIdx||0)&&it&&it.is_new_work)fn(it)});
     }
 }
 function applyWorkFormAll(idx){
     const val=contentNormalizedItems[idx].work_form||'';
-    contentNormalizedItems.forEach(it=>{if(it.is_new_work)it.work_form=val});
-    mirrorPremodNewWorks(it=>{it.work_form=val});
+    // вниз от текущей строки включительно, как у переводчика (решение
+    // 23.12.2026): в сборнике формы идут смежными участками, и «всем»
+    // затирало форму верхних строк
+    contentNormalizedItems.forEach((it,j)=>{if(j>=idx&&it.is_new_work)it.work_form=val});
+    mirrorPremodNewWorks(it=>{it.work_form=val},idx);
     llcBumpFormFreq(val);
     refreshAfterApplyAll();
 }
 function applyWorkLangAll(idx){
     const val=contentNormalizedItems[idx].work_lang||'ru';
-    contentNormalizedItems.forEach(it=>{if(it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
-    mirrorPremodNewWorks(it=>{it.work_lang=val;it.work_lang_auto=false});
+    contentNormalizedItems.forEach((it,j)=>{if(j>=idx&&it.is_new_work){it.work_lang=val;it.work_lang_auto=false}});
+    mirrorPremodNewWorks(it=>{it.work_lang=val;it.work_lang_auto=false},idx);
     refreshAfterApplyAll();
 }
 function editContentItem(idx){

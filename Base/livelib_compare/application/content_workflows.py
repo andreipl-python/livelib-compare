@@ -396,7 +396,19 @@ def _smart_merge_content(
             try:
                 if is_separator:
                     editor.ensure_add_popup()
-                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    sep_text = search_title or (item.get("title", "").strip() if isinstance(item, dict) else "")
+                    if not sep_text:
+                        # пустой разделитель писал на сайт голое «——————»
+                        # (инцидент 23.12.2026, fantlab edition111455) — отказ
+                        log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                        continue
+                    sep_name = sep_text if sep_text.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{sep_text}\u2014\u2014\u2014"
+                    log_queue.put(f"  [Р] Разделитель: {sep_name[:80]}")
                     try:
                         editor.add_as_text(sep_name, pages=item_pages)
                         added_text += 1
@@ -506,6 +518,7 @@ def _smart_merge_content(
                             search_title, pages=item_pages, author=item_author
                         ):
                             added_text += 1
+                            log_queue.put(f"  [T] Текстом: {search_title[:80]}")
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
                         failed += 1
@@ -620,6 +633,10 @@ def _smart_merge_content(
                         )
                         if ok is True:
                             added_works += 1
+                            pages_info = f" стр.{item_pages}" if item_pages else ""
+                            log_queue.put(
+                                f"  [+] Привязано: {best.get('text', '')[:70]}{pages_info}"
+                            )
                         else:
                             # duplicate or not found — add as text, в том же popup
                             try:
@@ -627,6 +644,9 @@ def _smart_merge_content(
                                     search_title, pages=item_pages, author=item_author
                                 )
                                 added_text += 1
+                                log_queue.put(
+                                    f"  [T] Не привязалось — текстом: {search_title[:70]}"
+                                )
                             except Exception as e2:
                                 log_queue.put(f"  [!] Ошибка: {e2}")
                                 failed += 1
@@ -639,6 +659,7 @@ def _smart_merge_content(
                                 search_title, pages=item_pages, author=item_author
                             )
                             added_text += 1
+                            log_queue.put(f"  [T] Не найдено — текстом: {search_title[:70]}")
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
                             failed += 1
@@ -1029,12 +1050,24 @@ def run_content_filler(
             if not search_title and not display_title:
                 continue
 
-            log_queue.put(f"[{idx}/{total}] {search_title}")
+            log_queue.put(f"[{idx}/{total}] {search_title or display_title}")
 
             try:
                 if is_separator:
                     editor.ensure_add_popup()
-                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    sep_text = search_title or (item.get("title", "").strip() if isinstance(item, dict) else "")
+                    if not sep_text:
+                        # пустой разделитель писал на сайт голое «——————»
+                        # (инцидент 23.12.2026, fantlab edition111455) — отказ
+                        log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                        continue
+                    sep_name = sep_text if sep_text.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{sep_text}\u2014\u2014\u2014"
+                    log_queue.put(f"  [Р] Разделитель: {sep_name[:80]}")
                     try:
                         if editor.add_as_text(sep_name, pages=item_pages):
                             added_text += 1
@@ -1265,6 +1298,7 @@ def run_content_filler(
                                 search_title, pages=item_pages, author=item_author
                             ):
                                 added_text += 1
+                                log_queue.put(f"  [T] Не привязалось — текстом: {search_title[:70]}")
                             else:
                                 skipped += 1
                         except Exception as e2:
@@ -2141,7 +2175,19 @@ def run_update_content(
                 editor.ensure_add_popup()
 
                 if is_separator:
-                    sep_name = search_title if search_title.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{search_title}\u2014\u2014\u2014"
+                    sep_text = search_title or (item.get("title", "").strip() if isinstance(item, dict) else "")
+                    if not sep_text:
+                        # пустой разделитель писал на сайт голое «——————»
+                        # (инцидент 23.12.2026, fantlab edition111455) — отказ
+                        log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                        continue
+                    sep_name = sep_text if sep_text.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{sep_text}\u2014\u2014\u2014"
+                    log_queue.put(f"  [Р] Разделитель: {sep_name[:80]}")
                     try:
                         editor.add_as_text(sep_name, pages=item_pages)
                         added_text += 1

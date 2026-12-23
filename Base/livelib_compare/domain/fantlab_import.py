@@ -8,9 +8,15 @@
 """
 import re
 
-from .normalization import FORM_WORD_TO_ID, fold_homoglyph_words
+from .normalization import FORM_WORD_TO_ID, apply_content_defaults, fold_homoglyph_words
 
 _PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
+# страницы из строки-оригинала: диапазон «стр. 7-14» ИЛИ одна страница
+# «стр. 138» — расширение до 1.1.3 понимало только диапазон, и короткие
+# произведения в одну страницу уходили на сайт без страниц (23.12.2026)
+_LINE_PAGES_RE = re.compile(r"(?:стр|с)\.\s*(\d+(?:\s*[-–—]\s*\d+)?)")
+# язык издания fantlab (meta inLanguage) → alias языка произведения LiveLib
+_EDITION_LANG = {"русский": "ru", "белорусский": "be", "английский": "en"}
 _WS_RE = re.compile(r"\s+")
 
 
@@ -21,11 +27,14 @@ def _clean(text):
     return fold_homoglyph_words(_WS_RE.sub(" ", (text or "").strip()))
 
 
-def convert_items(raw_items):
+def convert_items(raw_items, edition_lang=""):
     """Пункты fantlab → схема normalize_content.
 
     Входной пункт: {kind, author, title, work_type, translators[], pages,
     fantlab_work_id}. kind: work | section | text.
+
+    edition_lang — язык издания с fantlab («белорусский»): язык по умолчанию
+    для непереводных произведений без собственных языковых маркеров.
     """
     out = []
     for raw in raw_items:
@@ -37,10 +46,17 @@ def convert_items(raw_items):
         pages = _clean(raw.get("pages", ""))
 
         line = _clean(raw.get("line", ""))
+        if not pages and kind == "work":
+            m_pages = _LINE_PAGES_RE.search(line)
+            if m_pages:
+                pages = re.sub(r"\s+", "", m_pages.group(1))
         if kind == "section":
+            # текст раздела живёт в search_title: запись разделителя на сайт
+            # читает именно его — пустое значение писало голое «——————»
+            # (инцидент 23.12.2026, fantlab edition111455)
             item = {
                 "original": line or title, "author": "", "title": title,
-                "search_title": "", "score_title": "", "search_alt": "",
+                "search_title": title, "score_title": "", "search_alt": "",
                 "translator": "", "pages": "", "warnings": [],
                 "is_separator": True, "is_new_work": False,
                 "work_form": "", "work_lang": "ru", "work_lang_auto": False,
@@ -69,4 +85,15 @@ def convert_items(raw_items):
                 "work_lang": "ru", "work_lang_auto": False,
             }
         out.append(item)
+    # язык (инцидент 23.12.2026): всем строкам стоял жёсткий 'ru', и
+    # белорусские произведения создавались русскими. Голосование маркерами
+    # строк — то же, что у текстового разбора; язык издания fantlab сильнее
+    # угаданного большинства, но только для непереводных строк: у перевода
+    # язык издания — это язык перевода, а не оригинала
+    apply_content_defaults(out)
+    ed = _EDITION_LANG.get((edition_lang or "").strip().lower(), "")
+    if ed:
+        for item in out:
+            if item.get("work_lang_auto") and not item.get("translator") and not item.get("is_separator"):
+                item["work_lang"] = ed
     return out
