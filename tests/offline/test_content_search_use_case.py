@@ -37,7 +37,8 @@ def fake_http(monkeypatch):
     monkeypatch.setattr(work_search_http, "searchwork", fake_searchwork)
     monkeypatch.setattr(work_search_http, "_warmup", lambda session: None)
     monkeypatch.setattr(
-        work_search_http, "fetch_book_authors", lambda url, session: ["Лев Толстой"]
+        work_search_http, "fetch_book_head",
+        lambda url, session: {"authors": ["Лев Толстой"], "title": "Война и мир"},
     )
     monkeypatch.setattr(content_workflows, "send_telegram_notification", lambda *a, **k: None)
     # вежливый троттлинг в боевом коде — 1с на пункт; в тестах не нужен

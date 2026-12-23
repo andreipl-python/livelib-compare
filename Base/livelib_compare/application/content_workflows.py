@@ -26,6 +26,14 @@ from livelib_compare.infrastructure.content_editor_live import (
     _word_overlap_match,
 )
 
+
+def _log_booklink(log_queue, book_url, title):
+    """Маркер ссылки на книгу в финале задачи: терминал рендерит её
+    кликабельной строкой с названием книги (23.12.2026 — переход на
+    книгу-получателя прямо из окна результатов)."""
+    log_queue.put('[booklink] %s | %s' % (book_url, (title or '').strip() or book_url))
+
+
 def _smart_merge_content(
     editor, works, existing_rows, log_queue, cancel_event, result_holder,
     merge_payload=None,
@@ -776,6 +784,7 @@ def _smart_merge_content(
             else:
                 log_queue.put("[+] Перестановка не потребовалась")
 
+    _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
     log_queue.put(f"\n[+] Умное обновление завершено!")
     log_queue.put(f"    Без изменений: {kept}")
     if to_replace:
@@ -1274,6 +1283,7 @@ def run_content_filler(
                 except Exception:
                     pass
 
+        _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
         log_queue.put(f"\n[+] Готово!")
         log_queue.put(f"    Произведений добавлено: {added_works}")
         log_queue.put(f"    Как текст: {added_text}")
@@ -1362,7 +1372,6 @@ def run_content_search(
             fetch_livelib_cookies,
         )
         from livelib_compare.infrastructure.work_search_http import (
-            fetch_book_authors,
             make_session,
             searchwork,
         )
@@ -1397,16 +1406,23 @@ def run_content_search(
         _warmup(session)  # прогрев ddos-guard до первого POST
         clearance = ClearanceSession(session, log_queue, cancel_event)
 
-        # авторы книги — для наследования фильтра безавторными строками
-        page_authors = fetch_book_authors(book_url, session)
+        # авторы книги — для наследования фильтра безавторными строками;
+        # название — для кликабельной ссылки на книгу в премодерации (23.12.2026)
+        from livelib_compare.infrastructure.work_search_http import (
+            fetch_book_head,
+            fetch_book_head_browser,
+        )
+        head = fetch_book_head(book_url, session)
+        page_authors = head["authors"]
+        book_title = head["title"]
         if not page_authors:
             # ddos-guard отдаёт 403-challenge на GET страниц книги даже когда
             # поисковый POST проходит — авторы добираем браузером (21.12.2026:
             # одноавторная книга Чорны искалась без автора и терялась в шуме)
-            from livelib_compare.infrastructure.work_search_http import (
-                fetch_book_authors_browser,
-            )
-            page_authors = fetch_book_authors_browser(book_url, log_queue, cancel_event)
+            head = fetch_book_head_browser(book_url, log_queue, cancel_event)
+            page_authors = head["authors"]
+            book_title = book_title or head["title"]
+        result_holder["book_title"] = book_title
         book_surname = ""
         if page_authors:
             book_surname = page_authors[0].split()[-1]
@@ -2393,6 +2409,7 @@ def run_update_content(
                 else:
                     log_queue.put("[+] Перестановка не потребовалась")
 
+        _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
         log_queue.put(f"\n[+] Обновление завершено!")
         log_queue.put(f"    Без изменений: {kept}")
         log_queue.put(f"    Удалено: {deleted}")

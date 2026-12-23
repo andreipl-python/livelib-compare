@@ -45,6 +45,19 @@ function loadSearchResults(taskId){
     LLC.api.taskResults(taskId).then(data=>{
         premodSearchResults=data.search_results||[];
         premodBookAuthors=data.book_authors||[];
+        // кликабельная ссылка на книгу-получателя в шапке (23.12.2026):
+        // архивариус может убедиться, что нашлась правильная книга,
+        // и перейти на неё в любой момент проверки
+        const bookLink=document.getElementById('premod-book-link');
+        if(bookLink){
+            if(premodBookUrl){
+                bookLink.href=premodBookUrl;
+                bookLink.textContent=(data.book_title||'').trim()||'книга на LiveLib ↗';
+                bookLink.style.display='';
+            }else{
+                bookLink.style.display='none';
+            }
+        }
         // Снапшот оригинальных поисковых данных для отката редактирования:
         // если пользователь вернул название обратно, строка должна перестать
         // считаться изменённой, а не навсегда оставаться в «Нужен перепоиск»

@@ -116,6 +116,25 @@ window.LLC = window.LLC || {};
             line.textContent = msg;
             if (!line.dataset || typeof document.createTextNode !== 'function') return;
             line.dataset.msg = msg;
+            // маркер книги-получателя из финала задачи: «[booklink] url | название» —
+            // кликабельная строка с названием вместо адреса (23.12.2026)
+            if (msg.indexOf('[booklink] ') === 0) {
+                var parts = msg.slice('[booklink] '.length).split(' | ');
+                var burl = (parts[0] || '').trim();
+                var btitle = (parts.slice(1).join(' | ') || burl).trim();
+                line.textContent = '';
+                line.appendChild(document.createTextNode('Книга на LiveLib: '));
+                var ba = document.createElement('a');
+                ba.className = 'log-url';
+                ba.href = burl;
+                ba.target = '_blank';
+                ba.title = burl;
+                ba.textContent = btitle;
+                ba.style.fontWeight = '600';
+                line.appendChild(ba);
+                line.classList.add('log-info');
+                return;
+            }
             var re = /https?:\/\/(?:www\.)?livelib\.ru(\/[^\s,;)]*)?/g;
             if (!re.test(msg)) return;
             re.lastIndex = 0;

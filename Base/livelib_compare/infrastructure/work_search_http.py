@@ -264,6 +264,34 @@ def parse_book_authors_html(html):
     return authors
 
 
+def parse_book_title_html(html):
+    """Название книги из HTML страницы /book/<id> — h1, как в редакторе."""
+    if not html:
+        return ""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    h1 = soup.select_one("h1")
+    return h1.get_text(strip=True) if h1 else ""
+
+
+def fetch_book_head(book_url, session):
+    """Авторы + название книги одним GET — для контуров, которым нужно и то,
+    и другое (премодерация показывает ссылку на книгу с названием, 23.12.2026).
+    """
+    empty = {"authors": [], "title": ""}
+    try:
+        resp = session.get(book_url, timeout=20)
+    except requests.RequestException:
+        return empty
+    if resp.status_code != 200:
+        return empty
+    return {
+        "authors": parse_book_authors_html(resp.text),
+        "title": parse_book_title_html(resp.text),
+    }
+
+
 def fetch_book_authors(book_url, session):
     """Авторы книги со страницы /book/<id> простым HTTP.
 
@@ -271,28 +299,18 @@ def fetch_book_authors(book_url, session):
     страниц книги даже когда поисковый POST проходит (21.12.2026) — тогда
     вызывающий код использует fetch_book_authors_browser.
     """
-    try:
-        resp = session.get(book_url, timeout=20)
-    except requests.RequestException:
-        return []
-    if resp.status_code != 200:
-        return []
-    return parse_book_authors_html(resp.text)
+    return fetch_book_head(book_url, session)["authors"]
 
 
-def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):
-    """Авторы книги через браузерный профиль — fallback при blocked HTTP.
-
-    Браузер проходит ddos-guard там, где простой GET бессилен. Headless-first;
-    при captcha ManagedBrowserSession сам эскалирует в interactive режим.
-    """
+def fetch_book_head_browser(book_url, log_queue, cancel_event=None):
+    """Авторы + название через браузерный профиль — см. fetch_book_head."""
     try:
         from livelib_compare.infrastructure.browser_adapter import (
             ManagedBrowserSession,
         )
     except Exception as exc:
         log_info(f"[authors] browser adapter unavailable: {exc}")
-        return []
+        return {"authors": [], "title": ""}
 
     log_queue.put("[*] Страница книги недоступна по HTTP — читаю авторов через браузер...")
     try:
@@ -301,11 +319,20 @@ def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):
     except Exception as exc:
         log_info(f"[authors] browser fetch error: {exc}")
         log_queue.put(f"  [!] Не удалось прочитать страницу книги: {exc}")
-        return []
+        return {"authors": [], "title": ""}
     authors = parse_book_authors_html(html or "")
     if not authors:
         log_queue.put("  [!] Авторы не найдены в разметке страницы книги")
-    return authors
+    return {"authors": authors, "title": parse_book_title_html(html or "")}
+
+
+def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):
+    """Авторы книги через браузерный профиль — fallback при blocked HTTP.
+
+    Браузер проходит ddos-guard там, где простой GET бессилен. Headless-first;
+    при captcha ManagedBrowserSession сам эскалирует в interactive режим.
+    """
+    return fetch_book_head_browser(book_url, log_queue, cancel_event)["authors"]
 
 
 class BrowserSearchSession:
