@@ -10,7 +10,7 @@
 ; - uninstall НЕ удаляет пользовательские данные (saves/settings/logs) —
 ;   они переживают reinstall/update по умолчанию.
 
-#define AppVersion "3.2.52"
+#define AppVersion "3.2.53"
 ; синхронизация версии: build.py/CI должны сверять AppVersion с config.APP_VERSION
 ; (см. tests/offline/test_build_script.py — installer script покрыт проверкой)
 
