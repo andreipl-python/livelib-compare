@@ -505,52 +505,86 @@ def _smart_merge_content(
                     continue
 
                 if item_work_id:
-                    # Direct add by work_id — open popup here
+                    # Direct add by work_id — open popup here.
+                    # Каскад запросов как в простом цикле: узкий «фамилия+название»
+                    # первым — при generic-названиях («Хлеб») голый запрос даёт
+                    # тысячи результатов, и подтверждённая работа не попадает в
+                    # видимые опции попапа (инцидент 23.12.2026: конвертация
+                    # «Хлеба» молча ушла текстом — прежняя строка удалена,
+                    # привязка не выполнена, а в логе ни слова).
                     editor.ensure_add_popup()
                     editor.page.locator(
                         "input[name='content\\[is_section\\]'][value='0']"
                     ).check()
                     editor.page.wait_for_timeout(500)
-                    editor._clear_search_results()
-                    search_inp = editor.page.locator("#search-work")
-                    search_inp.wait_for(state="visible", timeout=5000)
-                    search_inp.click()
-                    search_inp.fill(_clean_search_query(search_title))
-                    editor.page.wait_for_timeout(300)
-                    editor.page.locator("#searchbtn").click()
-                    try:
-                        editor.page.locator(
-                            "#result-work-holder span.select-option[data-value]"
-                            ":not([data-value='0'])"
-                        ).first.wait_for(state="attached", timeout=5000)
-                    except Exception:
-                        editor.page.wait_for_timeout(1500)
 
-                    wid_idx = editor.find_by_work_id(item_work_id)
+                    _wid_queries = []
+                    if item_author:
+                        _wid_queries.append(
+                            f"{item_author.split()[-1]} {search_title}"
+                        )
+                    if search_title not in _wid_queries:
+                        _wid_queries.append(search_title)
+
+                    wid_idx = None
+                    for _wq in _wid_queries:
+                        editor._clear_search_results()
+                        search_inp = editor.page.locator("#search-work")
+                        search_inp.wait_for(state="visible", timeout=5000)
+                        search_inp.click()
+                        search_inp.fill(_clean_search_query(_wq))
+                        editor.page.wait_for_timeout(300)
+                        editor.page.locator("#searchbtn").click()
+                        try:
+                            editor.page.locator(
+                                "#result-work-holder span.select-option[data-value]"
+                                ":not([data-value='0'])"
+                            ).first.wait_for(state="attached", timeout=5000)
+                        except Exception:
+                            editor.page.wait_for_timeout(1500)
+
+                        wid_idx = editor.find_by_work_id(item_work_id)
+                        if wid_idx is not None:
+                            break
+
                     if wid_idx is not None:
                         ok = editor.click_option_and_save(
                             item_work_id, pages=item_pages
                         )
                         if ok is True:
                             added_works += 1
+                            pages_info = f" стр.{item_pages}" if item_pages else ""
+                            log_queue.put(
+                                f"  [+] work/{item_work_id} {search_title[:60]}{pages_info}"
+                            )
                         else:
                             # duplicate or not found — add as text, в том же popup
+                            log_queue.put(
+                                f"  [-] work/{item_work_id} не сохранился — "
+                                "записываю текстом (привяжите вручную)"
+                            )
                             try:
                                 editor.add_as_text(
                                     search_title, pages=item_pages, author=item_author
                                 )
                                 added_text += 1
+                                log_queue.put(f"  [T] {search_title[:80]}")
                             except Exception as e2:
                                 log_queue.put(f"  [!] Ошибка: {e2}")
                                 failed += 1
                                 editor.close_popup()
                     else:
+                        log_queue.put(
+                            f"  [-] work/{item_work_id} не найден в результатах "
+                            "поиска — записываю текстом (привяжите вручную)"
+                        )
                         editor.ensure_add_popup()
                         try:
                             editor.add_as_text(
                                 search_title, pages=item_pages, author=item_author
                             )
                             added_text += 1
+                            log_queue.put(f"  [T] {search_title[:80]}")
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
                             failed += 1
