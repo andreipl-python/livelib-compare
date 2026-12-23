@@ -90,11 +90,42 @@ def test_normalization_strips_roman_prefix_only_from_search_fields():
     assert item["score_title"] == "В дороге"
 
 
-def test_normalization_currently_preserves_arabic_numbering():
+def test_normalization_strips_arabic_numbering():
+    # поведение изменено осознанно 24.12.2026: порядковый номер — артефакт
+    # нумерации содержания, а не часть названия произведения. С ним поиск
+    # искал «1. Гибели обреченных» и не находил ничего (инцидент
+    # edition263279 — сквозная нумерация академического собрания)
     item = _single_item("1. В дороге")
-    assert item["title"] == "1. В дороге"
-    assert item["search_title"] == "1. В дороге"
-    assert item["score_title"] == "1. В дороге"
+    assert item["title"] == "В дороге"
+    assert item["search_title"] == "В дороге"
+    assert item["score_title"] == "В дороге"
+
+
+def test_normalization_strips_academic_index_after_author():
+    """«Н.С. Гумилев. 1. Гибели обреченных» — номер после автора не часть названия."""
+    item = _single_item("Н.С. Гумилев. 1. Гибели обреченных (рассказ), стр. 6-17")
+    assert item["author"] == "Н.С. Гумилев"
+    assert item["search_title"] == "Гибели обреченных"
+    assert item["pages"] == "6-17"
+
+
+def test_normalization_strips_tome_prefix_and_indexed_author():
+    """«Том III. Николай Гумилев. 113-а. ...» — префикс тома + номер с суффиксом."""
+    item = _single_item(
+        "Том III. Николай Гумилев. 113-а. «Ни наслаждаясь, ни скучая...» "
+        "(стихотворение), стр. 539"
+    )
+    assert item["author"] == "Николай Гумилев"
+    assert item["search_title"] == "Ни наслаждаясь, ни скучая..."
+    assert item["pages"] == "539"
+
+
+def test_normalization_broken_page_range_yields_no_pages_no_dash():
+    """Оборванный диапазон «стр. 52-»: страниц нет, дефис не остаётся в названии."""
+    item = _single_item("Н.С. Гумилев. 9. Принцесса Зара (рассказ), стр. 52-")
+    assert item["author"] == "Н.С. Гумилев"
+    assert item["search_title"] == "Принцесса Зара"
+    assert item["pages"] == ""
 
 
 def test_normalization_extracts_translator_and_removes_translation_segment():
