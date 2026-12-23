@@ -10,7 +10,7 @@
 ; - uninstall НЕ удаляет пользовательские данные (saves/settings/logs) —
 ;   они переживают reinstall/update по умолчанию.
 
-#define AppVersion "3.2.51"
+#define AppVersion "3.2.52"
 ; синхронизация версии: build.py/CI должны сверять AppVersion с config.APP_VERSION
 ; (см. tests/offline/test_build_script.py — installer script покрыт проверкой)
 
@@ -43,6 +43,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 ; onedir content целиком, включая _internal
 Source: "dist\LiveLibCompare\LiveLibCompare.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\LiveLibCompare\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\LiveLibCompare\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\LiveLib Compare"; Filename: "{app}\LiveLibCompare.exe"
@@ -58,3 +59,4 @@ Filename: "{app}\LiveLibCompare.exe"; Description: "Запустить LiveLib C
 [UninstallDelete]
 ; только artifacts самой установки; LOCALAPPDATA\LiveLibCompare (данные) не трогаем
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\extension"
