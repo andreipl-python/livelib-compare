@@ -99,7 +99,7 @@ def test_normalization_currently_preserves_arabic_numbering():
 
 def test_normalization_extracts_translator_and_removes_translation_segment():
     item = _single_item("Сонет. Перевод Л. Шапиро")
-    assert item["translator"] == "Шапиро"
+    assert item["translator"] == "Л. Шапиро"
     assert item["title"] == "Сонет"
     assert item["search_title"] == "Сонет"
 

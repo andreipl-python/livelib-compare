@@ -82,7 +82,7 @@ def test_patronymic_initial_is_not_a_translator_note():
 
 def test_real_translator_still_extracted():
     item = _single("Сонет. Перевод Л. Шапиро")
-    assert item["translator"] == "Шапиро"
+    assert item["translator"] == "Л. Шапиро"
     assert item["search_title"] == "Сонет"
 
 
@@ -153,3 +153,32 @@ def test_dot_leader_trailing_number_extracted_as_pages():
     item = _single("В дороге .... 23")
     assert item["search_title"] == "В дороге"
     assert item["pages"] == "23"
+
+
+def test_fantlab_form_tag_with_translator_tail_not_in_title():
+    """Инцидент 23.12.2026 («Полесские были», fantlab edition312551):
+    «(повесть, перевод А. Чесноковой)» — после вырезания переводчика от
+    скобки оставалось незакрытое «(повесть,», и оно уезжало в название
+    созданного произведения («Соль (рассказ,»). Инициал переводчика
+    терялся, а явная помета «рассказ» проигрывала секционной «Повести»."""
+    from text_processing import normalize_content_list
+
+    items = normalize_content_list(
+        "Повести\n"
+        "Борис Саченко. Пока не рассвело (повесть, перевод А. Чесноковой), стр. 4-76\n"
+        "Полесские были\n"
+        "Борис Саченко. Соль (рассказ, перевод А. Чесноковой), стр. 296-316\n"
+        "Борис Саченко. «Аглицкая» сталь (повесть, перевод А. Чесноковой), стр. 382-436"
+    )
+    by_title = {it["search_title"]: it for it in items}
+    first = by_title["Пока не рассвело"]
+    assert first["title"] == "Пока не рассвело"
+    assert first["translator"] == "А. Чеснокова"
+    assert first["pages"] == "4-76"
+    salt = by_title["Соль"]
+    assert salt["title"] == "Соль"
+    # явная помета строки сильнее секционного наследования от «Повести»
+    from livelib_compare.domain.normalization import FORM_WORD_TO_ID
+
+    assert salt["work_form"] == FORM_WORD_TO_ID["рассказ"]
+    assert by_title["Аглицкая"]["title"] == "«Аглицкая» сталь"

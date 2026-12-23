@@ -424,6 +424,12 @@ def normalize_content_list(raw_text):
                 if not surname_raw:
                     surname_raw = raw_name.split()[-1]
                 translator = surname_to_nominative(surname_raw)
+                # инициалы сохраняются (23.12.2026): «перевод А. Чесноковой» →
+                # «А. Чеснокова», как в каталоге LiveLib; раньше оставалась
+                # голая фамилия, и у созданных произведений терялся инициал
+                initials = "".join(re.findall(r"[А-ЯЁA-Z]\.", raw_name[: len(raw_name) - len(surname_raw)]))
+                if initials:
+                    translator = f"{initials} {translator}"
             # Remove the whole ". Перевод ..." segment from cleaned text
             # so it doesn't leak into title / search_title
             start = tr_match.start()
@@ -472,6 +478,22 @@ def normalize_content_list(raw_text):
         # названия. Чужие скобки (подзаголовки, инципиты) не трогаем —
         # вырезаются только слова из списка жанровых помет.
         work_form_extracted = ""
+        # помета с хвостом «(повесть, перевод А. Чесноковой)»: переводчик
+        # вырезан на фазе 2 вместе со всем остатком строки, и от скобки
+        # остаётся незакрытое «(повесть,». Шаблон ниже ждёт «(повесть)» и
+        # такой обрубок не узнавал — он уезжал в название созданного
+        # произведения (инцидент 23.12.2026, «Полесские были»: «Соль
+        # (рассказ,», а форму «повесть» всем строкам дописывало секционное
+        # наследование от «Повести», потому что явная помета не извлеклась)
+        for g in _GENRE_TAGS:
+            m_form = re.search(
+                r"\s*\((" + re.escape(g) + r"\w*)\s*(?:,[^()]*)?(?:\)|$)",
+                title, re.IGNORECASE,
+            )
+            if m_form and m_form.group(0).rstrip().endswith(")") is False:
+                if not work_form_extracted:
+                    work_form_extracted = FORM_WORD_TO_ID.get(m_form.group(1).lower(), "")
+                title = title[: m_form.start()].strip()
         for g in _GENRE_TAGS:
             pattern = r"\s*\((" + re.escape(g) + r"\w*)\)"
             m_form = re.search(pattern, title, re.IGNORECASE)
