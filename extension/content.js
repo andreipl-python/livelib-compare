@@ -159,50 +159,67 @@
       "margin:8px 0;padding:6px 14px;background:#4a76b8;color:#fff;border:none;" +
       "border-radius:4px;cursor:pointer;font-size:14px";
     btn.onclick = () => {
-      // после перезагрузки расширения в chrome://extensions старые вкладки
-      // остаются с мёртвым контекстом — ловим заранее и объясняем честно
-      if (!chrome.runtime?.id) {
-        btn.textContent = "расширение обновлено — обновите страницу (F5)";
-        return;
-      }
-      const meta = bookMeta();
-      const items = extract();
-      if (!items || !items.length) {
-        btn.textContent = "содержание не распознано";
-        return;
-      }
-      btn.disabled = true;
-      btn.textContent = "отправляю…";
+      // весь обработчик в try/catch: исключение в разборе страницы
+      // (непредвиденная вёрстка fantlab) раньше убивало клик молча —
+      // кнопка не менялась вообще, и понять причину было невозможно
       try {
-      chrome.runtime.sendMessage({
-        type: "llc-import",
-        payload: {
-          source: "fantlab",
-          source_url: location.href,
-          book_title: meta.title,
-          book_authors: meta.authors,
-          isbn: meta.isbn,
-          edition: {
-            year: meta.year, publisher: meta.publisher,
-            series: meta.series, cover: meta.cover,
-            details: meta.details, lang: meta.lang,
-          },
-          items,
-        },
-      }, (resp) => {
-        btn.disabled = false;
-        if (resp && resp.ok) {
-          btn.textContent = "✓ в поиске";
-        } else {
-          btn.textContent = resp?.error || "ошибка — программа запущена?";
+        // после перезагрузки расширения в chrome://extensions старые вкладки
+        // остаются с мёртвым контекстом — ловим заранее и объясняем честно
+        if (!chrome.runtime?.id) {
+          btn.textContent = "расширение обновлено — обновите страницу (F5)";
+          return;
         }
-        setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 4000);
-      });
+        const meta = bookMeta();
+        const items = extract();
+        if (!items || !items.length) {
+          btn.textContent = "содержание не распознано";
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "отправляю…";
+        let answered = false;
+        chrome.runtime.sendMessage({
+          type: "llc-import",
+          payload: {
+            source: "fantlab",
+            source_url: location.href,
+            book_title: meta.title,
+            book_authors: meta.authors,
+            isbn: meta.isbn,
+            edition: {
+              year: meta.year, publisher: meta.publisher,
+              series: meta.series, cover: meta.cover,
+              details: meta.details, lang: meta.lang,
+            },
+            items,
+          },
+        }, (resp) => {
+          answered = true;
+          btn.disabled = false;
+          const lastErr = chrome.runtime?.lastError;
+          if (resp && resp.ok) {
+            btn.textContent = "✓ в поиске";
+          } else if (lastErr) {
+            btn.textContent = "ошибка: " + (lastErr.message || "нет связи").slice(0, 60);
+          } else {
+            btn.textContent = resp?.error || "ошибка — программа запущена?";
+          }
+          setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 5000);
+        });
+        // страховка от «callback никогда не приходит»: в MV3 service worker
+        // иногда не просыпается — кнопка не должна зависать в «отправляю…»
+        setTimeout(() => {
+          if (!answered && btn.textContent === "отправляю…") {
+            btn.disabled = false;
+            btn.textContent = "нет ответа — обновите страницу (F5)";
+          }
+        }, 8000);
       } catch (e) {
         btn.disabled = false;
-        btn.textContent = String(e).includes("invalidated")
+        const msg = String((e && e.message) || e);
+        btn.textContent = msg.includes("invalidated")
           ? "обновите страницу (F5)"
-          : "ошибка расширения";
+          : "ошибка разбора: " + msg.slice(0, 60);
       }
     };
     (anchor.closest("div") || anchor.parentElement).prepend(btn);

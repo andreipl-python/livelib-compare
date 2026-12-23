@@ -30,11 +30,33 @@ def _validate_payload(body):
 
 
 def _resolve_book_and_launch(payload, items):
+    """Обёртка с журналированием: поток daemon, под pythonw stderr теряется —
+    без явного логирования любое падение здесь невидимо и импорт молча
+    не доезжает (инцидент 23.12.2026: клик по кнопке расширения без эффекта).
+    """
+    import traceback
+
+    from logging_system import log_error, log_info
+
+    log_info("импорт fantlab: резолв книги «%s» (%d пунктов)"
+             % (payload.get("book_title", "?"), len(items)))
+    try:
+        _resolve_impl(payload, items)
+        log_info("импорт fantlab: резолв завершён — «%s»" % payload.get("book_title", "?"))
+    except Exception as exc:
+        log_error(
+            "импорт fantlab: резолв книги «%s»" % payload.get("book_title", "?"),
+            "%s: %s\n%s" % (type(exc).__name__, exc, traceback.format_exc()),
+        )
+
+
+def _resolve_impl(payload, items):
     """Фоновый этап: поиск книги на LiveLib и запуск поиска произведений.
 
     HTTP-запросы к LiveLib неспешные — выносим из request thread, чтобы
     расширение получало ответ мгновенно, а статус доезжал через pending.
     """
+    from logging_system import log_info
     from livelib_compare.domain.book_matcher import pick_book
     from livelib_compare.domain.fantlab_import import convert_items
     from livelib_compare.infrastructure.book_search_http import find_books
@@ -104,6 +126,8 @@ def _resolve_book_and_launch(payload, items):
             _collect(queries)
     else:
         _collect(queries)
+    log_info("импорт fantlab: кандидатов %d, isbn-хит %s — матчинг"
+             % (len(candidates), "есть" if isbn_hit else "нет"))
     hit, score = pick_book(title, authors, candidates)
 
     pending = {
@@ -124,12 +148,16 @@ def _resolve_book_and_launch(payload, items):
     if isbn_rejected:
         pending["isbn_rejected"] = isbn  # опечатка на fantlab — видно в UI
     if hit is None:
+        log_info("импорт fantlab: книга не найдена — пишу pending book_not_found")
         pending["status"] = "book_not_found"
         pending["candidates"] = candidates[:5]
         save_pending(pending)
         return
 
+    log_info("импорт fantlab: книга найдена %s (score %s) — запуск поиска"
+             % (hit["url"], score))
     task_id = get_container().content_tasks.launch_search(hit["url"], converted)
+    log_info("импорт fantlab: поиск запущен, задача %s — пишу pending" % task_id)
     pending.update({
         "status": "searching",
         "book_url": hit["url"],
