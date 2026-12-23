@@ -58,18 +58,26 @@ window.LLC = window.LLC || {};
         renderContentPreview();
         var err = document.getElementById('error-msg');
         if (err) {
-            err.textContent = 'Импорт с fantlab: книга «' + (pending.book_title || '')
-                + '» не нашлась на LiveLib — издание нужно создать, затем вставьте ссылку выше.';
+            // причина — без строгого совпадения ISBN книга автоматически не
+            // выбирается никогда (23.12.2026: по названию находилось другое издание)
+            var why = {
+                isbn_not_found: 'издания с ISBN ' + (pending.isbn || '') + ' на LiveLib нет',
+                isbn_invalid: 'ISBN с fantlab битый (не сходится контрольная цифра)',
+                no_isbn: 'у издания на fantlab нет ISBN',
+            }[pending.not_found_reason] || 'книга не нашлась на LiveLib';
+            err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
+                + '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.';
         }
         // похожие издания из выдачи — вдруг Архивариус узнает нужное вручную
         var cands = pending.candidates || [];
         if (cands.length) {
             var box = document.createElement('div');
             box.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
-            var html = '<div style="margin-bottom:6px;color:var(--text-dim)">Похожие издания — если узнаёте нужное, клик подставит ссылку:</div>';
+            var html = '<div style="margin-bottom:6px;color:var(--text-dim)">Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:</div>';
             cands.forEach(function (c) {
-                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + c.url + '" style="color:var(--accent,#7aa2f7)">'
-                    + (c.author ? c.author + ' — ' : '') + c.title + '</a></div>';
+                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" style="color:var(--accent,#7aa2f7)">'
+                    + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'
+                    + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
             });
             box.innerHTML = html;
             box.addEventListener('click', function (e) {

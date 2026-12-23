@@ -2,12 +2,12 @@
 """Blueprint приёма содержания из браузерного расширения (fantlab → программа).
 
 Поток: расширение POST'ит структурированное содержание → программа ищет
-книгу на LiveLib по автору+названию → при уверенном совпадении сразу
-запускает поиск произведений (та же задача search_content, что и из
-мастера) → событие сохраняется в pending_import, и интерфейс поднимает
-Архивариусу готовую премодерацию. Если книга не нашлась — поиск всё равно
-не запускается, а в pending уходит статус book_not_found: издание на
-LiveLib придётся создать (редкий случай).
+книгу на LiveLib по ISBN → при строгом совпадении ISBN сразу запускает
+поиск произведений (та же задача search_content, что и из мастера) →
+событие сохраняется в pending_import, и интерфейс поднимает Архивариусу
+готовую премодерацию. Без ISBN-совпадения (ISBN нет, битый или не найден)
+поиск не запускается: в pending уходит статус book_not_found с похожими
+по названию+автору изданиями для ручного выбора и кнопкой создания книги.
 """
 import threading
 
@@ -103,7 +103,8 @@ def _resolve_impl(payload, items):
     # ISBN-контур (22.12.2026): при валидном ISBN — он первый и главный.
     # Хит по ISBN точен сам по себе, матчер по названию не нужен; LiveLib
     # может хранить любую из форм 10/13 — ищем обе. Битая контрольная цифра
-    # (опечатка fantlab) = ISBN нет, уходим в текстовый fallback.
+    # (опечатка fantlab) = ISBN нет. Похожие по названию собираются всегда,
+    # но только для выбора архивариусом — не для автоматического решения.
     from livelib_compare.domain.isbn import both_forms, valid_checksum
 
     isbn = (payload.get("isbn") or "").strip()
@@ -118,17 +119,17 @@ def _resolve_impl(payload, items):
                     isbn_hit = hits[0]
                     break
             if isbn_hit is None:
-                # fallback по названию+автору перед объявлением нового издания:
-                # у существующей книги на LiveLib ISBN может быть не заполнен
+                # похожие по названию+автору — только для ВЫБОРА архивариусом:
+                # у книги на LiveLib ISBN может быть не заполнен, но это может
+                # быть и другое издание того же произведения (23.12.2026)
                 _collect(queries)
         else:
             isbn_rejected = True
             _collect(queries)
     else:
         _collect(queries)
-    log_info("импорт fantlab: кандидатов %d, isbn-хит %s — матчинг"
+    log_info("импорт fantlab: кандидатов %d, isbn-хит %s"
              % (len(candidates), "есть" if isbn_hit else "нет"))
-    hit, score = pick_book(title, authors, candidates)
 
     pending = {
         "source": payload.get("source", "fantlab"),
@@ -139,20 +140,35 @@ def _resolve_impl(payload, items):
         "edition": payload.get("edition") or {},
         "items": converted,
     }
-    # ISBN-хит точен сам по себе — обходит текстовый матчер полностью
-    if isbn_hit is not None:
-        hit, score = isbn_hit, 1000
-        pending["match_method"] = "isbn"
-    elif hit is not None:
-        pending["match_method"] = "title"
     if isbn_rejected:
         pending["isbn_rejected"] = isbn  # опечатка на fantlab — видно в UI
-    if hit is None:
-        log_info("импорт fantlab: книга не найдена — пишу pending book_not_found")
+
+    # Автоматически принимается ТОЛЬКО строгое совпадение по ISBN (23.12.2026):
+    # совпадение по названию+автору не отличает издания одного произведения —
+    # сборник 1997 года с ISBN 5-7880-0686-4 молча сопоставился с изданием
+    # 2006 года (ISBN 985-02-0874-0), которое нашлось по названию. Без
+    # ISBN-хита — экран выбора: похожие издания + создание новой книги.
+    if isbn_hit is None:
+        if isbn and not isbn_rejected:
+            reason = "isbn_not_found"
+        elif isbn_rejected:
+            reason = "isbn_invalid"
+        else:
+            reason = "no_isbn"
+        # лучший по матчеру — первым в списке похожих: подсказка, не решение
+        best, _score = pick_book(title, authors, candidates)
+        if best is not None:
+            candidates = [best] + [c for c in candidates if c["url"] != best["url"]]
+        log_info("импорт fantlab: ISBN-совпадения нет (%s) — экран выбора, похожих %d"
+                 % (reason, len(candidates)))
         pending["status"] = "book_not_found"
+        pending["not_found_reason"] = reason
         pending["candidates"] = candidates[:5]
         save_pending(pending)
         return
+
+    hit, score = isbn_hit, 1000
+    pending["match_method"] = "isbn"
 
     log_info("импорт fantlab: книга найдена %s (score %s) — запуск поиска"
              % (hit["url"], score))
