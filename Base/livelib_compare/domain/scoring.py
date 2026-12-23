@@ -183,11 +183,20 @@ def _fold_name(word):
 
 
 def _first_real_name(tokens):
-    """Первый неинициальный токен из списка слов — кандидат в имя."""
+    """Первый неинициальный токен из списка слов — кандидат в имя.
+
+    Инициал — токен с точками, где букв не больше двух («Н.», «Н.С.»):
+    24.12.2026 «Н.С.» после strip точек давал «Н.С» (3 символа) и считался
+    именем — «Н.С. Гумилев» «конфликтовал» с «Николай Гумилёв», и все
+    верные кандидаты академического собрания уходили в −2000.
+    """
     for tok in tokens:
         stripped = tok.strip(".,«»()")
-        if len(stripped) >= 2 and stripped[0].isalpha():
-            return stripped
+        if len(stripped) < 2 or not stripped[0].isalpha():
+            continue
+        if "." in tok and len(stripped.replace(".", "")) <= 2:
+            continue
+        return stripped
     return ""
 
 

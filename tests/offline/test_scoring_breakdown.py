@@ -174,3 +174,31 @@ def test_fantlab_convert_folds_homoglyphs():
         "title": "Казімір — сын Ягайлы", "work_type": "повесть", "line": "x",
     }])
     assert items[0]["author"] == "Раіса Баравікова"
+
+
+def test_initials_not_treated_as_first_name():
+    """Регрессия 24.12.2026: «Н.С. Гумилев» против «Николай Гумилёв».
+
+    _first_real_name после strip точек давал «Н.С» (3 символа) — инициал
+    считался полным именем и «конфликтовал» с «Николай»: весь правильный
+    академический сборник уходил в −2000, премодерация предлагала создавать
+    все произведения новыми при том, что совпадения лежали в отвергнутых.
+    """
+    from livelib_compare.domain.scoring import first_name_conflict, score_content_option_detailed
+
+    assert first_name_conflict("Н.С. Гумилев", "николай гумилев. ") is None
+    assert first_name_conflict("Н. Гумилев", "николай гумилев. ") is None
+    # полное имя по-прежнему сравнивается: разные люди — конфликт
+    assert first_name_conflict("Алексей Дударев", "дмитрий дударев. ") is True
+    # совпадающее имя — не конфликт
+    assert first_name_conflict("Николай Гумилев", "николай гумилев. ") is False
+
+    result = score_content_option_detailed(
+        "Николай Гумилёв. «Гибели обреченных», рассказ",
+        "Гибели обреченных",
+        "Гумилев",
+        full_author="Н.С. Гумилев",
+    )
+    author_parts = [pts for c, pts, _n in result["breakdown"] if c == "author"]
+    assert author_parts == [1000], "инициалы не должны давать конфликт имён"
+    assert result["score"] >= 1000
