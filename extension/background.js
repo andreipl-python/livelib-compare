@@ -4,17 +4,23 @@
 const API_URL = "http://127.0.0.1:5000/api/import_content";
 
 // Переводим пользователя на вкладку программы: клик по кнопке — это переход
-// в программу, логично что фокус следует за ним. Вкладку не нашли — открываем.
-// url-паттерны покрыты host_permissions, отдельного permission "tabs" не нужно.
+// в программе, логично что фокус следует за ним.
+// Ищем перебором всех вкладок, а не url-фильтром query: паттерны с портом
+// в url-фильтре работают нестабильно — совпадение не находилось, и открывалась
+// лишняя вкладка-дубль (23.12.2026). url виден только для вкладок, покрытых
+// host_permissions, — нам ровно это и нужно, чужие вкладки просто без url.
 function focusProgramTab() {
-  const patterns = ["http://127.0.0.1:5000/*", "http://localhost:5000/*"];
   try {
-    chrome.tabs.query({ url: patterns }, (tabs) => {
-      if (chrome.runtime.lastError) return;
-      if (tabs && tabs.length) {
-        chrome.tabs.update(tabs[0].id, { active: true });
-        chrome.windows.update(tabs[0].windowId, { focused: true });
+    chrome.tabs.query({}, (tabs) => {
+      if (chrome.runtime.lastError || !tabs) return;
+      const hit = tabs.find((t) =>
+        typeof t.url === "string" &&
+        (t.url.startsWith("http://127.0.0.1:5000") || t.url.startsWith("http://localhost:5000")));
+      if (hit) {
+        chrome.tabs.update(hit.id, { active: true });
+        chrome.windows.update(hit.windowId, { focused: true });
       } else {
+        // вкладки программы нет — пользователь её закрыл; открываем
         chrome.tabs.create({ url: "http://127.0.0.1:5000/" });
       }
     });
@@ -23,16 +29,20 @@ function focusProgramTab() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type !== "llc-import") return false;
-  focusProgramTab();
   fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(msg.payload),
   })
     .then((r) => r.json())
-    .then((data) => sendResponse({ ok: true, data }))
+    .then((data) => {
+      // фокус только после ответа программы: если она не запущена, открывать
+      // вкладку с «ошибкой соединения» бессмысленно — кнопка скажет об этом
+      focusProgramTab();
+      sendResponse({ ok: true, data });
+    })
     .catch((err) =>
-      sendResponse({ ok: false, error: "программа не отвечает — запущена ли LiveLib Compare?" })
+      sendResponse({ ok: false, error: "запустите приложение LiveLib Compare" })
     );
   return true; // асинхронный sendResponse
 });

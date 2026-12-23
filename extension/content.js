@@ -207,7 +207,9 @@
           } else {
             btn.textContent = resp?.error || "ошибка — программа запущена?";
           }
-          setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 5000);
+          // успех короткий — возвращаем исходный текст; ошибку оставляем
+          // висеть до следующего клика: «запустите приложение» должно дочитаться
+          if (resp && resp.ok) setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 5000);
         });
         // страховка от «callback никогда не приходит»: в MV3 service worker
         // иногда не просыпается — кнопка не должна зависать в «отправляю…»
