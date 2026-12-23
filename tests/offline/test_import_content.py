@@ -26,7 +26,10 @@ class TestConvertItems:
             author="Дэн Симмонс", title="Гиперион", work_type="роман",
             translators=["Николай Науменко"], pages="7-450")])
         it = items[0]
-        assert it["title"] == "Гиперион (роман)"
+        # тип не дописывается в название (инцидент 23.12.2026) —
+        # идёт только в work_form числовым genre_id списка форм LiveLib
+        assert it["title"] == "Гиперион"
+        assert it["work_form"] == "9"
         assert it["search_title"] == "Гиперион"
         assert it["author"] == "Дэн Симмонс"
         assert it["translator"] == "Николай Науменко"

@@ -114,8 +114,11 @@ def test_normalization_extracts_translator_and_removes_translation_segment():
     ],
 )
 def test_normalization_removes_genre_labels(raw, expected_search):
+    # инцидент 23.12.2026: жанровая помета вырезается и из title тоже —
+    # иначе она уезжает в каталог при создании произведения
+    # («Маміна казка (рассказ)»); форма извлекается в work_form
     item = _single_item(raw)
-    assert item["title"] == raw
+    assert item["title"] == expected_search
     assert item["search_title"] == expected_search
     assert item["score_title"] == expected_search
 
@@ -126,7 +129,10 @@ def test_normalization_nonfiction_genre_does_not_inject_author_into_query():
     обеспечивает каскад поиска «фамилия+название → название» (20.12.2026)."""
     item = _single_item("Николай Некрасов. Обзор (статья)")
     assert item["author"] == "Николай Некрасов"
-    assert item["title"] == "Обзор (статья)"
+    # жанровая помета вырезается из title (инцидент 23.12.2026),
+    # форма извлекается в work_form
+    assert item["title"] == "Обзор"
+    assert item["work_form"] == "18"
     assert item["search_title"] == "Обзор"
     assert item["score_title"] == "Обзор"
 

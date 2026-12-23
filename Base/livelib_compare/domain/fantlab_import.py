@@ -8,6 +8,8 @@
 """
 import re
 
+from .normalization import FORM_WORD_TO_ID
+
 _PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
 _WS_RE = re.compile(r"\s+")
 
@@ -49,13 +51,19 @@ def convert_items(raw_items):
                 "work_form": "", "work_lang": "ru", "work_lang_auto": False,
             }
         else:
-            full_title = f"{title} ({work_type})" if work_type else title
+            # тип произведения НЕ дописывается в название (инцидент 23.12.2026:
+            # «Маміна казка (рассказ)» в каталоге) — он идёт только в work_form,
+            # причём в формате genre_id списка форм LiveLib: дальше по
+            # контуру форма передаётся в селект создания числовым value, и
+            # слово там молча не выбиралось бы. Исходная строка fantlab
+            # целиком остаётся в original — для глаз архивариуса.
             item = {
-                "original": line or full_title, "author": author, "title": full_title,
+                "original": line or title, "author": author, "title": title,
                 "search_title": title, "score_title": title, "search_alt": "",
                 "translator": ", ".join(translators), "pages": pages,
                 "warnings": [], "is_separator": False, "is_new_work": False,
-                "work_form": work_type, "work_lang": "ru", "work_lang_auto": False,
+                "work_form": FORM_WORD_TO_ID.get(work_type.lower(), ""),
+                "work_lang": "ru", "work_lang_auto": False,
             }
         out.append(item)
     return out
