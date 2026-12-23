@@ -31,9 +31,10 @@ def convert_items(raw_items):
         translators = [_clean(t) for t in (raw.get("translators") or []) if _clean(t)]
         pages = _clean(raw.get("pages", ""))
 
+        line = _clean(raw.get("line", ""))
         if kind == "section":
             item = {
-                "original": title, "author": "", "title": title,
+                "original": line or title, "author": "", "title": title,
                 "search_title": "", "score_title": "", "search_alt": "",
                 "translator": "", "pages": "", "warnings": [],
                 "is_separator": True, "is_new_work": False,
@@ -41,7 +42,7 @@ def convert_items(raw_items):
             }
         elif kind == "text":
             item = {
-                "original": title, "author": author, "title": title,
+                "original": line or title, "author": author, "title": title,
                 "search_title": "", "score_title": "", "search_alt": "",
                 "translator": "", "pages": "", "warnings": [],
                 "is_separator": False, "is_text": True, "is_new_work": False,
@@ -50,7 +51,7 @@ def convert_items(raw_items):
         else:
             full_title = f"{title} ({work_type})" if work_type else title
             item = {
-                "original": full_title, "author": author, "title": full_title,
+                "original": line or full_title, "author": author, "title": full_title,
                 "search_title": title, "score_title": title, "search_alt": "",
                 "translator": ", ".join(translators), "pages": pages,
                 "warnings": [], "is_separator": False, "is_new_work": False,

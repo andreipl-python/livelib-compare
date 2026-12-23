@@ -181,6 +181,10 @@ def api_create_book():
         "details": (data.get("details") or "").strip(),
         "cover_url": (data.get("cover_url") or "").strip(),
         "age": str(data.get("age") or "12").strip(),
+        "lang": (data.get("lang") or "").strip(),
+        # по умолчанию привязываем тех же авторов, что идут в author_string;
+        # «без автора» функция привязки сама пропустит
+        "link_authors": (data.get("author_string") or "").strip(),
     }
     if dry_run:
         from functools import partial

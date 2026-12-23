@@ -123,6 +123,9 @@ window.LLC = window.LLC || {};
             + row('Издательство', 'cb-publisher', ed.publisher)
             + row('Серия', 'cb-series', ed.series)
             + row('Обложка — ссылка на картинку', 'cb-cover', ed.cover)
+            + row('Язык', 'cb-lang', ed.lang || 'русский', '160px')
+            + '<div style="margin:8px 0"><label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:3px">Доп. информация об издании (тираж, обложка, формат, страниц)</label>'
+            + '<textarea id="cb-details" rows="4" style="width:100%;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);resize:vertical">' + escHtml(ed.details || '') + '</textarea></div>'
             + row('Возраст «от» (по умолчанию 12)', 'cb-age', '12', '70px')
             + '<div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end">'
             + '<button class="btn-back" data-action="dismiss" data-target="modal-overlay">Отмена</button>'
@@ -134,6 +137,7 @@ window.LLC = window.LLC || {};
                 title: val('cb-title'), author_string: val('cb-author'),
                 isbn: val('cb-isbn'), year: val('cb-year'), publisher: val('cb-publisher'),
                 series: val('cb-series'), cover_url: val('cb-cover'), age: val('cb-age') || '12',
+                lang: val('cb-lang'), details: (document.getElementById('cb-details').value || '').trim(),
             };
             if (!payload.title) { showToast('Название обязательно'); return; }
             overlay.classList.remove('active');

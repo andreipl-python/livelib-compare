@@ -101,6 +101,41 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
         details = (payload.get("details") or "").strip()
         if details:
             page.fill('textarea[name="book[details]"]', details)
+        # язык: select-виджет + «добавить» (object_add_data AJAX). Контроль —
+        # по записи в #current-langs; промах не блокирует создание.
+        lang = (payload.get("lang") or "").strip()
+        if lang:
+            try:
+                added = page.evaluate(
+                    """(want)=>{
+                        const sel=document.getElementById('book-langs-select');
+                        if(!sel)return 'no-select';
+                        const norm=(t)=>(t||'').trim().toLowerCase();
+                        const opt=[...sel.options].find(o=>norm(o.text)===norm(want)
+                            || norm(o.text).startsWith(norm(want)));
+                        if(!opt)return 'no-option';
+                        sel.value=opt.value;
+                        const td=sel.closest('td');
+                        const a=[...td.querySelectorAll('a')].find(x=>x.textContent.trim().toLowerCase().includes('добавить'));
+                        if(!a)return 'no-link';
+                        a.click();
+                        return 'clicked';
+                    }""", lang
+                )
+                if added == 'clicked':
+                    page.wait_for_timeout(1500)
+                    cur = page.evaluate(
+                        "()=>(document.getElementById('current-langs')||{}).innerText||''"
+                    ).strip()
+                    if cur:
+                        steps.append("язык выставлен")
+                        log_queue.put(f"[+] Язык: {cur.strip()[:40]}")
+                    else:
+                        log_queue.put(f"[*] Язык «{lang}»: виджет не подтвердил — пропускаю")
+                else:
+                    log_queue.put(f"[*] Язык «{lang}»: {added} — пропускаю")
+            except Exception as lang_err:
+                log_queue.put(f"[*] Язык не выставлен: {str(lang_err)[:80]}")
         age = str(payload.get("age") or "12").strip()
         page.fill('input[name="book[age]"]', age)
         cover_url = (payload.get("cover_url") or "").strip()
@@ -123,6 +158,17 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
 
         final_url = page.url
         if "/book/" in final_url and "/edit" not in final_url:
+            # привязка авторов: /book/<id>/setauthors — поиск каждого и «Добавить».
+            # Только для осмысленных author_string (не «без автора»); промахи
+            # не блокируют контур, каждый логируется отдельно.
+            authors_to_link = (payload.get("link_authors") or "").strip()
+            if authors_to_link and authors_to_link != "без автора":
+                try:
+                    linked = _link_authors(page, book_id, authors_to_link, log_queue, cancel_event)
+                    if linked:
+                        steps.append("привязаны авторы: " + ", ".join(linked))
+                except Exception as link_err:
+                    log_queue.put(f"[!] Привязка авторов оборвалась: {str(link_err)[:100]}")
             steps.append("сохранено, переход на страницу книги")
             log_queue.put(f"[+] Книга сохранена: {final_url}")
             result_holder["book_url"] = final_url
@@ -152,3 +198,50 @@ def run_create_book(payload, log_queue, result_holder, cancel_event, dry_run=Fal
 def log_q_queue(log_queue):
     """init_browser пишет прогресс в тот же queue — возвращаем как есть."""
     return log_queue
+
+
+def _link_authors(page, book_id, author_string, log_queue, cancel_event):
+    """Привязка авторов на /book/<id>/setauthors через AJAX-поиск LiveLib.
+
+    Для каждого имени из author_string (через запятую): поиск → первый
+    результат с совпадающим именем → «Добавить». Возвращает привязанные имена.
+    """
+    linked = []
+    url = f"https://www.livelib.ru/book/{book_id}/setauthors"
+    page.goto(url, timeout=45000, wait_until="domcontentloaded")
+    page.wait_for_timeout(2500)
+    for name in [n.strip() for n in author_string.split(",") if n.strip()]:
+        if cancel_event.is_set():
+            break
+        try:
+            inp = page.locator("#input-search-book")
+            inp.click()
+            inp.fill("")
+            inp.type(name, delay=40)
+            page.locator("#btn-search-new").click()
+            page.wait_for_timeout(3000)
+            hit = page.evaluate(
+                """(want)=>{
+                    const norm=(t)=>(t||'').replace(/\s+/g,' ').trim().toLowerCase();
+                    const cards=[...document.querySelectorAll('div[id^="found-author-"]')];
+                    for(const c of cards){
+                        const txt=norm(c.innerText);
+                        if(txt.includes(norm(want))){
+                            const btn=[...c.querySelectorAll('a,button,input[type=submit]')]
+                                .find(b=>(b.textContent||b.value||'').includes('Добавить'));
+                            if(btn){btn.click();return 'clicked';}
+                            return 'no-button';
+                        }
+                    }
+                    return cards.length?'no-match':'no-results';
+                }""", name
+            )
+            if hit == "clicked":
+                page.wait_for_timeout(1500)
+                linked.append(name)
+                log_queue.put(f"[+] Автор привязан: {name}")
+            else:
+                log_queue.put(f"[*] Автор «{name}»: {hit} — пропускаю")
+        except Exception as exc:
+            log_queue.put(f"[!] Автор «{name}»: {str(exc)[:80]}")
+    return linked

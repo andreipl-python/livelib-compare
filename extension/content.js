@@ -20,13 +20,29 @@
       || (ogDesc.match(/Год издания:\s*(\d{4})/) || [])[1] || '';
     // издательство: «М.: <a>АСТ</a>» — берём текст ссылки, город отдельно не нужен
     const publisher = clean(document.querySelector('#publisher a')?.textContent);
+    // biblio-детали из структурированных span'ов — для «Доп. информации об издании»
+    const spanText = (id) => clean(document.getElementById(id)?.textContent);
+    const copies = spanText('count');           // «5000 экз. + 5000 экз. (доп.тираж)»
+    const coverType = spanText('covertype');    // «мягкая»
+    const format = clean(
+      (document.getElementById('format')?.parentElement?.textContent || '')
+        .replace(/^\s*Формат:\s*/, ''));      // «70x90/32 (107x165 мм)»
+    const pagesCount = spanText('pages');       // «256»
+    const lang = document.querySelector('meta[itemprop="inLanguage"]')?.content || '';
     // обложка — прямая ссылка для LiveLib «внешняя картинка»
     let cover = document.querySelector('meta[property="og:image"]')?.content || '';
     // og:image у fantlab битый — «https:/images/…» с одним слэшем; хост — fantlab.ru
     if (cover.startsWith('https:/') && !cover.startsWith('https://'))
       cover = 'https://fantlab.ru' + cover.slice(6);
     if (cover.startsWith('/')) cover = 'https://fantlab.ru' + cover;
-    return { title, authors, isbn, series, year, publisher, cover };
+    // «Доп. информация об издании» — в том виде, как заполняет Архивариус
+    const details = [
+      copies ? 'Тираж: ' + copies : '',
+      coverType ? 'Тип обложки: ' + coverType : '',
+      format ? 'Формат: ' + format : '',
+      pagesCount ? 'Страниц: ' + pagesCount : '',
+    ].filter(Boolean).join('\n');
+    return { title, authors, isbn, series, year, publisher, cover, details, lang };
   }
 
   // --- один пункт содержания <li class="element-of-list"> ---
@@ -48,9 +64,11 @@
     if (!workSpan) {
       // служебная строка либо заголовок раздела
       const title = clean(li.childNodes[0]?.textContent || li.textContent);
+      const lineClean = clean(li.childNodes[0]?.textContent || li.textContent);
       return {
         kind: nested ? "section" : "text",
         title: title.replace(/\.\s*$/, ""),
+        line: lineClean,
         children: nested ? parseList(nested) : [],
       };
     }
@@ -87,9 +105,13 @@
     const pm = tail.match(/(?:стр|с)\.\s*([\d]+\s*[-–—]\s*[\d]+)/);
     if (pm) pages = pm[1].replace(/\s+/g, "");
 
+    // строка-оригинал как в содержании fantlab — для колонки «Оригинал»
+    // в предпросмотре (сверка глазами со страницей): автор + название + хвост
+    const line = clean((author ? author + ". " : "") + title + " " + tail);
+
     const item = {
       kind: "work", author, title, work_type: workType,
-      translators, pages, fantlab_work_id: workId,
+      translators, pages, fantlab_work_id: workId, line,
     };
     if (nested) item.children = parseList(nested);
     return item;
@@ -163,6 +185,7 @@
           edition: {
             year: meta.year, publisher: meta.publisher,
             series: meta.series, cover: meta.cover,
+            details: meta.details, lang: meta.lang,
           },
           items,
         },
