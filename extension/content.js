@@ -137,6 +137,12 @@
       "margin:8px 0;padding:6px 14px;background:#4a76b8;color:#fff;border:none;" +
       "border-radius:4px;cursor:pointer;font-size:14px";
     btn.onclick = () => {
+      // после перезагрузки расширения в chrome://extensions старые вкладки
+      // остаются с мёртвым контекстом — ловим заранее и объясняем честно
+      if (!chrome.runtime?.id) {
+        btn.textContent = "расширение обновлено — обновите страницу (F5)";
+        return;
+      }
       const meta = bookMeta();
       const items = extract();
       if (!items || !items.length) {
@@ -145,6 +151,7 @@
       }
       btn.disabled = true;
       btn.textContent = "отправляю…";
+      try {
       chrome.runtime.sendMessage({
         type: "llc-import",
         payload: {
@@ -168,6 +175,12 @@
         }
         setTimeout(() => (btn.textContent = "→ LiveLib Compare"), 4000);
       });
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = String(e).includes("invalidated")
+          ? "обновите страницу (F5)"
+          : "ошибка расширения";
+      }
     };
     (anchor.closest("div") || anchor.parentElement).prepend(btn);
   }
