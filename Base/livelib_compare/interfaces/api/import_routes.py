@@ -189,6 +189,15 @@ def api_import_content():
     if error:
         return jsonify({"ok": False, "error": error}), 400
     items = body.get("items") or []
+    # переход пользователя в программу: app-окно живёт в отдельном браузерном
+    # профиле, расширение его не видит в принципе — активируем сами через
+    # Win32 (23.12.2026). Обычную вкладку (dev-режим) активирует расширение.
+    try:
+        from appwindow import activate_existing_window
+
+        activate_existing_window()
+    except Exception:
+        pass  # активация — best effort, импорт от неё не зависит
     threading.Thread(
         target=_resolve_book_and_launch,
         args=(body, items),
