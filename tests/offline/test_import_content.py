@@ -93,7 +93,18 @@ class TestConvertItems:
         assert it["work_form"] == "8"
         assert it["original"] == line
 
-    def test_linkless_line_without_form_stays_text(self):
+    def test_linkless_line_with_author_and_pages_is_work_without_form(self):
+        """Помета формы не обязательна: автор и страницы — уже произведение
+        (статья «О наших авторах» в edition154228), просто без жанра."""
+        line = "И. Курамжина. О наших авторах, стр. 359-361"
+        it = convert_items([{"kind": "text", "title": line, "line": line}])[0]
+        assert not it.get("is_text")
+        assert it["author"] == "И. Курамжина"
+        assert it["search_title"] == "О наших авторах"
+        assert it["pages"] == "359-361"
+        assert it["work_form"] == ""
+
+    def test_linkless_line_without_signs_stays_text(self):
         out = convert_items([{"kind": "text", "title": "Иллюстрации", "line": "Иллюстрации"}])
         assert out[0].get("is_text") is True
 

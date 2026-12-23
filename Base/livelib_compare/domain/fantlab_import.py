@@ -33,20 +33,23 @@ def _parse_linkless_work(line):
     У произведения без своей страницы на fantlab название — простой текст,
     и расширение помечает строку как служебную (инцидент 24.12.2026,
     edition154228: «Вадим Кожевников. Необыкновенный день (рассказ),
-    стр. 86-92» уходила в «Текст — без поиска»). Произведением строка
-    считается только при явной помете формы — «Иллюстрации» и подобные
-    служебные строки остаются текстом. Разбор — тем же текстовым
-    разборщиком, что у вставленного содержания.
+    стр. 86-92» уходила в «Текст — без поиска»). Признак произведения —
+    автор ИЛИ страницы ИЛИ помета формы: «И. Курамжина. О наших авторах,
+    стр. 359-361» — статья без пометы, помета лишь позволяет подставить
+    жанр. Строка без всех трёх признаков («Иллюстрации») остаётся текстом.
+    Разбор — тем же текстовым разборщиком, что у вставленного содержания.
     """
     from .normalization import normalize_content_list
 
-    if not line or "(" not in line:
+    if not line:
         return None
     parsed = [it for it in normalize_content_list(line) if not it.get("is_separator")]
     if len(parsed) != 1:
         return None
     item = parsed[0]
-    if not item.get("work_form") or not item.get("search_title"):
+    if not item.get("search_title"):
+        return None
+    if not (item.get("author") or item.get("pages") or item.get("work_form")):
         return None
     item["original"] = line
     item["is_new_work"] = False
