@@ -262,3 +262,38 @@ def test_planners_do_not_execute_anything():
         m.startswith("livelib_compare") or m in {"content", "matching"} or m.startswith(".")
         for m in imported
     )
+
+
+# ── Инцидент 23.12.2026: «новое» поверх привязанного произведения ──
+
+
+def _item_new_work(title, pages=""):
+    return ContentItem(
+        search_title=title, pages=pages, flags={"is_new_work": True}
+    )
+
+
+def test_new_work_over_linked_work_never_converts():
+    """Повторный прогон после первого заполнения: произведение уже создано
+    и привязано, а тип «новое» в источнике остался. Создание дубля в
+    каталоге не может быть правильным ответом никогда — KEEP для review."""
+    plan = plan_smart_merge(
+        [_item_new_work("Маміна казка")],
+        [row("c1", "Маміна казка", work_id="1018834279")],
+    )
+    assert not actions_of(plan, MergeActionType.CONVERT)
+    keeps = actions_of(plan, MergeActionType.KEEP)
+    assert len(keeps) == 1
+    assert keeps[0].uncertain is True
+    assert "дубля запрещено" in keeps[0].reason
+
+
+def test_new_work_over_text_row_still_converts():
+    """Легитимный сценарий конвертации не сломан: совпавшая строка — текст
+    (work_id пуст), тип «новое» — создание + удаление прежней строки."""
+    plan = plan_smart_merge(
+        [_item_new_work("Маміна казка")],
+        [row("c1", "Маміна казка")],
+    )
+    converts = actions_of(plan, MergeActionType.CONVERT)
+    assert len(converts) == 1

@@ -128,6 +128,7 @@ class ContentEditor:
         self.page_authors = []
         self.page_author_ids = {}
         self._verified_author_ids = set()
+        self._warned_mismatch_authors = set()
         self.book_title = ""
         self._last_alert = [None]
 
@@ -567,11 +568,22 @@ class ContentEditor:
         # (инцидент 22.12.2026). Не блокируем: в многоавторских сборниках
         # и при вводных статьях чужой автор легитимен — но архивариус
         # должен видеть предупреждение в логе и сверить написание
-        if self.page_authors and author.strip() not in self.page_authors:
+        # предупреждение — один раз на автора за книгу (решение 23.12.2026):
+        # в многоавторских сборниках почти каждый автор «чужой», и красная
+        # строка на каждое произведение только пугает и размывает внимание;
+        # защитное значение (заметить ОПЕЧАТКУ в написании) полностью
+        # сохраняется первым показом — дальше повторы информации не несут
+        if (
+            self.page_authors
+            and author.strip() not in self.page_authors
+            and author.strip() not in self._warned_mismatch_authors
+        ):
+            self._warned_mismatch_authors.add(author.strip())
             self.log_queue.put(
                 f"  [!] ВНИМАНИЕ: автор {author!r} не совпадает с автором книги "
                 f"({'; '.join(self.page_authors[:3])}). Если написание не совпадёт "
-                f"точно с каталогом — будет создан НОВЫЙ автор. Сверьте написание!"
+                f"точно с каталогом — будет создан НОВЫЙ автор. Сверьте написание! "
+                f"(дальше для этого автора не повторяю)"
             )
         for attempt in range(retries + 1):
             try:

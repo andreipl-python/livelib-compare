@@ -16,7 +16,7 @@ var FILL_MERGE_BADGES = {
     add:           {label: 'новая строка',          color: '#22c55e',          bg: 'rgba(34,197,94,.12)'},
     pages:         {label: 'страницы изменятся',    color: '#3b82f6',          bg: 'rgba(59,130,246,.12)'},
     convert:       {label: 'текст → произведение',  color: '#a855f7',          bg: 'rgba(168,85,247,.12)'},
-    convert_new:   {label: '→ новое произведение',  color: '#27ae60',          bg: 'rgba(39,174,96,.12)'},
+    convert_new:   {label: 'СОЗДАНИЕ + удаление строки', color: '#dc2626',       bg: 'rgba(220,38,38,.14)'},
     type_mismatch: {label: 'несовпадение типа',     color: '#eab308',          bg: 'rgba(234,179,8,.12)'},
     uncertain:     {label: 'неуверенное совпадение', color: '#eab308',          bg: 'rgba(234,179,8,.12)'},
     extra:         {label: 'лишняя строка',         color: '#ef4444',          bg: 'rgba(239,68,68,.12)'}
@@ -78,6 +78,14 @@ function showFillMergeOverlay() {
     let html = '<div style="font-size:16px;font-weight:600;margin-bottom:4px">Предпросмотр слияния содержания</div>';
     html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:10px">На сайте уже есть содержание (' +
         (preview.existing_count || 0) + ' пунктов). Проверьте план — после подтверждения он будет выполнен как есть.</div>';
+
+    // инцидент 23.12.2026: 9 конвертаций прошли незамеченными в таблице
+    // на 65 строк — деструктивный состав плана обязан быть непроглядным
+    if (counts.convert_new) {
+        html += '<div style="padding:10px 14px;border-radius:8px;background:rgba(220,38,38,.14);border:1px solid rgba(220,38,38,.45);color:#dc2626;font-size:13px;font-weight:600;margin-bottom:10px">' +
+            '⚠ В плане ' + counts.convert_new + ' шт. СОЗДАНИЯ произведений в каталоге с УДАЛЕНИЕМ совпавших строк. ' +
+            'Каждая такая строка создаёт новое произведение даже если сходное уже есть — проверьте их по таблице ниже перед подтверждением.</div>';
+    }
 
     if (preview.warnings && preview.warnings.length) {
         html += '<div style="padding:8px 12px;border-radius:8px;background:rgba(239,68,68,.1);color:#ef4444;font-size:12px;margin-bottom:10px">';
