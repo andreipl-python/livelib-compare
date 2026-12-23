@@ -754,7 +754,8 @@
       "request_json_keys": {
         "url": "string LiveLib book URL",
         "items": "array of content_input_item or strings",
-        "premod_results": "array, optional — выбор премодерации учитывается в плане"
+        "premod_results": "array, optional — выбор премодерации учитывается в плане",
+        "fresh_book": "bool, optional — книга свежесозданная, preview строится без чтения сайта"
       },
       "success_response_keys": {
         "task_id": "string"

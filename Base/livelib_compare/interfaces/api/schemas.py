@@ -73,6 +73,7 @@ class FillContentPayload:
     items: List[dict]
     premod_results: List[dict] = field(default_factory=list)
     merge_payload: dict = None  # решения fill-merge preview (state_fingerprint + decisions)
+    fresh_book: bool = False  # книга только что создана программой — содержание заведомо пустое
 
 
 @dataclass
@@ -204,8 +205,10 @@ def parse_fill_content_payload(body):
             f"({len(premod_results)} != {len(items)}) — повторите премодерацию"
         )
     merge_payload = body.get("merge_payload") or None
+    fresh_book = bool(body.get("fresh_book"))
     return FillContentPayload(
-        url=url, items=items, premod_results=premod_results, merge_payload=merge_payload
+        url=url, items=items, premod_results=premod_results, merge_payload=merge_payload,
+        fresh_book=fresh_book,
     )
 
 

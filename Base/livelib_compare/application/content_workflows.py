@@ -1708,13 +1708,33 @@ def _search_item_cascade(
     return first_options, None
 
 
-def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event):
+def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fresh_book=False):
     """Построение fill-merge preview БЕЗ execution.
 
     Read-only: открывает editor, читает existing rows, строит smart-merge план
     и таблицу бейджей для осознанного решения Архивариуса. Execution идёт
     отдельной задачей fill_content с merge_payload из подтверждённого preview.
+
+    fresh_book=True: книга только что создана самой программой — содержание
+    заведомо пустое, браузерная сессия не нужна вовсе (23.12.2026).
     """
+    if fresh_book:
+        log_queue.put("[*] Книга свежесозданная — содержание заведомо пустое, пропускаю чтение сайта")
+        from livelib_compare.application.preview import build_merge_preview, build_fill_badge_rows
+        from livelib_compare.domain.policies import plan_smart_merge
+
+        existing_rows = []
+        plan = plan_smart_merge(items, existing_rows)
+        preview = build_merge_preview("smart_merge", items, existing_rows)
+        preview["badge_rows"] = build_fill_badge_rows(plan)
+        preview["existing_count"] = 0
+        preview["state_fingerprint"] = []
+        preview["warnings"] = []
+        result_holder["fill_preview"] = preview
+        log_queue.put(f"[+] План построен без чтения сайта: {len(preview['badge_rows'])} строк")
+        log_queue.put("__DONE__")
+        return
+
     editor = ContentEditor(book_url, log_queue, cancel_event)
     try:
         if not editor.start():

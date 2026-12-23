@@ -71,7 +71,9 @@ def api_fill_content_preview():
     """
     payload = parse_fill_content_payload(request.json or {})
     final_items = enrich_items_with_premod(payload.items, payload.premod_results)
-    task_id = get_container().content_tasks.launch_fill_preview(payload.url, final_items)
+    task_id = get_container().content_tasks.launch_fill_preview(
+        payload.url, final_items, fresh_book=payload.fresh_book
+    )
     return jsonify({"task_id": task_id})
 
 

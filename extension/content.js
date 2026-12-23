@@ -29,8 +29,11 @@
         .replace(/^\s*Формат:\s*/, ''));      // «70x90/32 (107x165 мм)»
     const pagesCount = spanText('pages');       // «256»
     const lang = document.querySelector('meta[itemprop="inLanguage"]')?.content || '';
-    // обложка — прямая ссылка для LiveLib «внешняя картинка»
-    let cover = document.querySelector('meta[property="og:image"]')?.content || '';
+    // обложка — прямая ссылка для LiveLib «внешняя картинка».
+    // Предпочтителен полноразмерный оригинал: превью на странице кликабельно
+    // в /images/editions/orig/<id> (23.12.2026 — по запросу Архивариуса)
+    let cover = document.querySelector('a[href*="/images/editions/orig/"]')?.getAttribute('href') || '';
+    if (!cover) cover = document.querySelector('meta[property="og:image"]')?.content || '';
     // og:image у fantlab битый — «https:/images/…» с одним слэшем; хост — fantlab.ru
     if (cover.startsWith('https:/') && !cover.startsWith('https://'))
       cover = 'https://fantlab.ru' + cover.slice(6);

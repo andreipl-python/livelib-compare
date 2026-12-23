@@ -273,7 +273,9 @@ function closeTopOverlay(){
     if(document.getElementById('settings-overlay').style.display!=='none'){closeSettings();return true}
     for(const id of ['save-dialog','modal-overlay','compare-overlay','toast']){
         const el=document.getElementById(id);
-        if(el.classList.contains('active')){el.classList.remove('active');return true}
+        // data-locked — диалог с вводом данных (создание книги): случайный
+        // Esc не должен хоронить введённые поля, только штатная «Отмена»
+        if(el.classList.contains('active')){if(!el.dataset.locked)el.classList.remove('active');return true}
     }
     return false;
 }
@@ -307,6 +309,6 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 // LLC-075 bindings: делегированные обработчики динамической разметки
-LLC.bindings.register('done-new-content',()=>{contentBackToInput();showScreen('screen-input');switchMode('content');disableInputs(false);});
+LLC.bindings.register('done-new-content',()=>{if(window.__llcClearImportArtifacts)window.__llcClearImportArtifacts();delete window.__llcFreshBookUrl;contentBackToInput();showScreen('screen-input');switchMode('content');disableInputs(false);});
 LLC.bindings.register('done-new-editions',()=>{showScreen('screen-input');switchMode('editions');disableInputs(false);});
 LLC.bindings.register('done-new-viz',()=>{showScreen('screen-input');switchMode('viz');disableInputs(false);});

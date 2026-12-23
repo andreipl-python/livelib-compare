@@ -67,12 +67,9 @@ window.LLC = window.LLC || {};
             }[pending.not_found_reason] || 'книга не нашлась на LiveLib';
             err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
                 + '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.';
+            err.dataset.importOwned = '1';
         }
-        // повторный импорт/повторный приём события не плодит дубли —
-        // ранее вставленные блоки сносим перед вставкой (23.12.2026: две кнопки)
-        Array.prototype.forEach.call(
-            document.querySelectorAll('.llc-candidates-box,.llc-create-book-btn,.llc-created-book-link'),
-            function (el) { el.remove(); });
+        clearImportArtifacts();
 
         // похожие издания из выдачи — вдруг Архивариус узнает нужное вручную
         var cands = pending.candidates || [];
@@ -145,6 +142,9 @@ window.LLC = window.LLC || {};
             + '<div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end">'
             + '<button class="btn-back" data-action="dismiss" data-target="modal-overlay">Отмена</button>'
             + '<button class="btn" id="cb-launch">Создать книгу</button></div>';
+        // замок против случайного скликивания: закрытие только «Отменой»
+        // или запуском создания — поля диалога вводятся вручную, потеря обидна
+        overlay.dataset.locked = '1';
         overlay.classList.add('active');
         document.getElementById('cb-launch').onclick = function () {
             var val = function (id) { return (document.getElementById(id).value || '').trim(); };
@@ -156,6 +156,7 @@ window.LLC = window.LLC || {};
             };
             if (!payload.title) { showToast('Название обязательно'); return; }
             overlay.classList.remove('active');
+            delete overlay.dataset.locked;
             launchCreateBook(payload);
         };
     }
@@ -188,6 +189,9 @@ window.LLC = window.LLC || {};
                 return;
             }
             showToast('Книга создана — запускаю поиск содержания');
+            // свежесозданная книга заведомо пуста: предпросмотр слияния может
+            // не тратить браузерную сессию на чтение содержания (23.12.2026)
+            window.__llcFreshBookUrl = data.book_url;
             // кнопка создания на экране ввода превращается в ссылку на созданную
             // книгу — повторный клик по ней не должен плодить дубли в базе LiveLib
             Array.prototype.forEach.call(document.querySelectorAll('.llc-create-book-btn'), function (btn) {
@@ -219,6 +223,18 @@ window.LLC = window.LLC || {};
         });
     };
 
+    // сессионные следы импорта: блок похожих, кнопка/ссылка создания,
+    // сообщение об ошибке. Чистятся при новом импорте, ручной смене ссылки
+    // и возврате к новому запросу — иначе вводят в заблуждение (23.12.2026)
+    function clearImportArtifacts() {
+        Array.prototype.forEach.call(
+            document.querySelectorAll('.llc-candidates-box,.llc-create-book-btn,.llc-created-book-link'),
+            function (el) { el.remove(); });
+        var err = document.getElementById('error-msg');
+        if (err && err.dataset.importOwned) { err.textContent = ''; delete err.dataset.importOwned; }
+    }
+    window.__llcClearImportArtifacts = clearImportArtifacts;
+
     var pollInFlight = false;
 
     function poll() {
@@ -239,5 +255,12 @@ window.LLC = window.LLC || {};
     document.addEventListener('DOMContentLoaded', function () {
         setInterval(poll, POLL_MS);
         setTimeout(poll, 1500); // первый опрос быстро после загрузки
+        var urlInput = document.getElementById('content-url-input');
+        if (urlInput) {
+            urlInput.addEventListener('input', function () {
+                if (window.__llcClearImportArtifacts) window.__llcClearImportArtifacts();
+                delete window.__llcFreshBookUrl;
+            });
+        }
     });
 })();

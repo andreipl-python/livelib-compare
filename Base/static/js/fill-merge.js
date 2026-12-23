@@ -29,6 +29,9 @@ function startFillMergePreview(url, items, premodResults) {
     showToastError('Строю предпросмотр слияния — читаю содержание на сайте...');
     const body = {url: url, items: items};
     if (premodResults) body.premod_results = premodResults;
+    // книга создана программой минуту назад — содержание заведомо пустое,
+    // backend строит предпросмотр без браузерной сессии (экономия ~полминуты)
+    if (window.__llcFreshBookUrl && window.__llcFreshBookUrl === url) body.fresh_book = true;
     LLC.api.fillContentPreview(body)
     .then(data => {
         if (data.error) { disableInputs(false); showToastError(data.error); return; }

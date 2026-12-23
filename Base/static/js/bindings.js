@@ -144,9 +144,10 @@ R('reset-selection',lazy(()=>resetSelection()));
 R('scroll-top',lazy(()=>LLC.ui.scrollActiveTop()));
 R('set-viz-view',(e,el)=>setVizView(el.dataset.view));
 // overlays: закрытие по клику на фон (target === сам overlay)
-R('overlay-self-close',(e,el)=>{if(e.target===el)el.classList.remove('active');});
-// скрытие overlay/диалога по id из data-target
-R('dismiss',(e,el)=>{const t=document.getElementById(el.dataset.target);if(t)t.classList.remove('active');});
+R('overlay-self-close',(e,el)=>{if(e.target===el&&!el.dataset.locked)el.classList.remove('active');});
+// скрытие overlay/диалога по id из data-target; data-locked снимается —
+// закрытие штатной кнопкой разрешается всегда, замок только от случайных кликов
+R('dismiss',(e,el)=>{const t=document.getElementById(el.dataset.target);if(t){t.classList.remove('active');delete t.dataset.locked;}});
 R('confirm-save',lazy(()=>confirmSave()));
 // compare diff toggle (change)
 R('render-compare-diff',(e,el)=>renderCompare(el.checked));

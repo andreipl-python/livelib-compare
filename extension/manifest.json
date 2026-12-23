@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LiveLib Compare — импорт с FantLab",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Отправка содержания издания с fantlab.ru в LiveLib Compare с автозапуском поиска",
   "permissions": ["scripting"],
   "host_permissions": [

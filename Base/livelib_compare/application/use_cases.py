@@ -58,9 +58,14 @@ class LaunchContentTaskUseCase:
             "fill_content", worker, (url, items)
         )
 
-    def launch_fill_preview(self, url, items):
+    def launch_fill_preview(self, url, items, fresh_book=False):
+        from functools import partial
+
+        worker = self._workers.run_fill_preview
+        if fresh_book:
+            worker = partial(worker, fresh_book=True)
         return self._task_launcher.launch(
-            "fill_preview", self._workers.run_fill_preview, (url, items)
+            "fill_preview", worker, (url, items)
         )
 
     def launch_search(self, url, items):
