@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Поиск изданий (книг) на LiveLib через /find/<query> — HTTP, без браузера.
+"""Поиск изданий (книг) на LiveLib через /find/books/<query> — HTTP, без браузера.
 
 В отличие от searchwork (поиск произведений внутренним JSON-endpoint'ом),
-здесь разбирается HTML общей выдачи: блоки object-edition с title
+здесь разбирается HTML вкладки «Книги»: блоки object-edition с title
 «Автор - Название». Используется автоподстановкой ссылки на книгу при
 импорте содержания с fantlab (расширение 22.12.2026).
 """
@@ -29,11 +29,14 @@ def _split_title(title):
     return "", title.strip()
 
 
-def find_books(query, session=None, max_results=5):
+def find_books(query, session=None, max_results=10):
     """Издания по запросу: [{url, author, title}]. Пусто при любой сетевой ошибке."""
     sess = session or requests.Session()
     sess.headers.setdefault("User-Agent", LIVELIB_UA)
-    url = "https://www.livelib.ru/find/" + urllib.parse.quote(query)
+    # именно /find/books/ — общая лента /find/ урезана и не содержит
+    # части книг (24.12.2026: свежесозданная «Вясёлка» была только на вкладке);
+    # ISBN-запросы на вкладке «Книги» работают так же, в обеих формах
+    url = "https://www.livelib.ru/find/books/" + urllib.parse.quote(query)
     try:
         resp = sess.get(url, timeout=15)
     except requests.RequestException:
