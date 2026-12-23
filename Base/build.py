@@ -151,10 +151,30 @@ def run_pyinstaller():
     )
 
 
+def bundle_extension():
+    """Chrome-расширение fantlab-импорта — часть продукта: кладём рядом с exe,
+    чтобы Архивариус получил всё одним установщиком (23.12.2026).
+    Установка: chrome://extensions → режим разработчика → загрузить
+    распакованное → папка extension в установленной программе.
+    """
+    import shutil
+
+    src_dir = BASE_DIR.parent / "extension"
+    dst_dir = DIST_DIR / "extension"
+    if not (src_dir / "manifest.json").exists():
+        raise RuntimeError("extension/manifest.json отсутствует в репозитории")
+    # overwrite без удаления папки: destructive cleanup в build script
+    # запрещён (test_build_script), а состав файлов расширения стабилен
+    shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+    print(f"[build] расширение fantlab-импорта -> {dst_dir}")
+
+
 def post_build_checks(version):
     exe = DIST_DIR / "LiveLibCompare.exe"
     internal = DIST_DIR / "_internal"
     errors = []
+    if not (DIST_DIR / "extension" / "manifest.json").exists():
+        errors.append("extension/manifest.json отсутствует в дистрибутиве")
     if not exe.exists():
         errors.append("LiveLibCompare.exe отсутствует")
     for required in ("templates/index.html", "static/js/app.js", "static/css/app.css"):
@@ -238,6 +258,7 @@ def main(argv=None):
         package_zip(version)
         return 0
     run_pyinstaller()
+    bundle_extension()
     post_build_checks(version)
     if not args.skip_smoke:
         # post-build smoke (LLC-080): запуск exe, endpoints, secrets, browser runtime
