@@ -631,6 +631,8 @@
         .seg button.s-new[aria-pressed="true"]{background:#27ae60}
         /* селекты формы/языка нового произведения под строкой автора */
         .nw-fields{display:flex;gap:6px;margin-top:4px}
+        .nw-create-as{font-size:10px;color:var(--text-dim);margin-top:3px;line-height:1.3;word-break:break-word}
+        .nw-create-bad{color:#eab308;font-weight:600}
         /* width:50%+min-width:0 — иначе select распирает до ширины самой
            длинной option («документальное произведение») и выезжает из
            колонки (инцидент 21.12.2026) */

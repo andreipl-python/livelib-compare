@@ -521,7 +521,19 @@ const dt={
         // книги: один клик против N, когда секционное наследование не
         // сработало (решение 22.12.2026). Клик по кнопке не должен всплывать
         // в редактирование ячейки — контейнер noop глотает его раньше
-        return `<div class="nw-fields" data-action="noop">`
+        // название, под которым произведение будет СОЗДАНО (поле title), а не
+        // поисковое: инцидент 23.12.2026 — ячейка показывала чистый поисковый
+        // запрос «Соль», а в каталог ушло «Соль (рассказ,». Строка видна, когда
+        // названия расходятся; подозрительный хвост (незакрытая скобка/кавычка,
+        // висящая запятая) подсвечивается предупреждением
+        const ct=(it.title||'').trim(), st=(it.search_title||'').trim();
+        let createAs='';
+        if(ct&&ct!==st){
+            const cnt=(a,b)=>ct.split(a).length-ct.split(b).length;
+            const bad=cnt('(',')')!==0||cnt('«','»')!==0||cnt('[',']')!==0||/[,;:(\-–—]\s*$/.test(ct);
+            createAs=`<div class="nw-create-as${bad?' nw-create-bad':''}" title="${bad?'Название выглядит обрезанным — исправьте его в ячейке, прежде чем заполнять':'Под этим названием произведение будет создано на LiveLib'}">${bad?'! ':''}будет создано как: ${/^[«"“„]/.test(ct)?escHtml(ct):'«'+escHtml(ct)+'»'}</div>`;
+        }
+        return createAs+`<div class="nw-fields" data-action="noop">`
             +`<select class="nw-select" title="Форма произведения (как на LiveLib)" data-action-change="${ns}set-work-form" data-arg="${i}">${form}</select>`
             +`<button class="nw-all" data-action="${ns}apply-form-all" data-arg="${i}" title="Применить эту форму ко всем новым произведениям в списке" aria-label="Применить эту форму ко всем новым произведениям в списке">${ICONS.applyAll}</button>`
             +`<select class="nw-select" title="Язык произведения" data-action-change="${ns}set-work-lang" data-arg="${i}">${lang}</select>`
