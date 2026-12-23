@@ -431,7 +431,10 @@ def _smart_merge_content(
                             item.get("title", "").strip() or search_title,
                             create_author,
                             translator=item_translator,
-                            genre_id=item.get("work_form", ""),
+                            genre_id="",  # форму НЕ передаём: сервер LiveLib
+                            # вписывает её в само название произведения
+                            # («Маміна казка (рассказ)», инцидент 23.12.2026)
+
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
                             dry_run=dry_run_active,
@@ -1033,7 +1036,10 @@ def run_content_filler(
                             item.get("title", "").strip() or search_title,
                             create_author,
                             translator=item_translator,
-                            genre_id=item.get("work_form", ""),
+                            genre_id="",  # форму НЕ передаём: сервер LiveLib
+                            # вписывает её в само название произведения
+                            # («Маміна казка (рассказ)», инцидент 23.12.2026)
+
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
                             dry_run=dry_run_active,
@@ -2120,7 +2126,10 @@ def run_update_content(
                             item.get("title", "").strip() or search_title,
                             create_author,
                             translator=item_translator,
-                            genre_id=item.get("work_form", ""),
+                            genre_id="",  # форму НЕ передаём: сервер LiveLib
+                            # вписывает её в само название произведения
+                            # («Маміна казка (рассказ)», инцидент 23.12.2026)
+
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
                             dry_run=_new_work_test_mode(),
