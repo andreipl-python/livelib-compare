@@ -80,6 +80,23 @@ class TestConvertItems:
         items = convert_items([_work(title="Мост")], edition_lang="русский")
         assert items[0]["work_lang"] == "ru"
 
+    def test_linkless_work_line_becomes_work(self):
+        """Инцидент 24.12.2026, edition154228: произведение без своей страницы
+        на fantlab (название — простой текст) уходило в «Текст — без поиска»."""
+        line = "Вадим Кожевников. Необыкновенный день (рассказ), стр. 86-92"
+        out = convert_items([{"kind": "text", "title": line, "line": line}])
+        it = out[0]
+        assert not it.get("is_text")
+        assert it["author"] == "Вадим Кожевников"
+        assert it["search_title"] == "Необыкновенный день"
+        assert it["pages"] == "86-92"
+        assert it["work_form"] == "8"
+        assert it["original"] == line
+
+    def test_linkless_line_without_form_stays_text(self):
+        out = convert_items([{"kind": "text", "title": "Иллюстрации", "line": "Иллюстрации"}])
+        assert out[0].get("is_text") is True
+
     def test_translators_joined(self):
         items = convert_items([_work(title="X", translators=["А Б", "В Г"])])
         assert items[0]["translator"] == "А Б, В Г"

@@ -27,6 +27,32 @@ def _clean(text):
     return fold_homoglyph_words(_WS_RE.sub(" ", (text or "").strip()))
 
 
+def _parse_linkless_work(line):
+    """Строка fantlab без ссылки на произведение → пункт-произведение или None.
+
+    У произведения без своей страницы на fantlab название — простой текст,
+    и расширение помечает строку как служебную (инцидент 24.12.2026,
+    edition154228: «Вадим Кожевников. Необыкновенный день (рассказ),
+    стр. 86-92» уходила в «Текст — без поиска»). Произведением строка
+    считается только при явной помете формы — «Иллюстрации» и подобные
+    служебные строки остаются текстом. Разбор — тем же текстовым
+    разборщиком, что у вставленного содержания.
+    """
+    from .normalization import normalize_content_list
+
+    if not line or "(" not in line:
+        return None
+    parsed = [it for it in normalize_content_list(line) if not it.get("is_separator")]
+    if len(parsed) != 1:
+        return None
+    item = parsed[0]
+    if not item.get("work_form") or not item.get("search_title"):
+        return None
+    item["original"] = line
+    item["is_new_work"] = False
+    return item
+
+
 def convert_items(raw_items, edition_lang=""):
     """Пункты fantlab → схема normalize_content.
 
@@ -46,6 +72,11 @@ def convert_items(raw_items, edition_lang=""):
         pages = _clean(raw.get("pages", ""))
 
         line = _clean(raw.get("line", ""))
+        if kind == "text":
+            parsed = _parse_linkless_work(line or title)
+            if parsed is not None:
+                out.append(parsed)
+                continue
         if not pages and kind == "work":
             m_pages = _LINE_PAGES_RE.search(line)
             if m_pages:
