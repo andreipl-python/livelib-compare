@@ -349,9 +349,10 @@ class BrowserSearchSession:
     """
 
     class _Resp:
-        def __init__(self, status, text):
+        def __init__(self, status, text, url=""):
             self.status_code = status
             self.text = text
+            self.url = url
 
     def __init__(self, log_queue, cancel_event=None):
         self.log_queue = log_queue
@@ -415,14 +416,26 @@ class BrowserSearchSession:
                 try {
                     const resp = await fetch(url, {credentials: 'include'});
                     const text = await resp.text();
-                    return {status: resp.status, text};
+                    return {status: resp.status, text, url: resp.url};
                 } catch (e) {
-                    return {status: 0, text: String(e)};
+                    return {status: 0, text: String(e), url: ''};
                 }
             }""",
             url,
         )
-        return self._Resp(result["status"], result["text"])
+        resp = self._Resp(result["status"], result["text"], result.get("url") or "")
+        low_url = resp.url.lower()
+        if "ratelimitcaptcha" in low_url or "ratelimitcaptcha" in (resp.text or "").lower():
+            # rate-limit captcha LiveLib: fetch() её не пройдёт — переходим
+            # на страницу настоящей навигацией: NavigationGuard сначала ждёт
+            # авто-перенаправления, затем открывает видимое окно и ждёт, пока
+            # человек введёт капчу (инцидент 24.12.2026)
+            try:
+                html = self._bs.fetch(url, cancel_event=self.cancel_event)
+                resp = self._Resp(200, html or "", self._bs.page.url or "")
+            except Exception as exc:
+                log_info(f"[browser-search] навигация через капчу не удалась: {exc}")
+        return resp
 
     def close(self):
         try:

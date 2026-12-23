@@ -107,6 +107,11 @@ def _resolve_impl(payload, items):
         errors = [0]
 
         def _search(query, max_results=10):
+            if errors[0]:
+                # после блокировки остальные запросы этой сессии бесполезны
+                # и лишь продлевают rate-limit LiveLib — сразу к следующему
+                # этапу (24.12.2026)
+                return []
             res = find_books_verbose(query, session=sess, max_results=max_results)
             if res["error"]:
                 errors[0] += 1

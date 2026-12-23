@@ -6,6 +6,7 @@
 «Автор - Название». Используется автоподстановкой ссылки на книгу при
 импорте содержания с fantlab (расширение 22.12.2026).
 """
+import html
 import re
 import urllib.parse
 
@@ -23,17 +24,38 @@ _BLOCK_RE = re.compile(
 
 def _split_title(title):
     """«Автор - Название» → (автор, название); без автора — пустая строка."""
+    title = html.unescape(title)  # атрибут title: «&lt;не указано&gt;», «&quot;»
     if " - " in title:
         author, _, name = title.partition(" - ")
         return author.strip(), name.strip()
     return "", title.strip()
 
 
+def blockage_kind(resp):
+    """Страница блокировки вместо результатов поиска: "ratelimit", "ddos-guard" или None.
+
+    LiveLib отдаёт rate-limit captcha со статусом 200 — редиректом на
+    /service/ratelimitcaptcha (инцидент 24.12.2026: ISBN 978-5-17-193768-3
+    есть на LiveLib, а контур видел «200, книг ноль», считал это честным
+    «не найдено» и предлагал создать дубликат без эскалации в браузер).
+    Вызывать только при пустых результатах: на нормальных страницах в
+    служебных скриптах встречается строка «ddos-guard».
+    """
+    url = (getattr(resp, "url", "") or "").lower()
+    low = (resp.text or "").lower()
+    if "ratelimitcaptcha" in url or "ratelimitcaptcha" in low:
+        return "ratelimit"
+    if "ddos-guard" in low[:3000] or "ddg-captcha" in low:
+        return "ddos-guard"
+    return None
+
+
 def find_books_verbose(query, session=None, max_results=10):
     """Издания по запросу с различением «пусто» и «поиск недоступен».
 
     Возвращает {"hits": [{url, author, title}], "error": None | str}.
-    error — "network" при сетевом сбое, "http_<код>" при не-200 ответе
+    error — "network" при сетевом сбое, "http_<код>" при не-200 ответе,
+    "ratelimit"/"ddos-guard" при странице блокировки со статусом 200
     (ddos-guard/ratelimit LiveLib отвечает 404 — инцидент 23.12.2026:
     голая сессия молча возвращала [], и контур импорта предлагал создать
     книгу, которая на самом деле существует).
@@ -67,6 +89,10 @@ def find_books_verbose(query, session=None, max_results=10):
         })
         if len(out) >= max_results:
             break
+    if not out:
+        kind = blockage_kind(resp)
+        if kind:
+            return {"hits": [], "error": kind}
     return {"hits": out, "error": None}
 
 

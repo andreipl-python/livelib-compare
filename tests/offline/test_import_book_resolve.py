@@ -168,3 +168,55 @@ def test_working_http_never_opens_browser(env):
     """Штатный путь: HTTP отвечает — браузерная эскалация не нужна."""
     _run(_payload(""))
     assert env["browser_used"] is False
+
+
+def test_ratelimit_isbn_escalates_to_browser_and_hits(env):
+    """Инцидент 24.12.2026: ISBN 978-5-17-193768-3 есть на LiveLib, но HTTP
+    упирается в rate-limit captcha — браузер находит книгу по ISBN, и
+    запускается поиск, а не экран «создать новую книгу»."""
+    isbn = "978-5-17-193768-3"
+    env["isbn_index"]["9785171937683"] = ISBN_HIT
+    env["errors"].update(["9785171937683", "5171937680"])
+    _run(_payload(isbn))
+    assert env["browser_used"] is True
+    assert env["launched"] == [ISBN_HIT["url"]]
+
+
+class _FakeResp:
+    def __init__(self, text, url="https://www.livelib.ru/find/books/x", status=200):
+        self.text = text
+        self.url = url
+        self.status_code = status
+
+
+class _FakeSess:
+    def __init__(self, resp):
+        self.resp = resp
+        self.headers = {}
+
+    def get(self, url, timeout=None):
+        return self.resp
+
+
+def test_find_books_detects_ratelimit_page_with_status_200():
+    """LiveLib отдаёт свою капчу со статусом 200 редиректом — это блокировка,
+    а не «ничего не найдено»."""
+    page = _FakeResp(
+        '<div id="captcha-show"><h1>Пожалуйста, подождите пару секунд</h1></div>'
+        '<form action="/service/ratelimitcaptcha" method="POST">',
+        url="https://www.livelib.ru/service/ratelimitcaptcha",
+    )
+    res = book_search_http.find_books_verbose("9785171937683", session=_FakeSess(page))
+    assert res == {"hits": [], "error": "ratelimit"}
+
+
+def test_find_books_normal_page_with_ddos_scripts_is_not_blocked():
+    """На нормальной выдаче строка «ddos-guard» в служебных скриптах не
+    превращает её в блокировку."""
+    html = ("x" * 5000 + '<a href="/book/1001-kniga" title="Автор - Книга">'
+            + "<script>ddos-guard</script>")
+    res = book_search_http.find_books_verbose("Книга", session=_FakeSess(_FakeResp(html)))
+    assert res["error"] is None and res["hits"][0]["title"] == "Книга"
+    empty = book_search_http.find_books_verbose(
+        "Книга", session=_FakeSess(_FakeResp("x" * 5000 + "<script>ddos-guard</script>")))
+    assert empty == {"hits": [], "error": None}
