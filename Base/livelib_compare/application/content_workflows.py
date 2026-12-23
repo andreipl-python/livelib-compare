@@ -1005,6 +1005,51 @@ def run_content_filler(
                             pass
                     continue
 
+                if is_new_work:
+                    # решение архивариуса «новое произведение»: строка идёт в
+                    # форму создания независимо от результатов поиска — как в
+                    # merge-пути. Инцидент 23.12.2026 («Жаранкі над полем»):
+                    # в простом цикле пустой книги этой ветки не было, и
+                    # автомаркированные строки (is_work=false) уходили текстом
+                    # первой же проверкой ниже. Автор — всегда ПОЛНОЕ имя
+                    # (инцидент 22.12.2026 — фамилия создавала ложного автора)
+                    editor.ensure_add_popup()
+                    create_author = item_author or (
+                        editor.page_authors[0]
+                        if len(getattr(editor, "page_authors", [])) == 1
+                        else ""
+                    )
+                    if not create_author:
+                        log_queue.put(
+                            "  [!] Новое произведение без автора — пропускаю; "
+                            "произведение без автора невозможно"
+                        )
+                        failed += 1
+                        editor.close_popup()
+                        continue
+                    try:
+                        dry_run_active = _new_work_test_mode()
+                        if editor.create_new_work(
+                            item.get("title", "").strip() or search_title,
+                            create_author,
+                            translator=item_translator,
+                            genre_id=item.get("work_form", ""),
+                            lang_alias=item.get("work_lang", ""),
+                            pages=item_pages,
+                            dry_run=dry_run_active,
+                        ):
+                            added_works += 1
+                        else:
+                            failed += 1
+                    except Exception as e2:
+                        log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        failed += 1
+                        try:
+                            editor.close_popup()
+                        except Exception:
+                            pass
+                    continue
+
                 if not is_work or is_text or force_text:
                     editor.ensure_add_popup()
                     try:
