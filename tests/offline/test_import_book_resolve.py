@@ -235,3 +235,24 @@ def test_find_books_requests_html_not_ajax_json():
     assert res["error"] is None
     assert res["hits"][0]["url"].endswith("/book/1018423906-schaste")
     assert res["hits"][0]["author"] == "<не указано>"
+
+
+def test_title_alone_is_queried_when_author_spelling_differs(env, monkeypatch):
+    """Инцидент 24.12.2026: «Чэрці ў коміне» + «Павел Місько» — пусто (автор
+    в индексе LiveLib «Мисько»), а по одному названию книга находится.
+    Голое название раньше искалось только у заголовков длиннее 4 слов."""
+    hit = {"url": "https://www.livelib.ru/book/1018835131-chertsi-komine-pavel-misko",
+           "author": "Павел Місько", "title": "Чэрці ў коміне (сборник)"}
+    asked = []
+
+    def fake_find(query, session=None, max_results=10):
+        asked.append(query)
+        return {"hits": [hit] if query == "Чэрці ў коміне" else [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _payload("")
+    payload["book_title"] = "Чэрці ў коміне"
+    payload["book_authors"] = ["Павел Місько"]
+    _run(payload)
+    assert "Чэрці ў коміне" in asked
+    assert env["saved"]["candidates"][0]["url"] == hit["url"]

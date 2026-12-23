@@ -85,8 +85,13 @@ def _resolve_impl(payload, items):
     core = _core(title)
     if authors:
         queries.append((core + " " + _surname(authors[0])).strip())
-    if core != title:
-        queries.append(core)
+    # название без автора — всегда: индекс LiveLib может хранить имя автора
+    # в другом написании (24.12.2026: «Чэрці ў коміне Павел Місько» — пусто,
+    # автор в индексе «Мисько», а по одному названию книга находится первой);
+    # раньше голое название искалось только у длинных заголовков
+    for q in (title, core):
+        if q and q not in queries:
+            queries.append(q)
 
     # ISBN-контур (22.12.2026): при валидном ISBN — он первый и главный.
     # Хит по ISBN точен сам по себе, матчер по названию не нужен; LiveLib
