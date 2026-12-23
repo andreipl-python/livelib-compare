@@ -68,6 +68,9 @@ window.LLC = window.LLC || {};
     }
 
     function acceptImport(pending) {
+        // запоминаем импорт целиком: на экране премодерации кнопка «не та
+        // книга» открывает создание новой книги с этими же данными
+        window.__llcLastImport = pending;
         if (pending.status === 'failed') {
             showToast('Импорт с fantlab: «' + (pending.book_title || '')
                 + '» не удался — ' + (pending.error || 'подробности в журнале'));
@@ -178,11 +181,16 @@ window.LLC = window.LLC || {};
             return '<div style="margin:8px 0"><label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:3px">' + label + '</label>'
                 + '<input type="text" id="' + id + '" value="' + escHtml(val || '') + '" style="width:' + (wide || '100%') + ';padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text)"></div>';
         }
+        // ISBN переносятся ВСЕ (24.12.2026): у издания их бывает несколько —
+        // комплект и том с пометой «(Т. 6)», обе важны для карточки книги
+        var isbnAll = (pending.isbns || []).map(function (e) {
+            return e.isbn + (e.note ? ' (' + e.note + ')' : '');
+        }).join(', ') || pending.isbn || '';
         box.innerHTML = '<h3 style="margin:0 0 10px">Создание книги на LiveLib</h3>'
             + '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Проверьте поля — после подтверждения книга будет создана в общей базе LiveLib. Возрастное ограничение — ваше редакционное решение.</div>'
             + row('Название', 'cb-title', pending.book_title)
             + row('Автор(ы) — через запятую, больше 10 → «без автора»', 'cb-author', authorStringOf(pending.book_authors))
-            + row('ISBN (пусто = галочка «у книги нет ISBN»)', 'cb-isbn', pending.isbn || '') + isbnNote
+            + row('ISBN через запятую (пусто = галочка «у книги нет ISBN»)', 'cb-isbn', isbnAll) + isbnNote
             + row('Год выпуска', 'cb-year', ed.year, '110px')
             + row('Издательство', 'cb-publisher', ed.publisher)
             + row('Серия', 'cb-series', ed.series)
@@ -311,6 +319,18 @@ window.LLC = window.LLC || {};
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        var unlinkBtn = document.getElementById('premod-unlink-book');
+        if (unlinkBtn) {
+            unlinkBtn.onclick = function () {
+                var imp = window.__llcLastImport;
+                if (!imp) return;
+                if (!confirm('Отменить выбор книги и создать новую книгу на LiveLib?' + String.fromCharCode(10) + String.fromCharCode(10) + 'Текущая: ' + (premodBookUrl || '') + String.fromCharCode(10) + 'Результаты поиска по ней будут сброшены.')) return;
+                // сбрасываем связку с ошибочной книгой: после создания новой
+                // контур запустит поиск заново уже по ней
+                premodBookUrl = '';
+                openCreateBookDialog(imp);
+            };
+        }
         setInterval(poll, POLL_MS);
         setTimeout(poll, 1500); // первый опрос быстро после загрузки
         var urlInput = document.getElementById('content-url-input');

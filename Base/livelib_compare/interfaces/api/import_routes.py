@@ -44,6 +44,31 @@ def get_progress():
         return dict(_progress) or None
 
 
+def _isbn_entries(payload, valid_checksum):
+    """Список ISBN издания: [{isbn, note, valid}] в исходном порядке fantlab.
+
+    Источник — поле isbns расширения 1.1.3 ({isbn, note}); старые версии
+    шлют одиночную строку isbn — оборачивается в один элемент.
+    """
+    entries = []
+    raw = payload.get("isbns")
+    if isinstance(raw, list):
+        for e in raw:
+            if isinstance(e, dict):
+                digits = (e.get("isbn") or "").strip()
+                if digits:
+                    entries.append({"isbn": digits, "note": (e.get("note") or "").strip()})
+            elif isinstance(e, str) and e.strip():
+                entries.append({"isbn": e.strip(), "note": ""})
+    if not entries:
+        single = (payload.get("isbn") or "").strip()
+        if single:
+            entries.append({"isbn": single, "note": ""})
+    for e in entries:
+        e["valid"] = bool(valid_checksum(e["isbn"]))
+    return entries
+
+
 def _validate_payload(body):
     if not isinstance(body, dict):
         return None, "некорректное тело запроса"
@@ -133,7 +158,14 @@ def _resolve_impl(payload, items):
     from livelib_compare.domain.isbn import both_forms, valid_checksum
 
     isbn = (payload.get("isbn") or "").strip()
-    isbn_rejected = bool(isbn) and not valid_checksum(isbn)
+    # ISBN бывает несколько (24.12.2026, edition263279): первый — комплект,
+    # помеченный «(Т. 6)» — сам том. Поиск в приоритете помеченного тома,
+    # затем остальных в исходном порядке: комплект тоже валидная находка,
+    # но том важнее. Битые контрольные цифры (опечатка fantlab) пропускаются.
+    isbn_entries = _isbn_entries(payload, valid_checksum)
+    valid_isbns = [e["isbn"] for e in sorted(
+        isbn_entries, key=lambda e: 0 if e["note"] else 1) if e["valid"]]
+    isbn_rejected = bool(isbn_entries) and not valid_isbns
 
     def _collect_all(sess):
         """Весь каскад (ISBN + похожие) через одну сессию.
@@ -170,11 +202,14 @@ def _resolve_impl(payload, items):
                     break
 
         hit = None
-        if isbn and not isbn_rejected:
-            for form in both_forms(isbn):
-                hits = _search(form, max_results=2)
-                if hits:
-                    hit = hits[0]
+        if valid_isbns:
+            for one in valid_isbns:
+                for form in both_forms(one):
+                    hits = _search(form, max_results=2)
+                    if hits:
+                        hit = hits[0]
+                        break
+                if hit is not None:
                     break
             if hit is None:
                 # похожие по названию+автору — только для ВЫБОРА архивариусом:
@@ -252,6 +287,7 @@ def _resolve_impl(payload, items):
         "book_title": title,
         "book_authors": authors,
         "isbn": isbn,
+        "isbns": isbn_entries,
         "edition": payload.get("edition") or {},
         "items": converted,
     }
@@ -264,7 +300,7 @@ def _resolve_impl(payload, items):
     # 2006 года (ISBN 985-02-0874-0), которое нашлось по названию. Без
     # ISBN-хита — экран выбора: похожие издания + создание новой книги.
     if isbn_hit is None:
-        if isbn and not isbn_rejected:
+        if valid_isbns:
             reason = "isbn_not_found"
         elif isbn_rejected:
             reason = "isbn_invalid"

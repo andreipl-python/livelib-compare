@@ -14,7 +14,9 @@ _PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
 # страницы из строки-оригинала: диапазон «стр. 7-14» ИЛИ одна страница
 # «стр. 138» — расширение до 1.1.3 понимало только диапазон, и короткие
 # произведения в одну страницу уходили на сайт без страниц (23.12.2026)
-_LINE_PAGES_RE = re.compile(r"(?:стр|с)\.\s*(\d+(?:\s*[-–—]\s*\d+)?)")
+# оборванный диапазон «стр. 52-» (опечатка fantlab, edition263279) НЕ даёт
+# страниц: одиночное число там — начало диапазона, а не страница
+_LINE_PAGES_RE = re.compile(r"(?:стр|с)\.\s*(\d+(?:\s*[-–—]\s*\d+)?)(?![-–—\d])")
 # язык издания fantlab (meta inLanguage) → alias языка произведения LiveLib
 _EDITION_LANG = {"русский": "ru", "белорусский": "be", "английский": "en"}
 _WS_RE = re.compile(r"\s+")
@@ -56,6 +58,22 @@ def _parse_linkless_work(line):
     return item
 
 
+_TOME_PREFIX_RE = re.compile(r"^Том\s+[IVXLC\d]+[.,]?\s+", re.I)
+# порядковый номер произведения внутри сборника после автора:
+# «Н.С. Гумилев. 1», «Николай Гумилев. 113-а» (24.12.2026, edition263279 —
+# академическое собрание сочинений нумерует произведения сквозной
+# нумерацией томов). Номер — не часть имени: с ним строгий author-фильтр
+# поиска не находил бы ничего
+_INDEX_TAIL_RE = re.compile(r"\s+\d+(?:[-–—][\dа-яa-zё]+)?\.?$")
+
+
+def _clean_author(author):
+    """Имя автора без номера произведения и префикса «Том N.»."""
+    a = _TOME_PREFIX_RE.sub("", (author or "").strip())
+    a = _INDEX_TAIL_RE.sub("", a).strip().rstrip(".").strip()
+    return a or (author or "").strip()
+
+
 def convert_items(raw_items, edition_lang=""):
     """Пункты fantlab → схема normalize_content.
 
@@ -68,7 +86,7 @@ def convert_items(raw_items, edition_lang=""):
     out = []
     for raw in raw_items:
         kind = raw.get("kind", "work")
-        author = _clean(raw.get("author", ""))
+        author = _clean_author(_clean(raw.get("author", ""))) if kind == "work"             else _clean(raw.get("author", ""))
         title = _clean(raw.get("title", ""))
         work_type = _clean(raw.get("work_type", ""))
         translators = [_clean(t) for t in (raw.get("translators") or []) if _clean(t)]

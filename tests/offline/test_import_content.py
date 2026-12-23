@@ -142,3 +142,32 @@ class TestBookMatcher:
     def test_no_candidates(self):
         hit, _ = pick_book("Несуществующая", ["Автор"], [])
         assert hit is None
+
+
+class TestAcademicEditionPattern:
+    """edition263279 — академическое собрание сочинений: нумерация
+    произведений после автора, префиксы «Том III», оборванные диапазоны."""
+
+    def _work(self, author, title, line=""):
+        return {"kind": "work", "author": author, "title": title,
+                "work_type": "рассказ", "pages": "", "line": line or title}
+
+    def test_index_number_stripped_from_author(self):
+        it = convert_items([self._work("Н.С. Гумилев. 1", "Гибели обреченных")])[0]
+        assert it["author"] == "Н.С. Гумилев"
+
+    def test_tome_prefix_and_lettered_index_stripped(self):
+        it = convert_items([self._work("Том III. Николай Гумилев. 113-а", "«Ни наслаждаясь...»")])[0]
+        assert it["author"] == "Николай Гумилев"
+
+    def test_plain_author_untouched(self):
+        it = convert_items([self._work("Павел Місько", "Соль")])[0]
+        assert it["author"] == "Павел Місько"
+
+    def test_dangling_range_gives_no_pages(self):
+        it = convert_items([self._work("А", "Принцесса Зара", "x (рассказ), стр. 52-")])[0]
+        assert it["pages"] == ""
+
+    def test_single_page_still_works(self):
+        it = convert_items([self._work("А", "x", "x (стихотворение), стр. 539")])[0]
+        assert it["pages"] == "539"

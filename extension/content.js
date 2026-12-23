@@ -14,7 +14,20 @@
       .map((a) => clean(a.textContent));
     // ISBN/серия/год — из og:description «…, Серия: X, ISBN: Y, Год издания: Z»
     const ogDesc = document.querySelector('meta[property="og:description"]')?.content || '';
-    const isbn = (ogDesc.match(/ISBN:\s*([\dXx\-– ]+)/) || [])[1]?.trim() || '';
+    // ISBN бывает несколько через запятую: первый — комплект, второй с
+    // пометой «(Т. 6)» — сам том (24.12.2026, edition263279). Берём все:
+    // поиск на LiveLib идёт по помеченному тому в приоритете. Источник —
+    // span#isbn (чище), fallback — og:description
+    const isbnRaw = clean(document.querySelector('span#isbn')?.textContent)
+      || (ogDesc.match(/ISBN:\s*([^,;]+(?:,\s*[\dXx][^,;)]*)*)/) || [])[1]?.trim() || '';
+    const isbns = isbnRaw.split(/[,;]/).map((part) => {
+      const m = part.trim().match(/^([\dXx][\dXx\-– ]*?)(\s*\(([^)]*)\))?$/);
+      if (!m) return null;
+      const isbn = m[1].trim();
+      if (!isbn || isbn.replace(/[\-– ]/g, '').length < 9) return null;
+      return { isbn, note: (m[3] || '').trim() };
+    }).filter(Boolean);
+    const isbn = isbns[0]?.isbn || '';
     const series = (ogDesc.match(/Серия:\s*([^,]+)/) || [])[1]?.trim() || '';
     const year = clean(document.querySelector('#year')?.textContent)
       || (ogDesc.match(/Год издания:\s*(\d{4})/) || [])[1] || '';
@@ -45,7 +58,7 @@
       format ? 'Формат: ' + format : '',
       pagesCount ? 'Страниц: ' + pagesCount : '',
     ].filter(Boolean).join('\n');
-    return { title, authors, isbn, series, year, publisher, cover, details, lang };
+    return { title, authors, isbn, isbns, series, year, publisher, cover, details, lang };
   }
 
   // --- один пункт содержания <li class="element-of-list"> ---
@@ -189,6 +202,7 @@
             book_title: meta.title,
             book_authors: meta.authors,
             isbn: meta.isbn,
+            isbns: meta.isbns,
             edition: {
               year: meta.year, publisher: meta.publisher,
               series: meta.series, cover: meta.cover,

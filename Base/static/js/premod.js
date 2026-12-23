@@ -26,6 +26,9 @@ let premodChangedRows=new Set();
 let premodSearching=false;
 let showTranslatorColPremod=false;
 function startContentSearch(){
+    // ручной запуск поиска — не импортный контур: кнопка «не та книга»
+    // показывается только при автоматическом выборе по ISBN (24.12.2026)
+    window.__llcLastImport=null;
     const url=document.getElementById('content-url-input').value.trim();
     const err=document.getElementById('error-msg');err.textContent='';
     if(!contentNormalizedItems.length){err.textContent='Список пуст';return}
@@ -57,6 +60,14 @@ function loadSearchResults(taskId){
             }else{
                 bookLink.style.display='none';
             }
+        }
+        // «не та книга — создать новую» (24.12.2026, edition263279): ISBN
+        // тома на LiveLib пришит к комплекту, машинное совпадение формально
+        // верно, но архивариусу нужен конкретный том — отмена выбора одним
+        // кликом. Показывается только для книг, выбранных контуром импорта.
+        const unlinkBtn=document.getElementById('premod-unlink-book');
+        if(unlinkBtn){
+            unlinkBtn.style.display=(window.__llcLastImport&&premodBookUrl)?'':'none';
         }
         // Снапшот оригинальных поисковых данных для отката редактирования:
         // если пользователь вернул название обратно, строка должна перестать

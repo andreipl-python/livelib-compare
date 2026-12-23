@@ -288,3 +288,51 @@ def test_resolve_crash_reports_failed_pending(env, monkeypatch):
     assert env["saved"]["status"] == "failed"
     assert "сломалось" in env["saved"]["error"]
     assert import_routes.get_progress() is None
+
+
+def test_volume_isbn_searched_before_set_isbn(env, monkeypatch):
+    """24.12.2026, edition263279: первый ISBN — комплект, помеченный «(Т. 6)»
+    — сам том; поиск идёт по тому первым."""
+    asked = []
+    volume_hit = {"url": "https://www.livelib.ru/book/1000000002-volume",
+                  "author": "Н.С. Гумилев", "title": "Сочинения. Том шестой"}
+
+    def fake_find(query, session=None, max_results=10):
+        asked.append(query)
+        if query in ("5885284636", "9785885284635"):
+            return {"hits": [volume_hit], "error": None}
+        return {"hits": [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _payload("")
+    payload["isbns"] = [
+        {"isbn": "5-93494-080-5", "note": ""},
+        {"isbn": "5-88528-463-6", "note": "Т. 6"},
+    ]
+    _run(payload)
+    # том (обе формы) идёт раньше комплекта; комплект вообще не нужен — хит есть
+    assert asked[0] in ("5885284636", "9785885284635")
+    assert "5934940805" not in asked
+    assert env["launched"] == [volume_hit["url"]]
+    assert env["saved"]["isbns"][1]["note"] == "Т. 6"
+    assert all(e["valid"] for e in env["saved"]["isbns"])
+
+
+def test_set_isbn_used_when_volume_not_found(env, monkeypatch):
+    """Том не нашёлся — ищем комплект: он тоже валидная находка по ISBN."""
+    set_hit = {"url": "https://www.livelib.ru/book/1000000003-set",
+               "author": "Н.С. Гумилев", "title": "Сочинения в 10 т (комплект)"}
+
+    def fake_find(query, session=None, max_results=10):
+        if query == "5934940805":
+            return {"hits": [set_hit], "error": None}
+        return {"hits": [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _payload("")
+    payload["isbns"] = [
+        {"isbn": "5-93494-080-5", "note": ""},
+        {"isbn": "5-88528-463-6", "note": "Т. 6"},
+    ]
+    _run(payload)
+    assert env["launched"] == [set_hit["url"]]
