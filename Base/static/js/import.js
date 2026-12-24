@@ -95,22 +95,20 @@ window.LLC = window.LLC || {};
             document.getElementById('content-step-preview').style.display = '';
             renderContentPreview();
             clearImportArtifacts();
+            // одна строка (24.12.2026): пояснения — в подсказке, экран отдан списку
             var rbox = document.createElement('div');
             rbox.className = 'llc-candidates-box';
-            rbox.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
-            rbox.innerHTML = '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
-                + '<span style="color:var(--text-dim)">Импорт с fantlab — книга найдена по ISBN:</span>'
-                + '<a href="' + escHtml(pending.book_url) + '" target="_blank" style="color:var(--accent,#7aa2f7)">'
-                + escHtml(pending.book_url) + ' ↗</a></div>'
-                + '<div style="font-size:12px;color:var(--text-dim);margin-top:5px;line-height:1.5">'
-                + 'Сверьте ссылку по ↗ и разметьте список: служебные строки (письма, комментарии, указатели) переведите '
-                + 'в тип «текст» — они не пойдут в поиск. Затем нажмите «Найти совпадения».<br>'
-                + 'Не та книга? Вернитесь «← К списку» и вставьте другую ссылку — или создайте новую:</div>';
-            var rcreate = document.createElement('button');
-            rcreate.className = 'btn llc-create-book-btn';
-            rcreate.style.cssText = 'margin:8px 0 2px;padding:6px 14px;font-size:13px';
-            rcreate.textContent = 'Создать книгу на LiveLib…';
-            rcreate.onclick = function () { openCreateBookDialog(pending); };
+            rbox.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
+            rbox.title = 'Сверьте книгу по ссылке и разметьте служебные строки как «текст» — они не пойдут в поиск. Не та книга — «← К списку» и другая ссылка, или создайте новую';
+            rbox.innerHTML = '<span style="color:var(--text-dim)">По ISBN:</span>'
+                + '<a href="' + escHtml(pending.book_url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
+                + escHtml(pending.book_hit_title || pending.book_url) + ' ↗</a>';
+            var rcreate = swapBookButton(function () {
+                openUnlinkBookDialog(pending, {
+                    preview: true,
+                    onLink: function (url) { pending.book_url = url; relinkRow(rbox, url, 'Вручную:'); },
+                });
+            });
             rbox.appendChild(rcreate);
             var ranchor = document.getElementById('content-step-preview');
             if (ranchor) ranchor.parentNode.insertBefore(rbox, ranchor);
@@ -182,18 +180,21 @@ window.LLC = window.LLC || {};
                 if (inp) inp.value = a.dataset.url;
                 var sel = document.createElement('div');
                 sel.className = 'llc-candidates-box';
-                sel.style.cssText = box.style.cssText;
-                sel.innerHTML = '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
-                    + '<span style="color:var(--text-dim)">Выбрано издание:</span>'
-                    + '<a href="' + escHtml(a.dataset.url) + '" target="_blank" style="color:var(--accent,#7aa2f7)">'
-                    + escHtml(a.textContent) + ' ↗</a>'
-                    + '<button type="button" class="btn-back llc-cand-change" style="padding:2px 10px;font-size:12px">сменить</button>'
-                    + '</div>'
-                    + '<div style="font-size:12px;color:var(--text-dim);margin-top:4px">Ссылка подставлена — проверьте по ↗, что это то издание, и нажмите «Найти совпадения»</div>';
-                sel.querySelector('.llc-cand-change').onclick = function () {
-                    if (inp) inp.value = '';
-                    sel.replaceWith(box);
-                };
+                sel.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
+                sel.title = 'Ссылка подставлена — сверьте издание по ↗ и нажмите «Найти совпадения»';
+                sel.innerHTML = '<span style="color:var(--text-dim)">Выбрано:</span>'
+                    + '<a href="' + escHtml(a.dataset.url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
+                    + escHtml(a.textContent) + ' ↗</a>';
+                sel.appendChild(swapBookButton(function () {
+                    openUnlinkBookDialog(pending, {
+                        preview: true,
+                        extra: {
+                            label: 'К списку похожих',
+                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); },
+                        },
+                        onLink: function (url) { relinkRow(sel, url, 'Вручную:'); },
+                    });
+                }));
                 box.replaceWith(sel);
             });
             var anchor = document.getElementById('content-step-preview');
@@ -219,34 +220,71 @@ window.LLC = window.LLC || {};
         return list.join(', ');
     }
 
+    // единая иконка «сменить книгу» на всех этапах контура (24.12.2026):
+    // плашка ISBN-книги в предпросмотре, выбранное из похожих, шапка
+    // премодерации — везде один и тот же диалог вариантов
+    var SWAP_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M17 3l4 4-4 4"/><path d="M21 7H8a4 4 0 0 0-4 4"/><path d="M7 21l-4-4 4-4"/><path d="M3 17h13a4 4 0 0 0 4-4"/></svg>';
+
+    function swapBookButton(onclick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'llc-swap-book';
+        b.title = 'Не та книга — вставить ссылку на другую или создать новую';
+        b.style.cssText = 'margin-left:auto;flex-shrink:0;padding:3px 6px;background:none;border:1px solid var(--red,#ef4444);border-radius:6px;color:var(--red,#ef4444);cursor:pointer';
+        b.innerHTML = SWAP_ICON;
+        b.onclick = onclick;
+        return b;
+    }
+
+    // подмена ссылки в однострочной плашке: машинный выбор отменён
+    function relinkRow(row, url, label) {
+        var a = row.querySelector('a');
+        if (a) { a.href = url; a.textContent = url + ' ↗'; }
+        var lbl = row.querySelector('span');
+        if (lbl) lbl.textContent = label;
+        showToast('Ссылка заменена — нажмите «Найти совпадения»');
+    }
+
     // «не та книга» (24.12.2026): сброс машинно выбранной книги — НЕ через
     // native confirm (выглядит чужеродно) и НЕ только в создание новой:
     // архивариус выбирает сам — создать новую книгу или вставить ссылку на
     // уже существующую (том создан вручную день назад и уже в базе, а
     // ISBN-контур пришит к комплекту — edition263279)
-    function openUnlinkBookDialog(imp) {
+    // opts.preview — вызов до поиска (предпросмотр, 24.12.2026): ссылка
+    // просто подменяется через opts.onLink(url), поиск не запускается и
+    // «результаты будут отброшены» не пишется. opts.extra — доп. вариант
+    // {label, run} (например «к списку похожих»)
+    function openUnlinkBookDialog(imp, opts) {
+        opts = opts || {};
         var overlay = document.getElementById('modal-overlay');
         var box = document.getElementById('modal-content');
         if (!overlay || !box) return;
+        var curUrl = opts.preview
+            ? ((document.getElementById('content-url-input') || {}).value || '')
+            : (premodBookUrl || '');
         box.innerHTML = '<h3 style="margin:0 0 10px">Не та книга</h3>'
             + '<div style="font-size:13px;color:var(--text-dim);line-height:1.55;margin-bottom:4px">'
-            + 'Сейчас выбрана: <a href="' + escHtml(premodBookUrl || '') + '" target="_blank" style="color:var(--accent,#7aa2f7)">' + escHtml(premodBookUrl || '') + '</a><br>'
-            + 'Выбор будет сброшен, результаты поиска по этой книге отброшены. Что делаем дальше?</div>'
+            + 'Сейчас выбрана: <a href="' + escHtml(curUrl) + '" target="_blank" style="color:var(--accent,#7aa2f7)">' + escHtml(curUrl) + '</a><br>'
+            + (opts.preview ? 'Что делаем?' : 'Выбор будет сброшен, результаты поиска по этой книге отброшены. Что делаем дальше?') + '</div>'
             + '<div id="ul-link-block" style="display:none;margin:10px 0">'
             + '<label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:3px">Ссылка на нужную книгу на LiveLib</label>'
             + '<input type="text" id="ul-url" placeholder="https://www.livelib.ru/book/..." style="width:100%;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text)">'
             + '</div>'
             + '<div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap">'
             + '<button class="btn-back" data-action="dismiss" data-target="modal-overlay">Отмена</button>'
+            + (opts.extra ? '<button class="btn-back" id="ul-extra">' + escHtml(opts.extra.label) + '</button>' : '')
             + '<button class="btn-back" id="ul-show-link">Вставить ссылку на нужную</button>'
             + '<button class="btn" id="ul-create">Создать новую книгу</button>'
-            + '<button class="btn" id="ul-launch" style="display:none">Запустить поиск по ней</button>'
+            + '<button class="btn" id="ul-launch" style="display:none">' + (opts.preview ? 'Подставить ссылку' : 'Запустить поиск по ней') + '</button>'
             + '</div>';
         overlay.dataset.locked = '1';
         overlay.classList.add('active');
         function close() {
             overlay.classList.remove('active');
             delete overlay.dataset.locked;
+        }
+        if (opts.extra) {
+            document.getElementById('ul-extra').onclick = function () { close(); opts.extra.run(); };
         }
         document.getElementById('ul-create').onclick = function () {
             close();
@@ -260,6 +298,8 @@ window.LLC = window.LLC || {};
             document.getElementById('ul-launch').style.display = '';
             document.getElementById('ul-show-link').style.display = 'none';
             document.getElementById('ul-create').style.display = 'none';
+            var ex = document.getElementById('ul-extra');
+            if (ex) ex.style.display = 'none';
             var inp = document.getElementById('ul-url');
             if (inp) inp.focus();
         };
@@ -273,6 +313,7 @@ window.LLC = window.LLC || {};
             premodBookUrl = '';
             var inp = document.getElementById('content-url-input');
             if (inp) inp.value = url;
+            if (opts.onLink) { opts.onLink(url); return; }
             // предмодерация показывает результаты старой книги — уводим
             // архивариуса в терминал нового поиска по вставленной ссылке;
             // нормализованный список содержания тот же, переразбор не нужен

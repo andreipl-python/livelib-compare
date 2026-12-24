@@ -372,6 +372,10 @@ def _resolve_impl(payload, items):
     pending.update({
         "status": "book_resolved",
         "book_url": hit["url"],
+        # название карточки LiveLib — компактная подпись ссылки в плашке
+        # предпросмотра вместо длинного URL
+        "book_hit_title": ((hit.get("author") or "") + " — " if hit.get("author") else "")
+                          + (hit.get("title") or ""),
         "book_match_score": score,
     })
     save_pending(pending)
