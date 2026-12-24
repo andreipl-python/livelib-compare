@@ -348,7 +348,8 @@ window.LLC = window.LLC || {};
         // ISBN переносятся ВСЕ (24.12.2026): у издания их бывает несколько —
         // комплект и том с пометой «(Т. 6)», обе важны для карточки книги
         var isbnAll = (pending.isbns || []).map(function (e) {
-            return e.isbn + (e.note ? ' (' + e.note + ')' : '');
+            // опечатка контрольной цифры на fantlab исправлена сервером
+            return (e.fixed || e.isbn) + (e.note ? ' (' + e.note + ')' : '');
         }).join(', ') || pending.isbn || '';
         box.innerHTML = '<h3 style="margin:0 0 10px">Создание книги на LiveLib</h3>'
             + '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px">Проверьте поля — после подтверждения книга будет создана в общей базе LiveLib. Возрастное ограничение — ваше редакционное решение.</div>'

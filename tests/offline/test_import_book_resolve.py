@@ -344,8 +344,10 @@ def test_set_isbn_used_when_volume_not_found(env, monkeypatch):
         {"isbn": "5-88528-463-6", "note": "Т. 6"},
     ]
     _run(payload)
-    assert env["saved"]["status"] == "book_resolved"
-    assert env["saved"]["book_url"] == set_hit["url"]
+    # ISBN комплекта при помеченном томе не доказывает выбор (24.12.2026):
+    # его карточка — кандидат на экране выбора, не автопринятие
+    assert env["saved"]["status"] == "book_not_found"
+    assert [c["url"] for c in env["saved"]["candidates"]] == [set_hit["url"]]
 
 
 KOMPLEKT_HIT = {
@@ -424,9 +426,10 @@ def test_ambiguous_isbn_hits_not_mixed_with_title_noise(env, monkeypatch):
     """Регрессия 24.12.2026 (edition263274): ISBN-карточки без победителя —
     единственные кандидаты; голый поиск по названию («Сочинения. Том
     пятый») подмешивал Дюма и Достоевского и больше не запускается."""
-    other = {"url": "https://www.livelib.ru/book/1002971757-tom-5",
+    # номер тома другой — матчер не выбирает, карточки на экран выбора
+    other = {"url": "https://www.livelib.ru/book/1002971757-tom-7",
              "author": "Николай Гумилёв",
-             "title": "Полное собрание сочинений в десяти томах. Том 5. Драматургия"}
+             "title": "Полное собрание сочинений в десяти томах. Том 7. Статьи"}
     asked = []
 
     def fake_find(query, session=None, max_results=10):
@@ -461,3 +464,67 @@ def test_title_search_drops_other_authors(env, monkeypatch):
     _run(_gumilev_payload())
     urls = [c["url"] for c in env["saved"]["candidates"]]
     assert urls == ["https://www.livelib.ru/book/8-gum"]
+
+
+def test_isbn10_bad_checksum_repaired_and_volume_picked(env, monkeypatch):
+    """Регрессия 24.12.2026 (edition263276): «5-88528-511-7» — у ISBN-10
+    контрольная цифра от 13-значной формы. Раньше ISBN отбрасывался как
+    битый, оставался ISBN комплекта, и одиночный хит по нему молча
+    выбирал ЧУЖОЙ том (шестой вместо восьмого)."""
+    tom8 = {"url": "https://www.livelib.ru/book/1002971761-tom-8",
+            "author": "Николай Гумилёв",
+            "title": "Полное собрание сочинений в десяти томах. Том 8. Письма"}
+    asked = []
+
+    def fake_find(query, session=None, max_results=10):
+        asked.append(query)
+        if query == "9785885285117":
+            return {"hits": [KOMPLEKT_HIT, tom8], "error": None}
+        if query in ("5934940805", "9785934940806"):
+            return {"hits": [TOM_HIT], "error": None}
+        return {"hits": [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _gumilev_payload()
+    payload["book_title"] = "Сочинения. Том восьмой"
+    payload["isbns"] = [{"isbn": "5-93494-080-5", "note": ""},
+                        {"isbn": "5-88528-511-7", "note": "Т. 8"}]
+    _run(payload)
+    saved = env["saved"]
+    assert saved["status"] == "book_resolved"
+    assert saved["book_url"] == tom8["url"]
+    assert asked[0] == "9785885285117"
+    assert saved["isbns"][1]["fixed"] == "588528511X"
+
+
+def test_set_isbn_single_hit_not_auto_accepted(env, monkeypatch):
+    """ISBN комплекта (без пометы при наличии помеченного тома) несут
+    карточки всех томов: одиночный хит по нему — не доказательство.
+    Чужой том отвергается матчером по номеру тома."""
+    def fake_find(query, session=None, max_results=10):
+        if query in ("5934940805", "9785934940806"):
+            return {"hits": [TOM_HIT], "error": None}
+        return {"hits": [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _gumilev_payload()
+    payload["book_title"] = "Сочинения. Том восьмой"
+    payload["isbns"] = [{"isbn": "5-93494-080-5", "note": ""},
+                        {"isbn": "5-88528-511-X", "note": "Т. 8"}]
+    _run(payload)
+    saved = env["saved"]
+    assert saved["status"] == "book_not_found"
+    assert [c["url"] for c in saved["candidates"]] == [TOM_HIT["url"]]
+
+
+def test_volume_number_picks_right_tome_among_isbn_hits(env, monkeypatch):
+    """edition263274: «Сочинения. Том пятый» среди карточек ISBN — комплект
+    и «Том 5. Драматургия»; совпадение номера тома решает выбор."""
+    tom5 = {"url": "https://www.livelib.ru/book/1002971757-tom-5",
+            "author": "Николай Гумилёв",
+            "title": "Полное собрание сочинений в десяти томах. Том 5. Драматургия"}
+    _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT, tom5])
+    payload = _gumilev_payload()
+    payload["book_title"] = "Сочинения. Том пятый"
+    _run(payload)
+    assert env["saved"]["book_url"] == tom5["url"]

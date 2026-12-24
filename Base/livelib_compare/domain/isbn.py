@@ -59,3 +59,24 @@ def both_forms(isbn):
     if other and other != digits:
         out.append(other)
     return out
+
+
+def repair_forms(isbn):
+    """Формы поиска для ISBN-10 с неверной контрольной цифрой.
+
+    Инцидент 24.12.2026 (fantlab edition263276): «5-88528-511-7» — к
+    10-значному номеру приписана контрольная цифра от 13-значной формы
+    (верно: 5-88528-511-X / 978-5-88528-511-7). Первые 9 цифр
+    (издательство + номер книги) несут всю идентичность, контрольная —
+    лишь проверка; по пересчитанным формам LiveLib находит издание.
+    ISBN-13 с битой контрольной не ремонтируется — там ошибка может
+    сидеть в любой цифре.
+    """
+    digits = normalize(isbn)
+    if len(digits) != 10 or valid_checksum(digits):
+        return []
+    core = digits[:9]
+    total = sum((10 - i) * int(c) for i, c in enumerate(core))
+    check = (11 - total % 11) % 11
+    fixed10 = core + ("X" if check == 10 else str(check))
+    return [to_isbn13(fixed10), fixed10]

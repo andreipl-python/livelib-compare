@@ -155,7 +155,7 @@ def _resolve_impl(payload, items):
     # Хит по ISBN точен сам по себе, матчер по названию не нужен; LiveLib
     # может хранить любую из форм 10/13 — ищем обе. Битая контрольная цифра
     # (опечатка fantlab) = ISBN нет.
-    from livelib_compare.domain.isbn import both_forms, valid_checksum
+    from livelib_compare.domain.isbn import both_forms, repair_forms, valid_checksum
 
     isbn = (payload.get("isbn") or "").strip()
     # ISBN бывает несколько (24.12.2026, edition263279): первый — комплект,
@@ -163,9 +163,21 @@ def _resolve_impl(payload, items):
     # затем остальных в исходном порядке: комплект тоже валидная находка,
     # но том важнее. Битые контрольные цифры (опечатка fantlab) пропускаются.
     isbn_entries = _isbn_entries(payload, valid_checksum)
-    valid_isbns = [e["isbn"] for e in sorted(
-        isbn_entries, key=lambda e: 0 if e["note"] else 1) if e["valid"]]
-    isbn_rejected = bool(isbn_entries) and not valid_isbns
+    # битая контрольная ISBN-10 ремонтируется (24.12.2026, edition263276):
+    # ищем по пересчитанным формам, первые 9 цифр несут идентичность
+    for e in isbn_entries:
+        if not e["valid"] and repair_forms(e["isbn"]):
+            e["repaired"] = True
+    ordered = sorted(isbn_entries, key=lambda e: 0 if e["note"] else 1)
+    usable = [e for e in ordered if e["valid"] or e.get("repaired")]
+    valid_isbns = [e["isbn"] for e in usable]
+    # ISBN без пометы при наличии помеченного тома — ISBN КОМПЛЕКТА: его
+    # несут карточки всех томов, одиночный хит по нему не доказывает, что
+    # это нужный том (24.12.2026: том 8 молча сопоставился с томом 6)
+    has_volume_isbn = any(e["note"] for e in usable)
+    # ремонт — лишь попытка поиска: опечатка может сидеть в любой цифре,
+    # поэтому ISBN считается битым, пока исправленная форма не нашлась
+    isbn_rejected = bool(isbn_entries) and not any(e["valid"] for e in isbn_entries)
 
     def _collect_all(sess):
         """Весь каскад (ISBN + похожие) через одну сессию.
@@ -204,17 +216,28 @@ def _resolve_impl(payload, items):
                     break
 
         hit = None
-        if valid_isbns:
-            for one in valid_isbns:
+        if usable:
+            for entry in usable:
+                one = entry["isbn"]
                 isbn_hits = []
-                for form in both_forms(one):
+                forms = repair_forms(one) if entry.get("repaired") else both_forms(one)
+                if entry.get("repaired"):
+                    log_info("импорт fantlab: ISBN %s с неверной контрольной цифрой — "
+                             "ищу по исправленным формам %s" % (one, ", ".join(forms)))
+                for form in forms:
                     hits = _search(form, max_results=5)
                     if hits:
                         isbn_hits = hits
                         break
                 if not isbn_hits:
                     continue
-                if len(isbn_hits) == 1:
+                if entry.get("repaired"):
+                    # исправленная форма нашлась на LiveLib — подтверждена:
+                    # в диалог создания книги идёт она, а не опечатка
+                    entry["fixed"] = forms[1]
+                    entry["valid"] = True
+                set_isbn = has_volume_isbn and not entry["note"]
+                if len(isbn_hits) == 1 and not set_isbn:
                     hit = isbn_hits[0]
                 else:
                     # ISBN разделяют несколько карточек (24.12.2026,
@@ -329,6 +352,8 @@ def _resolve_impl(payload, items):
         "edition": payload.get("edition") or {},
         "items": converted,
     }
+    # исправленная форма могла найтись — тогда ISBN уже не битый
+    isbn_rejected = bool(isbn_entries) and not any(e["valid"] for e in isbn_entries)
     if isbn_rejected:
         pending["isbn_rejected"] = isbn  # опечатка на fantlab — видно в UI
 
@@ -342,7 +367,7 @@ def _resolve_impl(payload, items):
                 c.get("_by_isbn") for c in candidates):
             # карточки по ISBN есть, но какая из них — решает архивариус
             reason = "isbn_ambiguous"
-        elif valid_isbns:
+        elif any(e["valid"] for e in isbn_entries):
             reason = "isbn_not_found"
         elif isbn_rejected:
             reason = "isbn_invalid"

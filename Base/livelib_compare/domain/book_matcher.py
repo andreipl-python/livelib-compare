@@ -26,6 +26,30 @@ def _surnames(name):
     return set(words[-1:]) if words else set()
 
 
+_ORDINALS = {
+    "первый": 1, "второй": 2, "третий": 3, "четвертый": 4, "пятый": 5,
+    "шестой": 6, "седьмой": 7, "восьмой": 8, "девятый": 9, "десятый": 10,
+    "одиннадцатый": 11, "двенадцатый": 12,
+}
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7,
+          "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12}
+_VOLUME_RE = re.compile(r"\bтом\s+(\d+|[a-zа-я]+)\b")
+
+
+def _volume(title):
+    """Номер тома из названия: «Том 8», «Том восьмой», «Том VIII» → 8.
+
+    «в 10 томах» номером тома не считается (слово «томах»).
+    """
+    m = _VOLUME_RE.search(_norm(title))
+    if not m:
+        return None
+    v = m.group(1)
+    if v.isdigit():
+        return int(v)
+    return _ORDINALS.get(v) or _ROMAN.get(v)
+
+
 def score_candidate(book_title, book_authors, cand):
     """Числовая оценка кандидата; <60 — недостаточно уверенно для автовыбора."""
     want_title = _norm(book_title)
@@ -46,6 +70,13 @@ def score_candidate(book_title, book_authors, cand):
         score += 40
     elif not want_surnames:
         score += 10  # fantlab без автора — редкость, лёгкий нейтральный балл
+    # номер тома (24.12.2026, собрание Гумилёва): fantlab пишет «Том
+    # восьмой», LiveLib — «Том 8. Письма»; совпадение номера — сильный
+    # сигнал, расхождение — точно другой том (одна ISBN-выдача комплекта
+    # несёт карточки всех томов)
+    want_vol, got_vol = _volume(book_title), _volume(cand.get("title", ""))
+    if want_vol is not None and got_vol is not None:
+        score += 30 if want_vol == got_vol else -100
     return score
 
 
