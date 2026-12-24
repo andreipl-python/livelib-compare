@@ -190,12 +190,15 @@ window.LLC = window.LLC || {};
                         preview: true,
                         extra: {
                             label: 'К списку похожих',
-                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); },
+                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); setCreateBtnVisible(true); },
                         },
                         onLink: function (url) { relinkRow(sel, url, 'Вручную:'); },
                     });
                 }));
                 box.replaceWith(sel);
+                // издание выбрано — большая кнопка создания лишняя (24.12.2026):
+                // создание доступно через иконку смены в строке выбора
+                setCreateBtnVisible(false);
             });
             var anchor = document.getElementById('content-step-preview');
             if (anchor) anchor.parentNode.insertBefore(box, anchor);
@@ -234,6 +237,11 @@ window.LLC = window.LLC || {};
         b.innerHTML = SWAP_ICON;
         b.onclick = onclick;
         return b;
+    }
+
+    function setCreateBtnVisible(on) {
+        Array.prototype.forEach.call(document.querySelectorAll('.llc-create-book-btn'),
+            function (b) { b.style.display = on ? '' : 'none'; });
     }
 
     // подмена ссылки в однострочной плашке: машинный выбор отменён
