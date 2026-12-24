@@ -138,11 +138,14 @@ window.LLC = window.LLC || {};
             // выбирается никогда (23.12.2026: по названию находилось другое издание)
             var why = {
                 isbn_not_found: 'издания с ISBN ' + (pending.isbn || '') + ' на LiveLib нет',
+                isbn_ambiguous: 'по ISBN на LiveLib нашлось несколько карточек (например, комплект и отдельный том)',
                 isbn_invalid: 'ISBN с fantlab битый (не сходится контрольная цифра)',
                 no_isbn: 'у издания на fantlab нет ISBN',
             }[pending.not_found_reason] || 'книга не нашлась на LiveLib';
             err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
-                + '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.';
+                + (pending.not_found_reason === 'isbn_ambiguous'
+                    ? '. Выберите нужную ниже или создайте новую книгу.'
+                    : '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.');
             if (pending.search_blocked) {
                 // поисковые запросы упали (ddos-guard/VPN) — ноль похожих здесь
                 // ничего не доказывает: книга может существовать (23.12.2026)
@@ -161,7 +164,9 @@ window.LLC = window.LLC || {};
             var box = document.createElement('div');
             box.className = 'llc-candidates-box';
             box.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
-            var html = '<div style="margin-bottom:6px;color:var(--text-dim)">Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:</div>';
+            var html = '<div style="margin-bottom:6px;color:var(--text-dim)">' + (pending.not_found_reason === 'isbn_ambiguous'
+                ? 'Карточки LiveLib с этим ISBN — откройте ↗, сверьте и кликните по нужной:'
+                : 'Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:') + '</div>';
             cands.forEach(function (c) {
                 html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" style="color:var(--accent,#7aa2f7)">'
                     + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'

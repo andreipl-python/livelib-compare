@@ -115,7 +115,7 @@ def _resolve_impl(payload, items):
     расширение получало ответ мгновенно, а статус доезжал через pending.
     """
     from logging_system import log_info
-    from livelib_compare.domain.book_matcher import pick_book
+    from livelib_compare.domain.book_matcher import is_plausible, pick_book
     from livelib_compare.domain.fantlab_import import convert_items
     from livelib_compare.infrastructure.book_search_http import find_books_verbose
     from livelib_compare.infrastructure.import_store import save_pending
@@ -195,6 +195,8 @@ def _resolve_impl(payload, items):
                 if not q:
                     continue
                 for c in _search(q):
+                    if not is_plausible(title, authors, c):
+                        continue
                     if c["url"] not in seen:
                         seen.add(c["url"])
                         candidates.append(c)
@@ -235,13 +237,16 @@ def _resolve_impl(payload, items):
                         for c in isbn_hits:
                             if c["url"] not in seen:
                                 seen.add(c["url"])
-                                candidates.append(c)
+                                candidates.append(dict(c, _by_isbn=True))
                         log_info(
                             "импорт fantlab: ISBN %s — %d карточек без "
                             "уверенного победителя, все на экран выбора"
                             % (one, len(isbn_hits)))
                 break
-            if hit is None:
+            # ISBN-карточки нашлись, но без уверенного победителя — они и
+            # есть кандидаты; поиск по названию лишь подмешал бы шум
+            # (24.12.2026, edition263274: Дюма и Достоевский в «похожих»)
+            if hit is None and not candidates:
                 # похожие по названию+автору — только для ВЫБОРА архивариусом:
                 # у книги на LiveLib ISBN может быть не заполнен, но это может
                 # быть и другое издание того же произведения (23.12.2026)
@@ -333,7 +338,11 @@ def _resolve_impl(payload, items):
     # 2006 года (ISBN 985-02-0874-0), которое нашлось по названию. Без
     # ISBN-хита — экран выбора: похожие издания + создание новой книги.
     if isbn_hit is None:
-        if valid_isbns:
+        if valid_isbns and candidates and not query_errors and all(
+                c.get("_by_isbn") for c in candidates):
+            # карточки по ISBN есть, но какая из них — решает архивариус
+            reason = "isbn_ambiguous"
+        elif valid_isbns:
             reason = "isbn_not_found"
         elif isbn_rejected:
             reason = "isbn_invalid"

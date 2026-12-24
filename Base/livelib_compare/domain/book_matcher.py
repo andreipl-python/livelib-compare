@@ -16,7 +16,7 @@ def _norm(text):
     # ё↔е не различаем (24.12.2026): fantlab пишет «Гумилев», LiveLib
     # «Гумилёв» — тот же автор; без свёртки точное название тома набирало
     # 50 вместо 90 и не дотягивало до порога автовыбора среди ISBN-хитов
-    text = _PUNCT_RE.sub(" ", (text or "").lower().replace("ё", "е"))
+    text = _PUNCT_RE.sub(" ", (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у"))
     return _WS_RE.sub(" ", text).strip()
 
 
@@ -59,3 +59,19 @@ def pick_book(book_title, book_authors, candidates, threshold=60):
     if best is not None and best_score >= threshold:
         return best, best_score
     return None, best_score
+
+
+def is_plausible(book_title, book_authors, cand):
+    """Кандидат из поиска по названию вообще имеет отношение к книге?
+
+    Инцидент 24.12.2026 (edition263274): голый запрос «Сочинения. Том пятый»
+    LiveLib дополнял популярными книгами — Дюма, Достоевский попадали в
+    «похожие издания». При известном авторе обязательна общая фамилия;
+    без автора — хоть какое-то совпадение названия.
+    """
+    want_surnames = set()
+    for a in book_authors or []:
+        want_surnames |= _surnames(a)
+    if want_surnames:
+        return bool(want_surnames & _surnames(cand.get("author", "")))
+    return score_candidate(book_title, book_authors, cand) >= 15

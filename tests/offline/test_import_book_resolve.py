@@ -128,10 +128,12 @@ def test_blocked_http_escalates_to_browser_and_finds(env):
     """HTTP заблокирован → эскалация в браузер → кандидаты находятся,
     search_blocked в pending НЕ выставляется (инцидент 23.12.2026:
     «Полесские были» есть на LiveLib, а контур предлагал создать дубликат)."""
-    env["errors"].update(["Полесские были Борис Саченко", "Полесские были Саченко"])
+    # автор совпадает с карточкой заглушки поиска: чужие авторы теперь
+    # отфильтровываются из похожих (24.12.2026)
+    env["errors"].update(["Полесские были Змітрок Бядуля", "Полесские были Бядуля"])
     payload = _payload("")
     payload["book_title"] = "Полесские были"
-    payload["book_authors"] = ["Борис Саченко"]
+    payload["book_authors"] = ["Змітрок Бядуля"]
     _run(payload)
     assert env["browser_used"] is True
     saved = env["saved"]
@@ -416,3 +418,46 @@ def test_single_isbn_hit_still_auto_accepted(env, monkeypatch):
     _run(_gumilev_payload())
     assert env["saved"]["status"] == "book_resolved"
     assert env["saved"]["book_url"] == KOMPLEKT_HIT["url"]
+
+
+def test_ambiguous_isbn_hits_not_mixed_with_title_noise(env, monkeypatch):
+    """Регрессия 24.12.2026 (edition263274): ISBN-карточки без победителя —
+    единственные кандидаты; голый поиск по названию («Сочинения. Том
+    пятый») подмешивал Дюма и Достоевского и больше не запускается."""
+    other = {"url": "https://www.livelib.ru/book/1002971757-tom-5",
+             "author": "Николай Гумилёв",
+             "title": "Полное собрание сочинений в десяти томах. Том 5. Драматургия"}
+    asked = []
+
+    def fake_find(query, session=None, max_results=10):
+        asked.append(query)
+        if query[:1].isdigit():
+            return {"hits": [KOMPLEKT_HIT, other], "error": None}
+        return {"hits": [{"url": "https://www.livelib.ru/book/9-dumas",
+                          "author": "Александр Дюма", "title": "Три мушкетера"}],
+                "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    payload = _gumilev_payload()
+    payload["book_title"] = "Сочинения. Том пятый"
+    _run(payload)
+    saved = env["saved"]
+    assert saved["not_found_reason"] == "isbn_ambiguous"
+    assert [c["url"] for c in saved["candidates"]] == [KOMPLEKT_HIT["url"], other["url"]]
+    assert not any(not q[:1].isdigit() for q in asked), "поиск по названию не нужен"
+
+
+def test_title_search_drops_other_authors(env, monkeypatch):
+    """Поиск по названию: кандидаты чужих авторов в «похожие» не попадают."""
+    def fake_find(query, session=None, max_results=10):
+        if query[:1].isdigit():
+            return {"hits": [], "error": None}
+        return {"hits": [
+            {"url": "https://www.livelib.ru/book/9-dumas", "author": "Александр Дюма", "title": "Три мушкетера"},
+            {"url": "https://www.livelib.ru/book/8-gum", "author": "Николай Гумилёв", "title": "Сочинения"},
+        ], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+    _run(_gumilev_payload())
+    urls = [c["url"] for c in env["saved"]["candidates"]]
+    assert urls == ["https://www.livelib.ru/book/8-gum"]
