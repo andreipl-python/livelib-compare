@@ -86,6 +86,37 @@ window.LLC = window.LLC || {};
         showScreen('screen-input');
         switchMode('content');
 
+        // книга разрешена по ISBN (24.12.2026): НЕ запускаем поиск сразу —
+        // сначала предпросмотр: сверка ссылки и ручная разметка служебных
+        // строк в «текст», чтобы поиск не гонял сотни заведомо текстовых
+        // позиций (письма, комментарии академических собраний)
+        if (pending.status === 'book_resolved' && pending.book_url) {
+            document.getElementById('content-widgets').style.display = 'none';
+            document.getElementById('content-step-preview').style.display = '';
+            renderContentPreview();
+            clearImportArtifacts();
+            var rbox = document.createElement('div');
+            rbox.className = 'llc-candidates-box';
+            rbox.style.cssText = 'margin:8px 0 12px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px';
+            rbox.innerHTML = '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+                + '<span style="color:var(--text-dim)">Импорт с fantlab — книга найдена по ISBN:</span>'
+                + '<a href="' + escHtml(pending.book_url) + '" target="_blank" style="color:var(--accent,#7aa2f7)">'
+                + escHtml(pending.book_url) + ' ↗</a></div>'
+                + '<div style="font-size:12px;color:var(--text-dim);margin-top:5px;line-height:1.5">'
+                + 'Сверьте ссылку по ↗ и разметьте список: служебные строки (письма, комментарии, указатели) переведите '
+                + 'в тип «текст» — они не пойдут в поиск. Затем нажмите «Найти совпадения».<br>'
+                + 'Не та книга? Вернитесь «← К списку» и вставьте другую ссылку — или создайте новую:</div>';
+            var rcreate = document.createElement('button');
+            rcreate.className = 'btn llc-create-book-btn';
+            rcreate.style.cssText = 'margin:8px 0 2px;padding:6px 14px;font-size:13px';
+            rcreate.textContent = 'Создать книгу на LiveLib…';
+            rcreate.onclick = function () { openCreateBookDialog(pending); };
+            rbox.appendChild(rcreate);
+            var ranchor = document.getElementById('content-step-preview');
+            if (ranchor) ranchor.parentNode.insertBefore(rbox, ranchor);
+            return;
+        }
+
         if (pending.status === 'searching' && pending.task_id) {
             premodBookUrl = pending.book_url || '';
             premodChangedRows.clear();
@@ -327,7 +358,7 @@ window.LLC = window.LLC || {};
                 showScreen('screen-input');
                 return;
             }
-            showToast('Книга создана — запускаю поиск содержания');
+            showToast('Книга создана — проверьте список и нажмите «Найти совпадения»');
             // свежесозданная книга заведомо пуста: предпросмотр слияния может
             // не тратить браузерную сессию на чтение содержания (23.12.2026)
             window.__llcFreshBookUrl = data.book_url;
@@ -344,21 +375,15 @@ window.LLC = window.LLC || {};
             });
             var urlInput = document.getElementById('content-url-input');
             if (urlInput) urlInput.value = data.book_url;
-            premodBookUrl = data.book_url;
-            premodChangedRows.clear();
-            currentMode = 'content_search';
-            disableInputs(true);
-            resetTerminal();
-            LLC.api.searchContent({ url: data.book_url, items: contentNormalizedItems }).then(function (resp) {
-                if (resp.error) {
-                    document.getElementById('error-msg').textContent = resp.error;
-                    disableInputs(false);
-                    return;
-                }
-                currentTaskId = resp.task_id;
-                showScreen('screen-terminal');
-                startStream(resp.task_id);
-            });
+            // предпросмотр вместо автопоиска (24.12.2026): та же точка
+            // маршрута, что у найденной по ISBN книги — архивариус размечает
+            // типы строк ДО запуска поиска кнопкой «Найти совпадения»
+            disableInputs(false);
+            showScreen('screen-input');
+            switchMode('content');
+            document.getElementById('content-widgets').style.display = 'none';
+            document.getElementById('content-step-preview').style.display = '';
+            renderContentPreview();
         });
     };
 

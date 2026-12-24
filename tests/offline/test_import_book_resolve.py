@@ -97,11 +97,16 @@ def test_isbn_not_found_never_auto_matches_by_title(env):
     assert saved["candidates"][0]["url"] == TITLE_HIT["url"]
 
 
-def test_strict_isbn_hit_launches_search(env):
+def test_strict_isbn_hit_resolves_to_preview_without_search(env):
+    """ISBN-хит НЕ запускает поиск (24.12.2026): сначала предпросмотр —
+    сверка ссылки и разметка типов архивариусом; поиск стартует кнопкой
+    «Найти совпадения». Иначе контур молча искал 200+ заведомо текстовых
+    позиций академических собраний."""
     env["isbn_index"]["5788006864"] = ISBN_HIT
     _run(_payload("5-7880-0686-4"))
-    assert env["launched"] == [ISBN_HIT["url"]]
-    assert env["saved"]["status"] == "searching"
+    assert env["launched"] == []
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == ISBN_HIT["url"]
     assert env["saved"]["match_method"] == "isbn"
 
 
@@ -179,7 +184,8 @@ def test_ratelimit_isbn_escalates_to_browser_and_hits(env):
     env["errors"].update(["9785171937683", "5171937680"])
     _run(_payload(isbn))
     assert env["browser_used"] is True
-    assert env["launched"] == [ISBN_HIT["url"]]
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == ISBN_HIT["url"]
 
 
 class _FakeResp:
@@ -313,7 +319,8 @@ def test_volume_isbn_searched_before_set_isbn(env, monkeypatch):
     # том (обе формы) идёт раньше комплекта; комплект вообще не нужен — хит есть
     assert asked[0] in ("5885284636", "9785885284635")
     assert "5934940805" not in asked
-    assert env["launched"] == [volume_hit["url"]]
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == volume_hit["url"]
     assert env["saved"]["isbns"][1]["note"] == "Т. 6"
     assert all(e["valid"] for e in env["saved"]["isbns"])
 
@@ -335,7 +342,8 @@ def test_set_isbn_used_when_volume_not_found(env, monkeypatch):
         {"isbn": "5-88528-463-6", "note": "Т. 6"},
     ]
     _run(payload)
-    assert env["launched"] == [set_hit["url"]]
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == set_hit["url"]
 
 
 KOMPLEKT_HIT = {
@@ -380,7 +388,8 @@ def test_multi_isbn_hits_volume_wins_over_komplekt(env, monkeypatch):
     тома + фамилия автора (ё↔е не различаем — «Гумилев»/«Гумилёв»)."""
     _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT, TOM_HIT])
     _run(_gumilev_payload())
-    assert env["launched"] == [TOM_HIT["url"]]
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == TOM_HIT["url"]
     assert env["saved"]["match_method"] == "isbn"
 
 
@@ -405,4 +414,5 @@ def test_single_isbn_hit_still_auto_accepted(env, monkeypatch):
     """Одиночный хит по ISBN доверен без матчера — поведение не изменилось."""
     _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT])
     _run(_gumilev_payload())
-    assert env["launched"] == [KOMPLEKT_HIT["url"]]
+    assert env["saved"]["status"] == "book_resolved"
+    assert env["saved"]["book_url"] == KOMPLEKT_HIT["url"]

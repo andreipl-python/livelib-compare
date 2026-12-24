@@ -361,16 +361,18 @@ def _resolve_impl(payload, items):
     hit, score = isbn_hit, 1000
     pending["match_method"] = "isbn"
 
-    log_info("импорт fantlab: книга найдена %s (score %s) — запуск поиска"
-             % (hit["url"], score))
-    _set_progress("Книга найдена — запускаю поиск произведений")
-    task_id = get_container().content_tasks.launch_search(hit["url"], converted)
-    log_info("импорт fantlab: поиск запущен, задача %s — пишу pending" % task_id)
+    # НЕ запускаем поиск автоматически (24.12.2026 — решение архивариуса):
+    # сначала предпросмотр — сверка ссылки на книгу и ручная разметка
+    # служебных строк в «текст». Иначе на академических собраниях контур
+    # молча искал 200+ писем/комментариев, которые заведомо текстовые,
+    # сжигая минуты троттлинга и лимиты LiveLib. Поиск стартует кнопкой
+    # «Найти совпадения» из предпросмотра — список и ссылка уже на месте.
+    log_info("импорт fantlab: книга найдена %s (score %s) — предпросмотр "
+             "перед поиском" % (hit["url"], score))
     pending.update({
-        "status": "searching",
+        "status": "book_resolved",
         "book_url": hit["url"],
         "book_match_score": score,
-        "task_id": task_id,
     })
     save_pending(pending)
 

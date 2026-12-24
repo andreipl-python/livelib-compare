@@ -26,10 +26,15 @@ let premodChangedRows=new Set();
 let premodSearching=false;
 let showTranslatorColPremod=false;
 function startContentSearch(){
-    // ручной запуск поиска — не импортный контур: кнопка «не та книга»
-    // показывается только при автоматическом выборе по ISBN (24.12.2026)
-    window.__llcLastImport=null;
     const url=document.getElementById('content-url-input').value.trim();
+    // импортный контекст жив, только пока ищем по книге ИЗ ИМПОРТА
+    // (24.12.2026): поиск больше не стартует сам — архивариус запускает
+    // его из предпросмотра по разрешённой contour'ом книге, и кнопка «не
+    // та книга» должна остаться. Ручной поиск по ДРУГОЙ ссылке контекст
+    // сбрасывает — иначе устаревшие данные чужого импорта показывали бы
+    // кнопку там, где машина ничего не выбирала
+    if(window.__llcLastImport&&(window.__llcLastImport.book_url||'')!==url)
+        window.__llcLastImport=null;
     const err=document.getElementById('error-msg');err.textContent='';
     if(!contentNormalizedItems.length){err.textContent='Список пуст';return}
     if(!url){err.textContent='Укажите URL книги';return}
