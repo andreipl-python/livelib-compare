@@ -184,7 +184,7 @@ function renderPremodResults(){
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
             +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}</td>`
             +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''),null,ci.translator?`<button class="tr-down" data-action="premod-apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
-            +`<td id="premod-pg-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${svc?'':D.editable(escHtml(ci.pages||''))}</td>`
+            +`<td id="premod-pg-${i}" class="c-dim${type==='sep'?'':' cell-edit'}"${type==='sep'?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${type==='sep'?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
             +`<td class="c-center">${D.seg('premod-set-type',i,type)}</td>`
             +`<td class="c-actions">${svc?'':D.ib('premod-research-row',i,'search','Повторный поиск','ib-accent')}`

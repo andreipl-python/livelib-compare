@@ -139,13 +139,31 @@ window.LLC = window.LLC || {};
                     + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
             });
             box.innerHTML = html;
+            // клик по кандидату НЕ убирает список безвозвратно (24.12.2026):
+            // подставленная ссылка показывается явно, рядом кнопка смены —
+            // иначе после клика на экране оставалась только «Создать книгу»,
+            // и было непонятно, что вообще выбрано
             box.addEventListener('click', function (e) {
                 var a = e.target.closest('.llc-cand');
                 if (!a) return;
                 e.preventDefault();
                 var inp = document.getElementById('content-url-input');
-                if (inp) { inp.value = a.dataset.url; showToast('Ссылка подставлена — проверьте, что это то издание'); }
-                box.remove();
+                if (inp) inp.value = a.dataset.url;
+                var sel = document.createElement('div');
+                sel.className = 'llc-candidates-box';
+                sel.style.cssText = box.style.cssText;
+                sel.innerHTML = '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+                    + '<span style="color:var(--text-dim)">Выбрано издание:</span>'
+                    + '<a href="' + escHtml(a.dataset.url) + '" target="_blank" style="color:var(--accent,#7aa2f7)">'
+                    + escHtml(a.textContent) + ' ↗</a>'
+                    + '<button type="button" class="btn-back llc-cand-change" style="padding:2px 10px;font-size:12px">сменить</button>'
+                    + '</div>'
+                    + '<div style="font-size:12px;color:var(--text-dim);margin-top:4px">Ссылка подставлена — проверьте по ↗, что это то издание, и нажмите «Найти совпадения»</div>';
+                sel.querySelector('.llc-cand-change').onclick = function () {
+                    if (inp) inp.value = '';
+                    sel.replaceWith(box);
+                };
+                box.replaceWith(sel);
             });
             var anchor = document.getElementById('content-step-preview');
             if (anchor) anchor.parentNode.insertBefore(box, anchor);
