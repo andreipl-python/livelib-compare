@@ -13,7 +13,10 @@ _WS_RE = re.compile(r"\s+")
 
 
 def _norm(text):
-    text = _PUNCT_RE.sub(" ", (text or "").lower())
+    # ё↔е не различаем (24.12.2026): fantlab пишет «Гумилев», LiveLib
+    # «Гумилёв» — тот же автор; без свёртки точное название тома набирало
+    # 50 вместо 90 и не дотягивало до порога автовыбора среди ISBN-хитов
+    text = _PUNCT_RE.sub(" ", (text or "").lower().replace("ё", "е"))
     return _WS_RE.sub(" ", text).strip()
 
 

@@ -170,6 +170,67 @@ window.LLC = window.LLC || {};
         return list.join(', ');
     }
 
+    // «не та книга» (24.12.2026): сброс машинно выбранной книги — НЕ через
+    // native confirm (выглядит чужеродно) и НЕ только в создание новой:
+    // архивариус выбирает сам — создать новую книгу или вставить ссылку на
+    // уже существующую (том создан вручную день назад и уже в базе, а
+    // ISBN-контур пришит к комплекту — edition263279)
+    function openUnlinkBookDialog(imp) {
+        var overlay = document.getElementById('modal-overlay');
+        var box = document.getElementById('modal-content');
+        if (!overlay || !box) return;
+        box.innerHTML = '<h3 style="margin:0 0 10px">Не та книга</h3>'
+            + '<div style="font-size:13px;color:var(--text-dim);line-height:1.55;margin-bottom:4px">'
+            + 'Сейчас выбрана: <a href="' + escHtml(premodBookUrl || '') + '" target="_blank" style="color:var(--accent,#7aa2f7)">' + escHtml(premodBookUrl || '') + '</a><br>'
+            + 'Выбор будет сброшен, результаты поиска по этой книге отброшены. Что делаем дальше?</div>'
+            + '<div id="ul-link-block" style="display:none;margin:10px 0">'
+            + '<label style="display:block;font-size:12px;color:var(--text-dim);margin-bottom:3px">Ссылка на нужную книгу на LiveLib</label>'
+            + '<input type="text" id="ul-url" placeholder="https://www.livelib.ru/book/..." style="width:100%;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text)">'
+            + '</div>'
+            + '<div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap">'
+            + '<button class="btn-back" data-action="dismiss" data-target="modal-overlay">Отмена</button>'
+            + '<button class="btn-back" id="ul-show-link">Вставить ссылку на нужную</button>'
+            + '<button class="btn" id="ul-create">Создать новую книгу</button>'
+            + '<button class="btn" id="ul-launch" style="display:none">Запустить поиск по ней</button>'
+            + '</div>';
+        overlay.dataset.locked = '1';
+        overlay.classList.add('active');
+        function close() {
+            overlay.classList.remove('active');
+            delete overlay.dataset.locked;
+        }
+        document.getElementById('ul-create').onclick = function () {
+            close();
+            // сбрасываем связку с ошибочной книгой: после создания новой
+            // контур запустит поиск заново уже по ней
+            premodBookUrl = '';
+            openCreateBookDialog(imp);
+        };
+        document.getElementById('ul-show-link').onclick = function () {
+            document.getElementById('ul-link-block').style.display = '';
+            document.getElementById('ul-launch').style.display = '';
+            document.getElementById('ul-show-link').style.display = 'none';
+            document.getElementById('ul-create').style.display = 'none';
+            var inp = document.getElementById('ul-url');
+            if (inp) inp.focus();
+        };
+        document.getElementById('ul-launch').onclick = function () {
+            var url = (document.getElementById('ul-url').value || '').trim();
+            if (!/^https?:\/\/www\.livelib\.ru\/book\/\d+/.test(url)) {
+                showToast('Нужна ссылка вида https://www.livelib.ru/book/1234567890-...');
+                return;
+            }
+            close();
+            premodBookUrl = '';
+            var inp = document.getElementById('content-url-input');
+            if (inp) inp.value = url;
+            // предмодерация показывает результаты старой книги — уводим
+            // архивариуса в терминал нового поиска по вставленной ссылке;
+            // нормализованный список содержания тот же, переразбор не нужен
+            startContentSearch();
+        };
+    }
+
     function openCreateBookDialog(pending) {
         var ed = pending.edition || {};
         var overlay = document.getElementById('modal-overlay');
@@ -324,11 +385,7 @@ window.LLC = window.LLC || {};
             unlinkBtn.onclick = function () {
                 var imp = window.__llcLastImport;
                 if (!imp) return;
-                if (!confirm('Отменить выбор книги и создать новую книгу на LiveLib?' + String.fromCharCode(10) + String.fromCharCode(10) + 'Текущая: ' + (premodBookUrl || '') + String.fromCharCode(10) + 'Результаты поиска по ней будут сброшены.')) return;
-                // сбрасываем связку с ошибочной книгой: после создания новой
-                // контур запустит поиск заново уже по ней
-                premodBookUrl = '';
-                openCreateBookDialog(imp);
+                openUnlinkBookDialog(imp);
             };
         }
         setInterval(poll, POLL_MS);

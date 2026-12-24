@@ -204,13 +204,43 @@ def _resolve_impl(payload, items):
         hit = None
         if valid_isbns:
             for one in valid_isbns:
+                isbn_hits = []
                 for form in both_forms(one):
-                    hits = _search(form, max_results=2)
+                    hits = _search(form, max_results=5)
                     if hits:
-                        hit = hits[0]
+                        isbn_hits = hits
                         break
-                if hit is not None:
-                    break
+                if not isbn_hits:
+                    continue
+                if len(isbn_hits) == 1:
+                    hit = isbn_hits[0]
+                else:
+                    # ISBN разделяют несколько карточек (24.12.2026,
+                    # edition263279): комплект несёт в метаданных ISBN
+                    # каждого тома, поэтому первым хитом ISBN тома идёт
+                    # КОМПЛЕКТ, а нужный том — вторым. Первый результат
+                    # брать нельзя: неоднозначность решает матчер по
+                    # названию+автору («Сочинения. Том шестой» точно
+                    # совпадает с томом и не совпадает с комплектом).
+                    # Без уверенного победителя автопринятия нет — все
+                    # карточки уходят на экран выбора архивариусу
+                    best, sc = pick_book(title, authors, isbn_hits)
+                    if best is not None:
+                        hit = best
+                        log_info(
+                            "импорт fantlab: ISBN %s — %d карточек, выбрана "
+                            "по названию: %s (score %s)"
+                            % (one, len(isbn_hits), best["url"], sc))
+                    else:
+                        for c in isbn_hits:
+                            if c["url"] not in seen:
+                                seen.add(c["url"])
+                                candidates.append(c)
+                        log_info(
+                            "импорт fantlab: ISBN %s — %d карточек без "
+                            "уверенного победителя, все на экран выбора"
+                            % (one, len(isbn_hits)))
+                break
             if hit is None:
                 # похожие по названию+автору — только для ВЫБОРА архивариусом:
                 # у книги на LiveLib ISBN может быть не заполнен, но это может
@@ -227,8 +257,11 @@ def _resolve_impl(payload, items):
     # произведений: headless-подъём профиля на секунды только ради cookie-
     # хранилища. Профиль занят (идёт заполнение) → cookies пусты → голая
     # сессия → почти наверняка эскалация в браузер.
+    # заставка показывает РЕАЛЬНЫЙ порядок поиска (24.12.2026): ISBN тома
+    # в приоритете, а не первый по списку — иначе «веду поиск по <isbn
+    # комплекта>» вводило архивариуса в заблуждение
     _set_progress("Ищу книгу на LiveLib "
-                  + ("по ISBN " + isbn if isbn and not isbn_rejected else "по названию и автору"))
+                  + ("по ISBN " + ", ".join(valid_isbns) if valid_isbns else "по названию и автору"))
     http_session = None
     try:
         from livelib_compare.application.series_workflows import fetch_livelib_session_data

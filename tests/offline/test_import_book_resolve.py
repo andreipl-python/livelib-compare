@@ -336,3 +336,73 @@ def test_set_isbn_used_when_volume_not_found(env, monkeypatch):
     ]
     _run(payload)
     assert env["launched"] == [set_hit["url"]]
+
+
+KOMPLEKT_HIT = {
+    "url": "https://www.livelib.ru/book/1001145242-komplekt",
+    "author": "Николай Гумилёв",
+    "title": "Н. С. Гумилев. Полное собрание сочинений в 10 томах (комплект из 8 книг)",
+}
+TOM_HIT = {
+    "url": "https://www.livelib.ru/book/1018835560-sochineniya-tom-shestoj",
+    "author": "Николай Гумилёв",
+    "title": "Сочинения. Том шестой",
+}
+
+
+def _gumilev_payload():
+    return {
+        "source": "fantlab",
+        "book_title": "Сочинения. Том шестой",
+        "book_authors": ["Николай Гумилев"],
+        "isbn": "5-93494-080-5",
+        "isbns": [
+            {"isbn": "5-93494-080-5", "note": ""},
+            {"isbn": "5-88528-463-6", "note": "Т. 6"},
+        ],
+        "items": [{"kind": "work", "author": "Н.С. Гумилев", "title": "Карты", "line": "x"}],
+    }
+
+
+def _patch_isbn_hits(env, monkeypatch, hits):
+    def fake_find(query, session=None, max_results=10):
+        if query[:1].isdigit():
+            return {"hits": list(hits), "error": None}
+        return {"hits": [], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find)
+
+
+def test_multi_isbn_hits_volume_wins_over_komplekt(env, monkeypatch):
+    """Регрессия 24.12.2026 (edition263279): ISBN тома пришит и к комплекту,
+    выдача — обе карточки, комплект ПЕРВЫМ. Брать hits[0] = выбирать
+    комплект вместо тома. Неоднозначность решает матчер: точное название
+    тома + фамилия автора (ё↔е не различаем — «Гумилев»/«Гумилёв»)."""
+    _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT, TOM_HIT])
+    _run(_gumilev_payload())
+    assert env["launched"] == [TOM_HIT["url"]]
+    assert env["saved"]["match_method"] == "isbn"
+
+
+def test_multi_isbn_hits_without_winner_go_to_choice_screen(env, monkeypatch):
+    """Несколько ISBN-хитов без уверенного совпадения названия — не гадаем:
+    все карточки на экран выбора, автопринятия нет."""
+    other = {
+        "url": "https://www.livelib.ru/book/1000000002-drugoe",
+        "author": "Другой Автор",
+        "title": "Совсем другая книга",
+    }
+    _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT, other])
+    _run(_gumilev_payload())
+    assert env["launched"] == []
+    saved = env["saved"]
+    assert saved["status"] == "book_not_found"
+    urls = [c["url"] for c in saved["candidates"]]
+    assert KOMPLEKT_HIT["url"] in urls and other["url"] in urls
+
+
+def test_single_isbn_hit_still_auto_accepted(env, monkeypatch):
+    """Одиночный хит по ISBN доверен без матчера — поведение не изменилось."""
+    _patch_isbn_hits(env, monkeypatch, [KOMPLEKT_HIT])
+    _run(_gumilev_payload())
+    assert env["launched"] == [KOMPLEKT_HIT["url"]]
