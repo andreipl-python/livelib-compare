@@ -7,6 +7,20 @@
 
   const clean = (t) => (t || "").replace(/\s+/g, " ").trim();
 
+  // текст узла без всплывающих карточек fantlab: скрипт сайта вставляет
+  // div#popup (автор, тип, год, рейтинг, издания) ВНУТРЬ span.fantlab ещё
+  // до наведения, и textContent склеивал его с названием (24.12.2026,
+  // edition263276: «Письма Н.С. ГумилеваНиколай ГумилёвПисьмапроизведение
+  // (прочее), 2007 г.Рейтинг: 5.00 (1)…»). От span.fantlab берётся только
+  // сама ссылка
+  const visibleText = (node) => {
+    if (!node) return "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return node.textContent || "";
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("span.fantlab > :not(a), #popup").forEach((el) => el.remove());
+    return copy.textContent || "";
+  };
+
   // --- метаданные издания ---
   function bookMeta() {
     const title = clean(document.querySelector('#name')?.textContent);
@@ -79,8 +93,8 @@
 
     if (!workSpan) {
       // служебная строка либо заголовок раздела
-      const title = clean(li.childNodes[0]?.textContent || li.textContent);
-      const lineClean = clean(li.childNodes[0]?.textContent || li.textContent);
+      const title = clean(visibleText(li.childNodes[0]) || visibleText(li));
+      const lineClean = title;
       return {
         kind: nested ? "section" : "text",
         title: title.replace(/\.\s*$/, ""),
@@ -100,7 +114,7 @@
       if (node === workSpan) { seen = true; continue; }
       if (!seen) continue;
       if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "OL") break;
-      tail += node.textContent || "";
+      tail += visibleText(node);
     }
     tail = clean(tail);
 
