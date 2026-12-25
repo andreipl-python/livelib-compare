@@ -1653,9 +1653,18 @@ def _search_item_cascade(
         _clean_search_query,
     )
 
+    # порядок — от полного названия к сужению (24.12.2026): одноимённые
+    # стихотворения различаются началом в скобках, и AND-матчинг LiveLib по
+    # словам начала сразу вытаскивает нужное («Выбор («Созидающий башню
+    # сорвется...»)»), а не первый попавшийся «Выбор». Тот же принцип у
+    # подзаголовков в скобках: целиком точнее, сужение — fallback
     queries = []
+    if filter_author and search_alt:
+        queries.append(f"{filter_author} {search_alt}")
     if filter_author:
-        queries.append(f"{filter_author} {search_title}")
+        q_main = f"{filter_author} {search_title}"
+        if q_main not in queries:
+            queries.append(q_main)
     if search_title not in queries:
         queries.append(search_title)
     if search_alt and search_alt not in queries:
@@ -1694,7 +1703,7 @@ def _search_item_cascade(
         for o in options:
             sc = score_content_option(
                 o["text"], score_title, filter_author, item_translator,
-                full_author=full_author,
+                full_author=full_author, search_alt=search_alt,
             )
             scored.append({**o, "score": sc})
         scored.sort(key=lambda x: -x["score"])
@@ -2160,6 +2169,7 @@ def run_update_content(
                 score_title = item.get("score_title", search_title).strip()
                 item_author = item.get("author", "")
                 item_translator = item.get("translator", "")
+                item_search_alt = item.get("search_alt", "").strip()
                 is_separator = item.get("is_separator", False)
                 is_text = item.get("is_text", False)
                 is_new_work = item.get("is_new_work", False)
@@ -2173,6 +2183,7 @@ def run_update_content(
                 score_title = search_title
                 item_author = ""
                 item_translator = ""
+                item_search_alt = ""
                 is_separator = False
                 is_text = False
                 is_new_work = False
@@ -2354,6 +2365,7 @@ def run_update_content(
                                         if len(getattr(editor, "page_authors", [])) == 1
                                         else ""
                                     ),
+                                    search_alt=item_search_alt,
                                 )
                                 scores.append((sc, oi, txt))
                             scores.sort(key=lambda x: -x[0])

@@ -186,8 +186,13 @@ def test_initials_not_treated_as_first_name():
     """
     from livelib_compare.domain.scoring import first_name_conflict, score_content_option_detailed
 
-    assert first_name_conflict("Н.С. Гумилев", "николай гумилев. ") is None
-    assert first_name_conflict("Н. Гумилев", "николай гумилев. ") is None
+    # инициал информативен первой буквой (24.12.2026, вторая итерация):
+    # совпавшая буква — явное отсутствие конфликта (False), а не «нет данных»
+    assert first_name_conflict("Н.С. Гумилев", "николай гумилев. ") is False
+    assert first_name_conflict("Н. Гумилев", "николай гумилев. ") is False
+    # разная первая буква — конфликт даже без полного имени:
+    # «Н.С. Гумилев» и «Лев Гумилёв» — разные люди
+    assert first_name_conflict("Н.С. Гумилев", "лев гумилев. ") is True
     # полное имя по-прежнему сравнивается: разные люди — конфликт
     assert first_name_conflict("Алексей Дударев", "дмитрий дударев. ") is True
     # совпадающее имя — не конфликт

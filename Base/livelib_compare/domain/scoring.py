@@ -42,6 +42,36 @@ def _normalize_for_compare(text):
     return re.sub(r"\s+", " ", t).strip()
 
 
+# начало стихотворения в скобках после названия: «Выбор («Созидающий башню
+# сорвется...»)». Одноимённые стихотворения различаются ТОЛЬКО началом
+# (24.12.2026, edition263719): неверное начало — другое произведение,
+# а не вариант написания
+_INCIPIT_PAREN_RE = re.compile(r"\(«([^»]+)»\)")
+_INCIPIT_STRIP_RE = re.compile(r"\s*\(«[^»]+»\)")
+
+
+def extract_incipit(text):
+    """Нормализованное начало из скобок («Призрак какой-то...») или ''."""
+    m = _INCIPIT_PAREN_RE.search(text or "")
+    if not m:
+        return ""
+    return _normalize_for_compare(m.group(1))
+
+
+def _incipit_compatible(a, b):
+    """Совместимость начал: одно может быть усечением другого — fantlab и
+    LiveLib обрезают первую строку на разной длине. Совсем короткие начала
+    сравниваются строго, иначе «Он...» совпадал бы с чем угодно."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long = (a, b) if len(a) <= len(b) else (b, a)
+    if len(short) < 6:
+        return False
+    return long.startswith(short)
+
+
 def surname_to_nominative(surname):
     """Convert a Russian surname from genitive (or other oblique) case to nominative."""
     morph = _get_morph()
@@ -221,19 +251,43 @@ def first_name_conflict(expected_full, candidate_author_part):
     # фамилия (последнее слово записи), а не имя — данных об имени нет
     if cand_first and len(cand_tokens) > 1 and cand_tokens[-1].strip(".,«»()") == cand_first:
         cand_first = ""
-    if not exp_first or not cand_first:
-        return None
-    ef, cf = _fold_name(exp_first), _fold_name(cand_first)
-    if ef == cf:
-        return False
-    # префиксная совместимость: «Алесь»/«Александр» не считаем конфликтом —
-    # усечённые формы в каталоге не редкость
-    if ef.startswith(cf[:3]) or cf.startswith(ef[:3]):
-        return False
-    return True
+    if exp_first and cand_first:
+        ef, cf = _fold_name(exp_first), _fold_name(cand_first)
+        if ef == cf:
+            return False
+        # префиксная совместимость: «Алесь»/«Александр» не считаем конфликтом —
+        # усечённые формы в каталоге не редкость
+        if ef.startswith(cf[:3]) or cf.startswith(ef[:3]):
+            return False
+        return True
+    # одна из сторон записана инициалом: полного имени нет, но первая буква
+    # всё равно информативна — «Н.С. Гумилев» и «Лев Гумилёв» разные люди
+    # (Л ≠ Н). 24.12.2026: у академического собрания автор пунктов записан
+    # инициалами, и Лев Гумилёв попадал в «сомнительные» у произведений
+    # Николая Гумилёва
+    def _initial_letter(tokens):
+        for tok in tokens:
+            core = tok.strip(".,«»()")
+            if "." in tok and 1 <= len(core.replace(".", "")) <= 2 and core[:1].isalpha():
+                return core[0]
+        return ""
+
+    exp_head = exp_tokens[:-1] if len(exp_tokens) > 1 else exp_tokens
+    cand_head = cand_tokens[:-1] if len(cand_tokens) > 1 else cand_tokens
+    el = _fold_name(exp_first[0]) if exp_first else ""
+    if not el:
+        init = _initial_letter(exp_head)
+        el = _fold_name(init) if init else ""
+    cl = _fold_name(cand_first[0]) if cand_first else ""
+    if not cl:
+        init = _initial_letter(cand_head)
+        cl = _fold_name(init) if init else ""
+    if el and cl:
+        return el != cl
+    return None
 
 
-def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True, full_author=""):
+def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True, full_author="", search_alt=""):
     """Score a dropdown option with explainable breakdown (LLC-092).
 
     Возвращает {"score": int, "breakdown": [(component, points, note), ...]} —
@@ -262,6 +316,18 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     # Normalize ellipsis variants before comparison (… ↔ ...)
     t = t.replace("\u2026", "...").replace("\u2025", "..")
     st = st.replace("\u2026", "...").replace("\u2025", "..")
+
+    # кандидат с началом в скобках для сравнения названий приводится к голому
+    # виду: «Выбор («...»)» — это «Выбор» плюс начало, а не другое длинное
+    # название. Иначе закрывающая » не шла сразу после названия, точное
+    # совпадение не срабатывало, и верный вариант с началом ПРОИГРЫВАЛ голому
+    # (24.12.2026, edition263719). Решение о тождестве принимает сравнение
+    # самих начал ниже
+    cand_incipit = extract_incipit(txt)
+    if cand_incipit:
+        txt = _INCIPIT_STRIP_RE.sub("", txt, count=1)
+        t = txt.lower().replace("ё", "е")
+        t = t.replace("…", "...").replace("‥", "..")
 
     # Normalized versions (no punctuation) for fuzzy comparison
     t_norm = _normalize_for_compare(txt)
@@ -369,6 +435,20 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
         s -= 500
         breakdown.append(("title", -500, "название не совпало"))
 
+    # начало в скобках: совпадение — сильнейший признак того же произведения,
+    # расхождение — признак ДРУГОГО одноимённого произведения (24.12.2026:
+    # «Выбор («Созидающий башню сорвется...»)» и «Выбор («И разворошенное
+    # море...»)» — разные стихотворения Гумилёва, но скорились одинаково,
+    # и в «сомнительные» попадал первый попавшийся в выдаче)
+    exp_incipit = extract_incipit(search_alt)
+    if exp_incipit and cand_incipit:
+        if _incipit_compatible(exp_incipit, cand_incipit):
+            s += 300
+            breakdown.append(("incipit", 300, "начало совпало — то же произведение"))
+        else:
+            s -= 3000
+            breakdown.append(("incipit", -3000, "другое начало — одноимённое, но другое произведение"))
+
     # Length penalty capped at 150. Точное совпадение названия не штрафуется:
     # опция уже валидирована самим совпадением, а штраф системно занижал
     # score правильных произведений с длинными строками выдачи (автор+жанр),
@@ -382,7 +462,7 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     return {"score": s, "breakdown": breakdown}
 
 
-def score_content_option(txt, s_title, f_author, f_translator="", strict_author=True, full_author=""):
+def score_content_option(txt, s_title, f_author, f_translator="", strict_author=True, full_author="", search_alt=""):
     """Score a dropdown option against search criteria.
 
     RULES (strict):
@@ -395,7 +475,7 @@ def score_content_option(txt, s_title, f_author, f_translator="", strict_author=
     """
     return score_content_option_detailed(
         txt, s_title, f_author, f_translator, strict_author=strict_author,
-        full_author=full_author,
+        full_author=full_author, search_alt=search_alt,
     )["score"]
 
 
