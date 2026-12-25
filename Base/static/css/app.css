@@ -681,6 +681,8 @@
         .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:8px;font-size:12px;font-weight:600;border:1px solid}
         .chip-ok{color:#22c55e;background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35)}
         .chip-warn{color:#eab308;background:rgba(234,179,8,.12);border-color:rgba(234,179,8,.35)}
+        @keyframes llcRowFlash{0%{background:rgba(234,179,8,.28)}100%{background:transparent}}
+        .row-flash>td{animation:llcRowFlash 1.2s ease-out}
         .chip-bad{color:#ef4444;background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35)}
         .chip-muted{color:var(--text-dim);background:var(--surface3);border-color:var(--border)}
 

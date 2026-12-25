@@ -397,3 +397,46 @@ def score_content_option(txt, s_title, f_author, f_translator="", strict_author=
         txt, s_title, f_author, f_translator, strict_author=strict_author,
         full_author=full_author,
     )["score"]
+
+
+# порог «среднего» кандидата: автор совпал (+1000), название не совпало
+# (−500), минус штраф за длину (до −150) — то есть 350..999. Ниже —
+# конфликт имён, несовпавший переводчик и прочие явные отказы
+SUGGEST_MIN_SCORE = 300
+
+
+def _significant_words(text):
+    return [w for w in _normalize_for_compare(text).split() if len(w) >= 4]
+
+
+def title_word_overlap(score_title, option_text, search_alt=""):
+    """Есть ли у названия пункта общее значимое слово с вариантом выдачи.
+
+    Сравнивается только название варианта (часть в «»), не автор и не
+    жанр: иначе «Гумилёв» в тексте варианта совпадал бы с чем угодно.
+    Слова от 4 букв, сравнение по началу (5 букв) — склонения не мешают.
+    """
+    m = re.search(r"«([^»]+)»", option_text or "")
+    cand_words = _significant_words(m.group(1) if m else option_text)
+    if not cand_words:
+        return False
+    for src in (score_title, search_alt):
+        for w in _significant_words(src):
+            p = w[:5]
+            if any(cw.startswith(p) or w.startswith(cw[:5]) for cw in cand_words):
+                return True
+    return False
+
+
+def is_suggestion(score, score_title, option_text, search_alt=""):
+    """«Средний» кандидат (24.12.2026): автор совпал, название частично.
+
+    Такой вариант подставляется сразу, но с жёлтым бейджем «Средняя —
+    проверьте» — раньше он прятался в «Отвергнутые варианты», и архивариус
+    мог его пропустить. Без общего слова в названии не предлагается:
+    любое произведение того же автора иначе стало бы «средним».
+    """
+    return (
+        SUGGEST_MIN_SCORE <= score < 1000
+        and title_word_overlap(score_title, option_text, search_alt)
+    )

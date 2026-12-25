@@ -453,6 +453,22 @@ window.LLC = window.LLC || {};
         if (err && err.dataset.importOwned) { err.textContent = ''; delete err.dataset.importOwned; }
     }
     window.__llcClearImportArtifacts = clearImportArtifacts;
+    // шаг проверки совпадений: плашки предпросмотра прячутся (ссылка на
+    // книгу и иконка смены уже в шапке), при возврате — исходное состояние
+    window.__llcShowImportArtifacts = function (on) {
+        Array.prototype.forEach.call(
+            document.querySelectorAll('.llc-candidates-box,.llc-created-book-link,.llc-create-book-btn'),
+            function (el) {
+                if (!on) {
+                    if (el.dataset.llcHidden) return;
+                    el.dataset.llcHidden = el.style.display || 'shown';
+                    el.style.display = 'none';
+                } else if (el.dataset.llcHidden) {
+                    el.style.display = el.dataset.llcHidden === 'shown' ? '' : el.dataset.llcHidden;
+                    delete el.dataset.llcHidden;
+                }
+            });
+    };
 
     var pollInFlight = false;
 

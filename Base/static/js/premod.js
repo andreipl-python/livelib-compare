@@ -99,6 +99,8 @@ function loadSearchResults(taskId){
         document.getElementById('content-widgets').style.display='none';
         document.getElementById('content-step-preview').style.display='none';
         document.getElementById('content-step-premod').style.display='';
+        // плашка книги из предпросмотра дублирует ссылку в шапке проверки
+        if(window.__llcShowImportArtifacts)window.__llcShowImportArtifacts(false);
         renderPremodResults();
     });
 }
@@ -124,10 +126,11 @@ function renderPremodResults(){
         premodSearchResults.forEach(r=>{
             if(r.is_separator||r.is_text){nSvc++;return}
             if(!r.best_match){nNone++;return}
-            if(r.best_match.score>=400)nFound++;else nWeak++;
+            if(premodIsDoubtful(r))nWeak++;else nFound++;
         });
         const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
-        sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+chip('warn',nWeak,'сомнительно')
+        const weakChip=nWeak?`<button type="button" class="chip chip-warn" data-action="premod-jump-doubtful" title="К следующей строке, требующей проверки" style="cursor:pointer">${nWeak} сомнительно ↓</button>`:'';
+        sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
             +chip('bad',nNone,'не найдено')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
@@ -207,7 +210,17 @@ function premodBestHtml(i){
     const r=premodSearchResults[i];
     const best=r&&r.best_match;
     if(!best)return '';
-    let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best))}`;
+    // средний кандидат (24.12.2026): автор совпал, название частично —
+    // подставлен сразу, но жёлтым до решения архивариуса: «верно» снимает
+    // пометку, «не то» возвращает строку в «не найдено»
+    const conf=best.suggested
+        ?`<span class="conf conf-mid" title="Автор совпал, название — частично. Score ${best.score||0}. Проверьте и подтвердите">Средняя — проверьте</span>`
+         +`<button class="link-btn" data-action="premod-accept-suggest" data-arg="${i}" title="Это верное произведение">верно</button>`
+         +`<button class="link-btn" data-action="premod-reject-suggest" data-arg="${i}" title="Не то произведение — строка вернётся в «не найдено»">не то</button>`
+        :r._confirmed
+            ?`<span class="conf conf-high" title="Подтверждено архивариусом. Score ${best.score||0}">Проверено</span>`
+            :LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best));
+    let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${conf}`;
     // отвергнутые скорингом варианты при совпадении — маленькая серая
     // пиктограмма у бейджа, а не большая синяя ссылка: основной сценарий —
     // доверие скорингу, но Архивариус может заглянуть и перепроверить
@@ -248,7 +261,9 @@ function premodChangeOption(idx,optIdx){
     const r=premodSearchResults[idx];
     const had=!!(r&&r.best_match);
     if(r&&r.options&&r.options[parseInt(optIdx)]){
-        r.best_match=r.options[parseInt(optIdx)];
+        r.best_match={...r.options[parseInt(optIdx)],suggested:false};
+        // выбор из списка — решение архивариуса, строка больше не сомнительна
+        r._confirmed=true;
         // запоминаем ручное происхождение выбора — для ссылки «отменить выбор»
         r._manualPick=!had;
         if(!had){
@@ -267,9 +282,55 @@ function premodResetPick(idx){
     if(!r)return;
     r.best_match=null;
     r._manualPick=false;
+    r._confirmed=false;
     const sel=document.getElementById('premod-sel-'+idx);
     if(sel)sel.selectedIndex=0;
     renderPremodResults();
+}
+function premodAcceptSuggest(idx){
+    const r=premodSearchResults[idx];
+    if(!r||!r.best_match)return;
+    r.best_match={...r.best_match,suggested:false};
+    r._confirmed=true;
+    renderPremodResults();
+}
+function premodRejectSuggest(idx){
+    const r=premodSearchResults[idx];
+    if(!r)return;
+    r.best_match=null;
+    r._manualPick=false;
+    r._confirmed=false;
+    // как у любого «не найдено» — по умолчанию новое произведение
+    const ci=contentNormalizedItems[idx];
+    if(!r.is_separator&&!r.is_text&&ci){
+        r.is_new_work=true;r.is_work=false;
+        ci.is_new_work=true;ci.is_work=false;
+    }
+    renderPremodResults();
+}
+/* строка требует внимания: средний кандидат или слабое совпадение */
+function premodIsDoubtful(r){
+    return !!(r&&r.best_match&&!r.is_separator&&!r.is_text&&!r.is_new_work
+        &&!r._confirmed&&!r._manualPick
+        &&(r.best_match.suggested||(r.best_match.score||0)<1000));
+}
+/* клик по счётчику «сомнительно» — к следующей такой строке по кругу */
+let _premodDoubtCursor=-1;
+function premodJumpDoubtful(){
+    const n=premodSearchResults.length;
+    for(let k=1;k<=n;k++){
+        const i=(_premodDoubtCursor+k)%n;
+        if(premodIsDoubtful(premodSearchResults[i])){
+            _premodDoubtCursor=i;
+            const row=document.querySelector(`#premod-table tr[data-pi="${i}"]`);
+            if(row){
+                row.scrollIntoView({block:'center',behavior:'smooth'});
+                row.classList.add('row-flash');
+                setTimeout(()=>row.classList.remove('row-flash'),1200);
+            }
+            return;
+        }
+    }
 }
 function premodEditSearch(idx){
     const cell=document.getElementById('premod-search-'+idx);
@@ -473,6 +534,7 @@ function premodResearchChanged(){
     _doResearch(indices);
 }
 function premodBackToPreview(){
+    if(window.__llcShowImportArtifacts)window.__llcShowImportArtifacts(true);
     document.getElementById('content-step-premod').style.display='none';
     document.getElementById('content-step-preview').style.display='';
 }
@@ -485,6 +547,9 @@ function confirmPremodFill(){
     let text=`Заполнить содержание книги на сайте?\n\nПунктов: ${premodSearchResults.length}`;
     if(unmatched)text+=`, без совпадения: ${unmatched} (будут как текст)`;
     if(newCount)text+=`, новых произведений: ${newCount} (будут созданы на LiveLib)`;
+    const doubtful=premodSearchResults.filter(premodIsDoubtful).length;
+    if(doubtful)text+=`
+Не проверено сомнительных совпадений: ${doubtful} — они будут привязаны как есть.`;
     if(realChanged.length)text+=`\nВнимание: ${realChanged.length} изменённых строк без перепоиска.`;
     llcConfirm(text,'Заполнить',()=>doPremodFill());
 }
@@ -508,4 +573,7 @@ LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.da
 LLC.bindings.register('premod-research-row',(e,el)=>premodResearchRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-toggle-options',(e,el)=>premodToggleOptions(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-reset-pick',(e,el)=>premodResetPick(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-accept-suggest',(e,el)=>premodAcceptSuggest(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-reject-suggest',(e,el)=>premodRejectSuggest(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-jump-doubtful',()=>premodJumpDoubtful());
 LLC.bindings.register('premod-set-type',(e,el)=>premodChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2));

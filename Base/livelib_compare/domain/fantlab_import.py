@@ -67,6 +67,25 @@ _TOME_PREFIX_RE = re.compile(r"^Том\s+[IVXLC\d]+[.,]?\s+", re.I)
 _INDEX_TAIL_RE = re.compile(r"\s+\d+(?:[-–—][\dа-яa-zё]+)?\.?$")
 
 
+# начало стихотворения в скобках после названия: «Императору («Призрак
+# какой-то неведомой силы...»)» (24.12.2026, edition263719). На LiveLib
+# стихотворение называется «Императору» — с началом в названии скоринг
+# давал «название не совпало» и отвергал верный вариант. Тот же разбор,
+# что у вставленного текста (RE_INCIPIT_PAREN): поиск по основному
+# названию, полное — запасным запросом
+_INCIPIT_TAIL_RE = re.compile(r"^(.+?)\s*\(«[^»]+»\)\s*$")
+
+
+def _search_fields(title):
+    """(search_title, score_title, search_alt) для названия произведения."""
+    m = _INCIPIT_TAIL_RE.match(title or "")
+    if m:
+        main = m.group(1).strip().rstrip(",;.").strip()
+        if len(main) >= 2:
+            return main, main, title
+    return title, title, ""
+
+
 def _clean_author(author):
     """Имя автора без номера произведения и префикса «Том N.»."""
     a = _TOME_PREFIX_RE.sub("", (author or "").strip())
@@ -128,9 +147,11 @@ def convert_items(raw_items, edition_lang=""):
             # контуру форма передаётся в селект создания числовым value, и
             # слово там молча не выбиралось бы. Исходная строка fantlab
             # целиком остаётся в original — для глаз архивариуса.
+            search_title, score_title, search_alt = _search_fields(title)
             item = {
                 "original": line or title, "author": author, "title": title,
-                "search_title": title, "score_title": title, "search_alt": "",
+                "search_title": search_title, "score_title": score_title,
+                "search_alt": search_alt,
                 "translator": ", ".join(translators), "pages": pages,
                 "warnings": [], "is_separator": False, "is_new_work": False,
                 "work_form": FORM_WORD_TO_ID.get(work_type.lower(), ""),

@@ -1674,6 +1674,9 @@ def _search_item_cascade(
     first_options = []
     query_errors = []
     succeeded = False
+    # средний кандидат — запоминается с первого запроса, где нашёлся, и
+    # отдаётся, только если ни один запрос не дал уверенного совпадения
+    suggestion, suggestion_opts = None, None
     for qi, query in enumerate(queries):
         if qi:
             time.sleep(1.0)  # троттлинг между fallback-запросами
@@ -1700,6 +1703,12 @@ def _search_item_cascade(
 
         best = scored[0] if scored else None
         if best and filter_author and strict_author and best["score"] < 1000:
+            if suggestion is None:
+                from livelib_compare.domain.scoring import is_suggestion
+
+                if is_suggestion(best["score"], score_title, best["text"], search_alt):
+                    suggestion = {**best, "suggested": True}
+                    suggestion_opts = scored
             best = None
         if best and best["score"] < 0:
             best = None
@@ -1731,6 +1740,12 @@ def _search_item_cascade(
             # Архивариуса, а не автоматики; авто-записи не экономили запросов
             # (кэш-хит проверяется после выдачи) и закрепляли ошибки скоринга
             return scored, best
+
+    if suggestion is not None:
+        log_queue.put(
+            f"  [~] средний кандидат (проверьте): {suggestion['text'][:70]}"
+        )
+        return suggestion_opts, suggestion
 
     if not succeeded and query_errors:
         clearance = [
