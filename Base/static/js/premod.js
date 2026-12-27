@@ -89,8 +89,10 @@ function loadSearchResults(taskId){
             // типа доступен как раньше. Сепараторы/текст не трогаем
             const ci=contentNormalizedItems[i];
             if(!r.best_match&&!r.is_separator&&!r.is_text&&ci){
-                r.is_new_work=true;r.is_work=false;
-                ci.is_new_work=true;ci.is_work=false;
+                // комментарии, указатели и примечания — не произведения
+                const key=premodIsServiceTitle(ci)?'is_text':'is_new_work';
+                r[key]=true;r.is_work=false;
+                ci[key]=true;ci.is_work=false;
             }
         });
         premodChangedRows.clear();
@@ -103,6 +105,13 @@ function loadSearchResults(taskId){
         if(window.__llcShowImportArtifacts)window.__llcShowImportArtifacts(false);
         renderPremodResults();
     });
+}
+/* Служебная строка аппарата книги (27.12.2026): без своего автора и с
+   названием вроде «Комментарии», «Алфавитный указатель», «К иллюстрациям».
+   По умолчанию текст — иначе каждая такая строка создавала бы произведение */
+const SERVICE_TITLE_RE=/(^|[.:]\s*)(комментари[ий]|примечани[ея]|(алфавитный |именной |предметный |хронологический )?указатель|список|(к )?иллюстраци|другие редакции|от (редакции|редактора|издательства|составител)|библиографи|словарь|(условные )?сокращения|приложени[ея]|содержание|оглавление|выходные данные)/i;
+function premodIsServiceTitle(ci){
+    return !(ci.author||'').trim()&&SERVICE_TITLE_RE.test((ci.title||ci.search_title||'').trim());
 }
 function premodAuthorLine(ci,idx){
     // строка автора редактируема (21.12.2026): клик открывает поле ввода,
@@ -260,10 +269,14 @@ function premodBestHtml(i){
     // средний кандидат (24.12.2026): автор совпал, название частично —
     // подставлен сразу, но жёлтым до решения архивариуса: «верно» снимает
     // пометку, «не то» возвращает строку в «не найдено»
-    const conf=best.suggested
-        ?`<span class="conf conf-mid" title="Автор совпал, название — частично. Score ${best.score||0}. Проверьте и подтвердите">Средняя — проверьте</span>`
-         +`<button class="link-btn" data-action="premod-accept-suggest" data-arg="${i}" title="Это верное произведение">верно</button>`
-         +`<button class="link-btn" data-action="premod-reject-suggest" data-arg="${i}" title="Не то произведение — строка вернётся в «не найдено»">не то</button>`
+    const yes=`<button class="link-btn" data-action="premod-accept-suggest" data-arg="${i}" title="Это верное произведение">верно</button>`;
+    const no=`<button class="link-btn" data-action="premod-reject-suggest" data-arg="${i}" title="Не то произведение — строка вернётся в «не найдено»">не то</button>`;
+    // выбор есть у каждой строки, которая считается сомнительной, и у
+    // вариантов, взятых из памяти прошлых решений (27.12.2026)
+    const conf=best.cached&&!r._confirmed
+        ?`<span class="conf conf-high" title="Это произведение вы выбрали для такого названия в прошлый раз. Score ${best.score||0}">Выбрано раньше</span>${yes}${no}`
+        :premodIsDoubtful(r)
+        ?`<span class="conf conf-mid" title="Автор совпал, название — частично. Score ${best.score||0}. Проверьте и подтвердите">Средняя — проверьте</span>${yes}${no}`
         :r._confirmed
             ?`<span class="conf conf-high" title="Подтверждено архивариусом. Score ${best.score||0}">Проверено</span>`
             :LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best));
@@ -345,6 +358,7 @@ function premodRejectSuggest(idx){
     const r=premodSearchResults[idx];
     if(!r)return;
     r.best_match=null;
+    r.rejected=true;
     r._manualPick=false;
     r._confirmed=false;
     // как у любого «не найдено» — по умолчанию новое произведение
@@ -358,7 +372,7 @@ function premodRejectSuggest(idx){
 /* строка требует внимания: средний кандидат или слабое совпадение */
 function premodIsDoubtful(r){
     return !!(r&&r.best_match&&!r.is_separator&&!r.is_text&&!r.is_new_work
-        &&!r._confirmed&&!r._manualPick
+        &&!r._confirmed&&!r._manualPick&&!r.best_match.cached
         &&(r.best_match.suggested||(r.best_match.score||0)<1000));
 }
 /* клик по счётчику «сомнительно» — к следующей такой строке по кругу */

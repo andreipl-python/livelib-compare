@@ -835,7 +835,7 @@ def _smart_merge_content(
         used_reorder_cids = set()
         for action, item, matched_er in actions:
             if isinstance(item, dict):
-                wid = item.get("work_id", "")
+                wid = item.get("work_id", "") or item.get("_premod_value", "")
                 stitle = item.get("search_title", "").strip()
                 is_sep = item.get("is_separator", False)
             else:
@@ -1915,7 +1915,9 @@ def _search_item_cascade(
         if not best and cached_wid:
             for o in scored:
                 if o["value"] == cached_wid:
-                    best = o
+                    # решение архивариуса из прошлого раза: интерфейс
+                    # показывает это и даёт передумать
+                    best = {**o, "cached": True}
                     log_queue.put(
                         f"  [cache] подтверждённое соответствие: work_id={cached_wid}"
                     )
@@ -2007,26 +2009,7 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fr
             for er in existing_rows
         ]
 
-        warnings = []
-        counts = preview.get("destructive_counts", {})
-        # бейджи различают два вида конвертации: текст→ссылка на существующее
-        # произведение и создание нового в каталоге — подписи в предупреждении
-        # обязаны различаться, иначе архивариус примет одно за другое
-        conv_plain = sum(1 for e in preview["badge_rows"] if e["badge"] == "convert")
-        conv_new = sum(1 for e in preview["badge_rows"] if e["badge"] == "convert_new")
-        if conv_plain:
-            warnings.append(f"Конвертаций текст→произведение: {conv_plain}")
-        if conv_new:
-            warnings.append(
-                f"Будет создано новых произведений: {conv_new} — они попадут "
-                "в каталог LiveLib, прежние строки в содержании удалятся"
-            )
-        extras = sum(1 for e in preview["badge_rows"] if e["badge"] == "extra")
-        if extras:
-            warnings.append(
-                f"Лишних строк в получателе: {extras} — по умолчанию сохраняются"
-            )
-        preview["warnings"] = warnings
+        preview["warnings"] = []
 
         result_holder["fill_preview"] = preview
         log_queue.put(f"[+] План построен: {len(preview['badge_rows'])} строк в предпросмотре")

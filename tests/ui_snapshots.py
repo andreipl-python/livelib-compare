@@ -105,6 +105,30 @@ def _fill_report():
                 was_empty=False, error="", duration_sec=754, counts=counts, attention=15, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
 
 
+def _merge_preview():
+    """План слияния со всеми видами решений — через настоящий планировщик."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+    from livelib_compare.domain.policies import plan_smart_merge
+
+    def row(cid, title, wid="", pages=""):
+        return dict(content_id=str(cid), title=title, work_id=wid, pages=pages, is_section=not wid, position=cid)
+
+    def item(title, **kw):
+        return dict(search_title=title, title=title, author="Николай Гумилёв", **kw)
+
+    rows = [row(1, "———ПЬЕСЫ———"), row(2, "Игра (Драматическая сцена)", "10", "28-32"), row(3, "Гондла", "11", "100-160"),
+            row(4, "Актеон"), row(5, "Дитя Аллаха (Арабская сказка)", "12"), row(6, "Красота Морни"), row(7, "Заметки", "13"),
+            row(8, "Шквал море", "14"), row(9, "Лишняя строка", "15"), row(10, "Жизнь Будды", "16", "285-288")]
+    items = [item("ПЬЕСЫ", is_separator=True), item("Игра", _premod_value="10", _add_form="7", pages="28-32"),
+             item("Гондла", _premod_value="11", pages="101-161"),
+             item("Актеон", _premod_value="20", _premod_text="Николай Гумилёв. «Актеон», пьеса"),
+             item("Дитя Аллаха", _premod_value="21", _premod_text="Николай Гумилёв. «Дитя Аллаха», пьеса"),
+             item("Красота Морни", is_new_work=True, work_form="7", work_lang="ru"), item("Заметки", is_text=True), item("Шквал"),
+             item("Жизнь Будды", is_new_work=True), item("Зеленый тюльпан", _premod_value="22", _premod_text="Николай Гумилёв. «Зеленый тюльпан»", pages="307-309"),
+             item("Новая пьеса", is_new_work=True, work_form="7", work_lang="ru"), item("Указатель", is_text=True), item("ПРИЛОЖЕНИЯ", is_separator=True)]
+    return dict(existing_count=len(rows), badge_rows=build_fill_badge_rows(plan_smart_merge(items, rows)))
+
+
 def _scenarios():
     eds, books, items, results, log, history = _fixtures()
     j = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
@@ -119,6 +143,7 @@ def _scenarios():
                     "t.scrollTop=t.scrollHeight;document.getElementById('progress-bar').style.width='45%';",
         "fill_report": "resetTerminal();showScreen('screen-terminal');"
                        f"LLC.fillReport.show(document.getElementById('terminal'),{j(_fill_report())})",
+        "fill_merge": f"fillMergeCtx={{preview:{j(_merge_preview())}}};showFillMergeOverlay()",
         "content_preview": f"showScreen('screen-input');switchMode('content');contentNormalizedItems={j(items)};renderContentPreview();"
                            "document.getElementById('content-widgets').style.display='none';document.getElementById('content-step-preview').style.display=''",
         "premod": f"contentNormalizedItems={j(items)};premodSearchResults={j(results)};showScreen('screen-input');switchMode('content');"

@@ -141,6 +141,13 @@ class MatchCache:
             self._evict_locked()
             self._save_locked()
 
+    def forget(self, title, author):
+        """Забывает соответствие: архивариус решил, что это не то произведение."""
+        with self._lock:
+            self._load()
+            if self._entries.pop(make_key(title, author), None) is not None:
+                self._save_locked()
+
     def _evict_locked(self):
         if len(self._entries) <= MAX_ENTRIES:
             return

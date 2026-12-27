@@ -171,6 +171,8 @@ def enrich_items_with_premod(items, premod_results):
                         fi["_premod_unsure"] = True
                     if str(pr.get("add_form") or "") in WORK_FORM_LABELS:
                         fi["_add_form"] = str(pr["add_form"])
+                if pr.get("rejected") and not pr.get("best_match"):
+                    fi["_premod_rejected"] = True
                 if pr.get("searched") and not pr.get("best_match"):
                     fi["_force_text"] = True
         if fi.get("is_new_work"):

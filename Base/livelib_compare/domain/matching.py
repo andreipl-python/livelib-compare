@@ -19,6 +19,8 @@ from .content import (
     MatchKind,
 )
 
+from .scoring import _incipit_compatible, extract_incipit
+
 _MATCH_PUNCT_RE = re.compile(
     r'[\-–—,;:!?\.…«»"\'\[\](){}\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb/]'
 )
@@ -91,6 +93,37 @@ CONFIDENCE = {
 }
 
 
+def effective_work_id(item):
+    """Произведение, к которому будет привязан пункт; пусто — неизвестно.
+
+    Номер приходит либо в самом пункте, либо из проверки совпадений
+    (`_premod_value`) — оба источника равнозначны (27.12.2026: «Игра» с
+    выбранным произведением не узнавала свою же строку «Игра (Драматическая
+    сцена)» и планировалась новой строкой рядом с ней).
+    """
+    flags = item.flags
+    if item.is_separator or any(
+        flags.get(k) for k in ("is_text", "is_new_work", "_force_text")
+    ):
+        return ""
+    return item.work_id or str(flags.get("_premod_value") or "")
+
+
+def _is_other_work(item, row):
+    """Похожее название, но заведомо другое произведение."""
+    src_incipit = extract_incipit(str(item.flags.get("search_alt") or item.flags.get("title") or ""))
+    row_incipit = extract_incipit(row.title)
+    if src_incipit and row_incipit:
+        return not _incipit_compatible(src_incipit, row_incipit)
+    work_id = effective_work_id(item)
+    if not work_id or not row.work_id or work_id == row.work_id or item.flags.get("_premod_unsure"):
+        return False
+    # «Дитя Аллаха» и «Дитя Аллаха (Арабская сказка)» — вероятный дубль в
+    # каталоге, решает архивариус; «Выбор» и «Выбор веры» — разные вещи
+    bare = re.sub(r"\s*\([^()]*\)\s*$", "", row.title)
+    return normalize_title_for_match(bare) != normalize_title_for_match(item.search_title)
+
+
 def find_candidates(source, rows, used_content_ids=None):
     """Возвращает всех кандидатов сопоставления source item с existing rows.
 
@@ -104,6 +137,7 @@ def find_candidates(source, rows, used_content_ids=None):
         source = ContentItem.from_legacy(source)
     used = used_content_ids or set()
     src_norm = normalize_title_for_match(source.search_title)
+    source_wid = effective_work_id(source)
     candidates = []
 
     for row in rows:
@@ -113,14 +147,14 @@ def find_candidates(source, rows, used_content_ids=None):
             continue
 
         # 1. work_id exact — самое сильное evidence (Update-style matching)
-        if source.work_id and row.work_id and source.work_id == row.work_id:
+        if source_wid and source_wid == row.work_id:
             candidates.append(
                 MatchCandidate(
                     row=row,
                     kind=MatchKind.WORK_ID,
                     same_type=not row.is_section,
                     score=CONFIDENCE[MatchKind.WORK_ID],
-                    reason=f"work_id совпадает точно ({source.work_id})",
+                    reason=f"то же произведение (work/{source_wid})",
                 )
             )
             continue  # work_id match исчерпывающий для этой пары
@@ -128,7 +162,7 @@ def find_candidates(source, rows, used_content_ids=None):
         if not src_norm:
             continue
         row_norm = normalize_title_for_match(row.title)
-        if not row_norm:
+        if not row_norm or _is_other_work(source, row):
             continue
 
         # non-work rows на сайте — единый тип «не произведение»: separators и
@@ -150,8 +184,8 @@ def find_candidates(source, rows, used_content_ids=None):
                     same_type=same_type,
                     score=CONFIDENCE[kind],
                     reason=(
-                        "normalized titles совпадают точно"
-                        + ("" if same_type else " (cross-type)")
+                        "названия совпадают"
+                        + ("" if same_type else ", но тип строки другой")
                     ),
                 )
             )
@@ -168,7 +202,7 @@ def find_candidates(source, rows, used_content_ids=None):
                     kind=MatchKind.SUBSTRING,
                     same_type=True,
                     score=CONFIDENCE[MatchKind.SUBSTRING],
-                    reason="substring match с length ratio >= 0.4",
+                    reason="одно название входит в другое",
                 )
             )
         elif is_prefix_match(src_norm, row_norm):
@@ -178,7 +212,7 @@ def find_candidates(source, rows, used_content_ids=None):
                     kind=MatchKind.PREFIX,
                     same_type=True,
                     score=CONFIDENCE[MatchKind.PREFIX],
-                    reason="prefix match (min 8 chars или >= 30% длины)",
+                    reason="названия одинаково начинаются",
                 )
             )
         elif word_overlap_match(src_norm, row_norm):
@@ -189,7 +223,7 @@ def find_candidates(source, rows, used_content_ids=None):
                     kind=MatchKind.WORD_OVERLAP,
                     same_type=True,
                     score=CONFIDENCE[MatchKind.WORD_OVERLAP] * max(ratio, 0.7),
-                    reason=f"word overlap {ratio:.0%} слов короткого title",
+                    reason=f"совпадает {ratio:.0%} слов названия",
                 )
             )
 

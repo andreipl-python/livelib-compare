@@ -153,6 +153,15 @@
         .fr-r-linked{--c:#22c55e}.fr-r-created{--c:#a78bfa}.fr-r-pages{--c:#60a5fa}.fr-r-text{--c:#22d3ee}.fr-r-separator{--c:#d6a77a}.fr-r-kept{--c:#9aa3b8}.fr-r-text_fallback{--c:#fb923c}.fr-r-skipped{--c:#eab308}.fr-r-dry_run{--c:#2dd4bf}.fr-r-extra{--c:#f472b6}.fr-r-deleted{--c:#f87171}.fr-r-delete_failed{--c:#e11d48}.fr-r-not_done{--c:#c084a0}.fr-r-failed{--c:#ef4444}.fr-r-attention{--c:#ff6b4a}.fr-r-form_added{--c:#a3e635}.fr-r-form_missing{--c:#fbbf24}
         .fr-chip[class*=fr-r-]:not(.fr-r-all),.fr-badge[class*=fr-r-]{color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);border-color:color-mix(in srgb,var(--c) 45%,transparent)}
         [data-theme="light"] .fr-chip[class*=fr-r-]:not(.fr-r-all),[data-theme="light"] .fr-badge[class*=fr-r-]{color:color-mix(in srgb,var(--c) 55%,#000)}
+        .fr-r-add{--c:#22c55e}.fr-r-replace{--c:#f43f5e}.fr-r-check{--c:#eab308}
+        .u-dialog.fm-card{max-width:1100px;width:95vw}.fm-title{font-size:17px;font-weight:600}.fm-sub{font-size:13px;color:var(--text-dim);margin-top:3px}
+        .fm-box{margin-top:10px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;line-height:1.45}
+        .fm-box.warn{border-color:var(--yellow-border);background:var(--yellow-bg)}.fm-box .link-btn{font-size:12px;margin-left:10px}
+        .fm-scroll{flex:1;min-height:80px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin:12px 0}
+        .fm-scroll .fr-table th{position:sticky;top:0;z-index:1}.fm-scroll .fr-table td:nth-child(2),.fm-scroll .fr-table td:nth-child(3){width:29%}
+        .fm-scroll a{color:var(--text);text-decoration-color:var(--accent);text-underline-offset:3px}
+        .fm-check{display:flex;gap:6px;align-items:center;margin-top:5px;cursor:pointer}
+        .fm-foot{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap}.fm-foot .fm-total{margin-right:auto;font-size:13px;color:var(--text-dim)}
         .fr-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.fr-actions .btn{padding:7px 16px;font-size:13px}.fr-actions .fr-btn2{background:var(--surface3);color:var(--text)}
         .fr-table{width:100%;border-collapse:collapse;font-size:12px;background:var(--surface)}
         .fr-table th{text-align:left;padding:6px 8px;background:var(--surface3);color:var(--text-dim);font-weight:600}

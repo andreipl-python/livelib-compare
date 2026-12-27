@@ -86,7 +86,7 @@ def test_smart_merge_fuzzy_only_match_is_uncertain_keep_not_replace():
     keeps = actions_of(plan, MergeActionType.KEEP)
     assert len(keeps) == 1
     assert keeps[0].uncertain is True
-    assert "review" in keeps[0].reason
+    assert "не точно" in keeps[0].reason
     # и ADD не планируется — duplicate не создаётся
     assert not actions_of(plan, MergeActionType.ADD)
 
@@ -161,7 +161,7 @@ def test_update_unmatched_existing_without_candidates_is_confirmed_delete():
     assert len(deletes) == 1
     assert deletes[0].row.content_id == "c2"
     assert deletes[0].uncertain is False
-    assert "confirmed deletion" in deletes[0].reason
+    assert "удаление" in deletes[0].reason
 
 
 def test_update_weakly_referenced_row_is_not_deleted():

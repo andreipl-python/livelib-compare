@@ -24,7 +24,7 @@ from .content import (
     MergeActionType,
     MergePlan,
 )
-from .matching import find_candidates
+from .matching import effective_work_id, find_candidates
 
 # exact/work_id/cross-type exact — confirmed; fuzzy — uncertainty zone.
 CONFIRMED_THRESHOLD = 0.85
@@ -54,8 +54,24 @@ def _match_items(items, rows):
     best = {}
     all_candidates = {}
     last_pos = -1
+    # сначала точные произведения: иначе пункт с похожим названием, стоящий
+    # раньше, забрал бы чужую строку
+    by_work_id = {}
+    for index, item in enumerate(items):
+        work_id = effective_work_id(_as_item(item))
+        row = next(
+            (r for r in rows if work_id and r.work_id == work_id and r.content_id not in used),
+            None,
+        )
+        if row is not None:
+            by_work_id[index] = row
+            used.add(row.content_id)
     for index, raw_item in enumerate(items):
-        candidates = find_candidates(raw_item, rows, used_content_ids=used)
+        own = by_work_id.get(index)
+        candidates = (
+            find_candidates(raw_item, [own]) if own is not None
+            else find_candidates(raw_item, rows, used_content_ids=used)
+        )
         all_candidates[index] = candidates
         if candidates:
             forward = [c for c in candidates if c.row.position > last_pos]
@@ -104,7 +120,7 @@ def plan_smart_merge(items, rows):
                     action=MergeActionType.ADD,
                     item=item,
                     target_position=index,
-                    reason="нет кандидатов среди existing rows",
+                    reason="на сайте такой строки нет",
                 )
             )
             continue
@@ -120,9 +136,8 @@ def plan_smart_merge(items, rows):
                     confidence=candidate.score,
                     uncertain=True,
                     reason=(
-                        f"только fuzzy match ({candidate.kind.value}, "
-                        f"confidence {candidate.score:.2f}) — destructive replace "
-                        "не планируется, требуется review"
+                        f"похоже, но не точно: {candidate.reason} — строка на сайте "
+                        "не меняется, новая не добавляется"
                     ),
                 )
             )
@@ -153,7 +168,7 @@ def plan_smart_merge(items, rows):
                             "строка уже привязана к произведению, хотя в источнике "
                             "стоит тип «новое» — создание дубля запрещено; "
                             "вероятно, тип устарел (произведение создано прошлым "
-                            "прогоном) — требуется review"
+                            "прогоном)"
                         ),
                     )
                 )
@@ -178,13 +193,7 @@ def plan_smart_merge(items, rows):
         # пересозданная строка-гиперссылка несёт pages сразу.
         # work_id может прийти из премодерации как _premod_value (enrichment
         # не дублирует его в work_id) — оба источника равнозначны.
-        effective_wid = item.work_id or str(item.flags.get("_premod_value", "") or "")
-        item_is_work = (
-            bool(effective_wid)
-            and not item.is_separator
-            and not item.flags.get("_force_text")
-            and not item.flags.get("is_text")
-        )
+        item_is_work = bool(effective_work_id(item))
         row_is_work = bool(candidate.row.work_id)
         if item_is_work and not row_is_work:
             plan.actions.append(
@@ -195,9 +204,8 @@ def plan_smart_merge(items, rows):
                     target_position=index,
                     confidence=candidate.score,
                     reason=(
-                        f"confirmed match ({candidate.kind.value}), в получателе "
-                        "текстовая строка, в источнике произведение — конвертация "
-                        "в гиперссылку"
+                        "на сайте записано текстом, произведение найдено — "
+                        "текст заменится ссылкой"
                     ),
                 )
             )
@@ -215,8 +223,8 @@ def plan_smart_merge(items, rows):
                     confidence=candidate.score,
                     uncertain=True,
                     reason=(
-                        "несовпадение типа: в получателе произведение, в источнике "
-                        "текст — строка не трогается, требуется ручное решение"
+                        "на сайте ссылка на произведение, в списке текст — "
+                        "строка на сайте не меняется"
                     ),
                 )
             )
@@ -231,8 +239,8 @@ def plan_smart_merge(items, rows):
                     target_position=index,
                     confidence=candidate.score,
                     reason=(
-                        f"confirmed match ({candidate.kind.value}), pages "
-                        f"«{candidate.row.pages or '—'}» → «{item.pages}» — обновление"
+                        f"{candidate.reason}; обновление страниц: "
+                        f"«{candidate.row.pages or '—'}» → «{item.pages}»"
                     ),
                 )
             )
@@ -245,8 +253,8 @@ def plan_smart_merge(items, rows):
                     target_position=index,
                     confidence=candidate.score,
                     reason=(
-                        f"confirmed match ({candidate.kind.value}), "
-                        + ("pages совпадают" if item.pages else "source без pages")
+                        candidate.reason
+                        + (", страницы совпадают" if item.pages else "")
                     ),
                 )
             )
@@ -272,7 +280,7 @@ def plan_smart_merge(items, rows):
         plan.actions.append(
             MergeAction(
                 action=MergeActionType.REORDER,
-                reason="целевой порядок = source order (target_position действий)",
+                reason="строки встанут в порядке списка",
             )
         )
     return plan
@@ -301,7 +309,7 @@ def plan_update(items, rows):
                 MergeAction(
                     action=MergeActionType.ADD,
                     item=item,
-                    reason="нет кандидатов среди existing rows",
+                    reason="на сайте такой строки нет",
                 )
             )
             continue
@@ -315,8 +323,8 @@ def plan_update(items, rows):
                 confidence=candidate.score,
                 uncertain=not confirmed,
                 reason=(
-                    f"match {candidate.kind.value} (confidence {candidate.score:.2f})"
-                    + ("" if confirmed else " — low-confidence, review перед sync")
+                    candidate.reason
+                    + ("" if confirmed else " — совпадение неточное, проверьте")
                 ),
             )
         )
@@ -338,8 +346,8 @@ def plan_update(items, rows):
                     row=row,
                     uncertain=True,
                     reason=(
-                        "строка не выиграла consume-once, но имеет weak candidates — "
-                        "unsafe deletion заблокировано, требуется review"
+                        "похожа на строку из списка, но не точно — "
+                        "на всякий случай не удаляется, проверьте"
                     ),
                 )
             )
@@ -349,7 +357,7 @@ def plan_update(items, rows):
                     action=MergeActionType.DELETE,
                     row=row,
                     confidence=1.0,
-                    reason="нет ни одного match candidate — confirmed deletion",
+                    reason="в списке такой строки нет — удаление",
                 )
             )
     return plan

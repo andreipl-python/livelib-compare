@@ -32,10 +32,13 @@ def _cache_premod_confirmations(final_items):
         cache = get_match_cache()
         for fi in final_items:
             wid = fi.get("_premod_value", "")
-            if not wid or fi.get("is_separator") or fi.get("is_text"):
-                continue
             title = fi.get("search_title") or fi.get("title") or ""
-            if title:
+            if not title or fi.get("is_separator") or fi.get("is_text"):
+                continue
+            if fi.get("_premod_rejected"):
+                cache.forget(title, fi.get("author", ""))
+            # непроверенный средний вариант — ещё не решение архивариуса
+            elif wid and not fi.get("_premod_unsure"):
                 cache.put(title, fi.get("author", ""), wid)
     except Exception:
         pass

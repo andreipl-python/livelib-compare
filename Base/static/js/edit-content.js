@@ -348,7 +348,7 @@ function showUpdatePlanConfirmation(preview,finalItems,finalResults){
     html+='<div style="display:flex;gap:8px;font-size:12px;margin-bottom:10px;flex-wrap:wrap">';
     if(dc.delete)html+='<span style="padding:3px 10px;border-radius:6px;background:rgba(239,68,68,.15);color:#ef4444">Удалений: '+dc.delete+'</span>';
     if(dc.replace)html+='<span style="padding:3px 10px;border-radius:6px;background:rgba(59,130,246,.15);color:#3b82f6">Замен: '+dc.replace+'</span>';
-    if(dc.uncertain)html+='<span style="padding:3px 10px;border-radius:6px;background:rgba(234,179,8,.15);color:#eab308">Требуют review: '+dc.uncertain+'</span>';
+    if(dc.uncertain)html+='<span style="padding:3px 10px;border-radius:6px;background:rgba(234,179,8,.15);color:#eab308">Проверьте: '+dc.uncertain+'</span>';
     html+='</div>';
     html+='<div style="flex:1;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:12px;line-height:1.7;margin-bottom:14px">';
     const groupStyles={
@@ -364,7 +364,7 @@ function showUpdatePlanConfirmation(preview,finalItems,finalResults){
             const st=groupStyles[g.key]||{color:'var(--text)',icon:'•'};
             html+='<div style="margin:6px 0 2px;font-weight:600;color:'+st.color+'">'+st.icon+' '+escHtml(g.title)+' ('+g.entries.length+')</div>';
             g.entries.forEach(e=>{
-                const uncertainMark=e.uncertain?' <span style="color:#eab308">[требует review]</span>':'';
+                const uncertainMark=e.uncertain?' <span style="color:#eab308">[проверьте]</span>':'';
                 html+='<div style="padding:2px 0 2px 14px;border-bottom:1px solid var(--border)">'+escHtml(e.subject)+uncertainMark+(e.reason?'<div style="color:var(--text-dim);font-size:11px;padding-left:0">'+escHtml(e.reason)+'</div>':'')+'</div>';
             });
         });

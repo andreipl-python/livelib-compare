@@ -392,3 +392,91 @@ def test_new_work_no_author_multi_author_book_skipped(run_smart_merge, monkeypat
     )
     created = getattr(result["fake_editor"], "created", [])
     assert not created
+
+
+# ── узнавание строк по произведению, выбранному при проверке (27.12.2026) ──
+
+
+def _outcomes(items, rows):
+    plan = plan_smart_merge(items, rows)
+    return [(e["source_title"], e["outcome"], e["row_title"]) for e in build_fill_badge_rows(plan)]
+
+
+def test_chosen_work_recognizes_its_row_under_longer_title():
+    """edition263274: «Игра» планировалась новой строкой, а «Игра
+    (Драматическая сцена)» — то же произведение — считалась лишней."""
+    rows = [_existing("Игра (Драматическая сцена)", "1", work_id="1002274655", pages="28-32")]
+    assert _outcomes([_source("Игра", _premod_value="1002274655", pages="28-32")], rows) == [
+        ("Игра", "keep", "Игра (Драматическая сцена)"),
+    ]
+
+
+def test_exact_work_is_not_taken_by_earlier_similar_title():
+    rows = [_existing("Сонет", "1", work_id="20")]
+    got = _outcomes([_source("Сонет"), _source("Сонет", _premod_value="20")], rows)
+    assert got == [("Сонет", "add_search", ""), ("Сонет", "keep", "Сонет")]
+
+
+def test_different_works_are_not_merged_by_title():
+    rows = [_existing("Выбор веры", "1", work_id="30")]
+    got = _outcomes([_source("Выбор", _premod_value="31", _premod_text="Выбор")], rows)
+    assert got == [("Выбор", "add_link", ""), ("", "extra", "Выбор веры")]
+    rows = [_existing("Выбор («И разворошенное море...»)", "1", work_id="30")]
+    got = _outcomes([_source("Выбор", search_alt="Выбор («Созидающий башню...»)")], rows)
+    assert got[0][1] == "add_search"
+
+
+def test_same_title_linked_to_other_work_is_left_for_archivist():
+    rows = [_existing("Дитя Аллаха (Арабская сказка)", "1", work_id="40")]
+    got = _outcomes([_source("Дитя Аллаха", _premod_value="41")], rows)
+    assert [g[1] for g in got] == ["other_work"]
+    rows = [_existing("Сонет", "1", work_id="40")]
+    assert _outcomes([_source("Сонет", _premod_value="41")], rows)[0][1] == "other_work"
+    assert _outcomes([_source("Сонет", is_new_work=True)], rows)[0][1] == "already_exists"
+
+
+def test_add_outcomes_tell_what_the_row_becomes():
+    items = [
+        _source("Раздел", is_separator=True), _source("Указатель", is_text=True),
+        _source("Новое", is_new_work=True), _source("Найденное", _premod_value="5"),
+    ]
+    assert [o[1] for o in _outcomes(items, [])] == ["add_separator", "add_text", "add_new", "add_link"]
+
+
+def test_preview_has_no_english_jargon():
+    import re
+
+    rows = [
+        _existing("Капитаны", "1", work_id="1", pages="1-2"), _existing("Шквал море", "2"),
+        _existing("Ссылка", "3", work_id="3"), _existing("Текст", "4"),
+    ]
+    items = [_source("Капитаны", pages="3-4", work_id="1"), _source("Шквал"),
+             _source("Ссылка", is_text=True), _source("Текст", work_id="9"), _source("Иное")]
+    for entry in build_fill_badge_rows(plan_smart_merge(items, rows)):
+        assert not re.search(r"[a-z]{3,}", entry["reason"].replace("work/", "")), entry["reason"]
+
+
+def test_cached_choice_is_marked_and_can_be_forgotten(tmp_path, monkeypatch):
+    from livelib_compare.infrastructure import match_cache
+    from livelib_compare.interfaces.api.content_routes import _cache_premod_confirmations
+    from livelib_compare.interfaces.api.schemas import enrich_items_with_premod
+
+    cache = match_cache.MatchCache(str(tmp_path / "c.json"))
+    monkeypatch.setattr(match_cache, "get_match_cache", lambda: cache)
+    opt = {"value": "7", "text": "Николай Гумилёв. «Игра (Драматическая сцена)»"}
+    item = _source("Игра", author="Н.С. Гумилев")
+
+    # непроверенный средний вариант в память не попадает
+    _cache_premod_confirmations(enrich_items_with_premod([item], [{"best_match": {**opt, "suggested": True}}]))
+    assert cache.get("Игра", "Гумилев") is None
+    _cache_premod_confirmations(enrich_items_with_premod([item], [{"best_match": opt}]))
+    assert cache.get("Игра", "Гумилев") == "7"
+
+    _all, best = content_workflows._search_item_cascade(
+        None, lambda *a, **k: ([dict(opt)], 1), "Игра", "Игра", "Гумилев", "", "", "",
+        queue.Queue(), strict_author=True, full_author="Н.С. Гумилев",
+    )
+    assert best["cached"] is True
+
+    _cache_premod_confirmations(enrich_items_with_premod([item], [{"rejected": True, "searched": True}]))
+    assert cache.get("Игра", "Гумилев") is None

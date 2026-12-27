@@ -7,6 +7,8 @@ execution и упаковывает его в человеко-читаемый 
 """
 
 from ..domain.content import MergeActionType
+from ..domain.matching import effective_work_id, normalize_title_for_match
+from ..domain.normalization import WORK_FORM_LABELS
 from ..domain.policies import plan_smart_merge, plan_update
 
 _PLANNERS = {
@@ -16,10 +18,10 @@ _PLANNERS = {
 
 _ACTION_LABELS = {
     MergeActionType.KEEP: "Оставить",
-    MergeActionType.REPLACE: "Заменить (delete+add)",
+    MergeActionType.REPLACE: "Обновить",
     MergeActionType.UPDATE_IN_PLACE: "Обновить на месте",
     MergeActionType.ADD: "Добавить",
-    MergeActionType.CONVERT: "Конвертировать в произведение",
+    MergeActionType.CONVERT: "Заменить текст произведением",
     MergeActionType.DELETE: "Удалить",
     MergeActionType.REORDER: "Переупорядочить",
 }
@@ -76,6 +78,35 @@ def build_action_groups(plan):
     return groups
 
 
+def _add_outcome(item):
+    """Чем станет новая строка: разделом, текстом, новым или найденным
+    произведением; add_search — произведение ещё предстоит найти."""
+    if item.is_separator:
+        return "add_separator"
+    if item.flags.get("is_new_work"):
+        return "add_new"
+    if item.flags.get("is_text") or item.flags.get("_force_text"):
+        return "add_text"
+    return "add_link" if effective_work_id(item) else "add_search"
+
+
+def _outcome(badge, item, row):
+    """Итог строки словами интерфейса — точнее технического badge."""
+    if badge == "add":
+        return _add_outcome(item)
+    if badge in ("uncertain", "type_mismatch") and item.flags.get("is_new_work") and row.work_id:
+        return "already_exists"
+    if badge in ("uncertain", "keep") and _is_linked_elsewhere(item, row):
+        return "other_work"
+    return "similar" if badge == "uncertain" else badge
+
+
+def _is_linked_elsewhere(item, row):
+    """Строка сайта привязана не к тому произведению, что выбрано."""
+    wid = effective_work_id(item)
+    return bool(row and wid and row.work_id and wid != row.work_id)
+
+
 def build_fill_badge_rows(plan):
     """Таблица бейджей fill-merge preview: по строке на каждый пункт источника
     и на каждую лишнюю строку получателя.
@@ -105,6 +136,8 @@ def build_fill_badge_rows(plan):
                 "row_title": row.title,
                 "row_pages": row.pages or "",
                 "row_is_work": bool(row.work_id),
+                "row_work_id": row.work_id,
+                "outcome": "extra",
                 "reason": action.reason,
                 "uncertain": False,
                 "confidence": 0.0,
@@ -129,6 +162,14 @@ def build_fill_badge_rows(plan):
             "row_title": row.title if row else "",
             "row_pages": (row.pages or "") if row else "",
             "row_is_work": bool(row.work_id) if row else False,
+            "row_work_id": row.work_id if row else "",
+            # произведение, выбранное при проверке, и жанр, который ему допишут
+            "match_text": item.flags.get("_premod_text", ""),
+            "add_form": "" if _is_linked_elsewhere(item, row)
+            else WORK_FORM_LABELS.get(item.flags.get("_add_form", ""), ""),
+            "title_differs": bool(row) and (
+                normalize_title_for_match(item.search_title) != normalize_title_for_match(row.title)
+            ),
             "reason": action.reason,
             "uncertain": action.uncertain,
             "confidence": action.confidence,
@@ -153,6 +194,7 @@ def build_fill_badge_rows(plan):
             base["badge"] = "uncertain"
         else:
             base["badge"] = "keep"
+        base["outcome"] = _outcome(base["badge"], item, row)
         entries.append(base)
 
     # порядок показа: строки источника по target_position, extras в конце —
@@ -184,7 +226,7 @@ def build_merge_preview(policy, items, rows):
             subject = action.item.search_title
         elif action.row is not None:
             subject = action.row.title
-        marker = " [требует review]" if action.uncertain else ""
+        marker = " [проверьте]" if action.uncertain else ""
         lines.append(f"{label}: {subject}{marker} — {action.reason}")
 
     destructive = plan.destructive_counts

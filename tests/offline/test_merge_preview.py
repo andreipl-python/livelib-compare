@@ -69,7 +69,7 @@ def test_uncertain_actions_require_review_and_are_marked():
         "smart_merge", [item("Шквал", pages="5-31")], [row("c1", "Шквал море")]
     )
     assert preview["requires_review"] is True
-    assert any("[требует review]" in line for line in preview["lines"])
+    assert any("[проверьте]" in line for line in preview["lines"])
 
 
 def test_confident_plan_does_not_require_review():
@@ -116,7 +116,7 @@ def test_convert_action_preview_no_keyerror():
     preview = build_merge_preview("smart_merge", [src], rows)
     assert preview["destructive_counts"]["convert"] == 1
     text = chr(10).join(preview["lines"])
-    assert "Конвертировать" in text
+    assert "Заменить текст произведением" in text
 
 
 def test_convert_action_preview_via_premod_value():
