@@ -12,6 +12,7 @@
 import re
 import time
 
+from livelib_compare.domain.matching import normalize_author_name
 from livelib_compare.domain.normalization import WORK_FORM_LABELS, guess_work_lang
 from livelib_compare.infrastructure.content_editor_live import (
     _normalize_title_for_match,
@@ -173,7 +174,16 @@ class FillReport:
             genre_id = row["_add_form"] if work_id == row["_form_work_id"] else ""
             if work_id in seen:
                 continue
-            manual = row["_lang_manual"] or row["_original_manual"] or row["_author_manual"]
+            # сверка автора пропускается, когда отображаемое на сайте
+            # написание уже совпадает с заданным (е/ё не различаем):
+            # заходить на страницу авторов незачем — видимый результат
+            # и так достигнут, а проверка стоит открытия лишней страницы
+            site_author = str((matches.get(i) or row["_matched"] or {}).get("author") or "")
+            need_author = bool(row["_author_manual"]) and (
+                not site_author
+                or normalize_author_name(site_author) != normalize_author_name(row["_author"])
+            )
+            manual = row["_lang_manual"] or row["_original_manual"] or need_author
             if (
                 result in ("kept", "pages") and work_id in saved_before
                 and not genre_id and not manual
@@ -186,7 +196,7 @@ class FillReport:
                 "translated": row["_translated"], "genre_id": genre_id,
                 "original": row["_original"],
                 "force_lang": row["_lang_manual"], "force_original": row["_original_manual"],
-                "author": row["_author"], "force_author": row["_author_manual"],
+                "author": row["_author"], "force_author": need_author,
             })
         self.cards_total = len(targets)
         return targets

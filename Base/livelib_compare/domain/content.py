@@ -57,6 +57,9 @@ class ExistingContentRow:
     position: int = 0
     pages: str = ""
     comments: str = ""
+    # отображаемое в содержании имя автора — решает, нужна ли сверка
+    # написания на странице setauthors (совпадает — сверять нечего)
+    author: str = ""
 
     @property
     def is_section(self):
@@ -77,6 +80,7 @@ class ExistingContentRow:
             "position": self.position,
             "pages": self.pages,
             "comments": self.comments,
+            "author": self.author,
             "row_type": self.row_type.value,
         }
 
@@ -91,6 +95,7 @@ class ExistingContentRow:
             position=int(data.get("position", 0) or 0),
             pages=str(data.get("pages", "") or ""),
             comments=str(data.get("comments", "") or ""),
+            author=str(data.get("author", "") or ""),
         )
 
 

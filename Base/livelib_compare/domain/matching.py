@@ -26,6 +26,16 @@ _MATCH_PUNCT_RE = re.compile(
 )
 
 
+def normalize_author_name(name):
+    """Нормализация написания автора для сверки.
+
+    Регистр, лишние пробелы и е/ё роли не играют: поиск LiveLib их сам
+    не различает, поэтому «Гумилев» и «Гумилёв» — одно написание,
+    а не повод для замены (решение 27.12.2026).
+    """
+    return " ".join((name or "").split()).lower().replace("ё", "е")
+
+
 def normalize_title_for_match(title):
     """Нормализация title для fuzzy matching (те же правила, что в legacy)."""
     t = title.lower().replace("ё", "е")

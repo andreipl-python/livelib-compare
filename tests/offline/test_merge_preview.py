@@ -126,3 +126,47 @@ def test_convert_action_preview_via_premod_value():
     rows = [row("c1", "Цифры", position=0)]
     preview = build_merge_preview("smart_merge", [src], rows)
     assert preview["destructive_counts"]["convert"] == 1
+
+
+def test_author_check_skipped_when_site_spelling_matches():
+    """Сверка автора не планируется, когда отображаемое на сайте написание
+    совпадает с ручным (е/ё не различаем) — кейс 27.12.2026: 12 лишних
+    сверок из 14 на томе, где архивариус размножил «Гумилев» без ё."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    def item_a(title, **kw):
+        d = {"search_title": title, "title": title, "author": "Николай Гумилев",
+             "_author_touched": True}
+        d.update(kw)
+        return d
+
+    rows = [
+        {"content_id": "1", "title": "Игра (Драматическая сцена)", "work_id": "10",
+         "pages": "28-32", "author": "Николай Гумилёв", "is_section": False, "position": 1},
+        {"content_id": "2", "title": "Гондла", "work_id": "11",
+         "pages": "100-160", "author": "Николай Гумилёв", "is_section": False, "position": 2},
+        {"content_id": "3", "title": "Обед в Бежецке", "work_id": "12",
+         "pages": "24-27", "author": "Н.С. Гумилев", "is_section": False, "position": 3},
+    ]
+    items = [
+        item_a("Игра", _premod_value="10", pages="28-32"),
+        item_a("Гондла", _premod_value="11", pages="100-160"),
+        item_a("Обед в Бежецке", _premod_value="12", pages="24-27"),
+    ]
+    br = build_fill_badge_rows(plan_smart_merge(items, rows))
+    checks = {r["source_title"]: r["author_check"] for r in br}
+    assert checks["Игра"] == ""
+    assert checks["Гондла"] == ""
+    assert checks["Обед в Бежецке"] == "Николай Гумилев"
+
+
+def test_author_check_absent_without_manual_flag():
+    """Без ручной правки автора сверки нет никогда."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    rows = [{"content_id": "1", "title": "Игра", "work_id": "10", "pages": "",
+             "author": "Н.С. Гумилев", "is_section": False, "position": 1}]
+    items = [{"search_title": "Игра", "title": "Игра", "author": "Николай Гумилев",
+              "_premod_value": "10"}]
+    br = build_fill_badge_rows(plan_smart_merge(items, rows))
+    assert br[0]["author_check"] == ""

@@ -439,3 +439,44 @@ def test_language_change_is_shown_in_report(fill):
     }
     row = fill(editor, [_item("Кот", work_id="556")])["rows"][0]
     assert "изменён" in row["note"] and not row["attention"]
+
+
+# ── пропуск сверки автора при совпадении отображаемого написания ──
+
+
+def _report_with_linked(author_flag, site_author):
+    """FillReport со строкой, стоявшей в книге до прогона: ручное написание
+    автора задано, на сайте отображается site_author. Это кейс сверки
+    в merge-заполнении: результат kept, строка сопоставлена с сайтом."""
+    item = _item("Игра", author=author_flag, _author_touched=True, _premod_value="555")
+    rep = FillReport("fill", [item])
+    site_row = _row("1", "Игра (Драматическая сцена)", "555", author=site_author)
+    rep.set_existing([site_row])
+    rep.match(0, site_row)
+    rep.done(0, "kept", work_id="555")
+    return rep
+
+
+def test_card_targets_skips_author_check_when_spelling_matches():
+    # на сайте «Николай Гумилёв», архивариус написал «Николай Гумилев» —
+    # е/ё не различаем, сверка не нужна: ни захода на setauthors, ни force
+    rep = _report_with_linked("Николай Гумилев", "Николай Гумилёв")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_author"] is False
+
+
+def test_card_targets_keeps_author_check_when_spelling_differs():
+    # на сайте «Н.С. Гумилев» — сверка нужна и будет выполнена
+    rep = _report_with_linked("Николай Гумилёв", "Н.С. Гумилев")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_author"] is True
+
+
+def test_card_targets_keeps_author_check_when_site_author_unknown():
+    # автор строки не прочитался — безопаснее сверить, чем пропустить
+    rep = _report_with_linked("Николай Гумилёв", "")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_author"] is True

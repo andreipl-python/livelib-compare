@@ -7,7 +7,7 @@ execution и упаковывает его в человеко-читаемый 
 """
 
 from ..domain.content import MergeActionType
-from ..domain.matching import effective_work_id, normalize_title_for_match
+from ..domain.matching import effective_work_id, normalize_author_name, normalize_title_for_match
 from ..domain.normalization import WORK_FORM_LABELS
 from ..domain.work_langs import WORK_LANG_LABELS
 from ..domain.policies import plan_smart_merge, plan_update
@@ -108,6 +108,25 @@ def _is_linked_elsewhere(item, row):
     return bool(row and wid and row.work_id and wid != row.work_id)
 
 
+def _author_check(item, row):
+    """Написание автора для сверки; пусто — сверка не нужна.
+
+    Совпадение с отображаемым на сайте написанием (у привязанной строки)
+    означает, что на странице авторов уже всё в порядке для пользователя:
+    ехать туда только ради внутренней структуры связки — лишние запросы
+    и риск без видимого результата.
+    """
+    if not item.flags.get("_author_touched"):
+        return ""
+    want = (item.flags.get("author") or "").strip()
+    if not want:
+        return ""
+    if row is not None and row.work_id and row.author:
+        if normalize_author_name(row.author) == normalize_author_name(want):
+            return ""
+    return want
+
+
 def build_fill_badge_rows(plan):
     """Таблица бейджей fill-merge preview: по строке на каждый пункт источника
     и на каждую лишнюю строку получателя.
@@ -170,8 +189,10 @@ def build_fill_badge_rows(plan):
             "add_form": "" if _is_linked_elsewhere(item, row)
             else WORK_FORM_LABELS.get(item.flags.get("_add_form", ""), ""),
             # ручное написание автора будет сверено с карточкой произведения:
-            # при расхождении автор заменяется по алгоритму архивариуса
-            "author_check": item.flags.get("author", "") if item.flags.get("_author_touched") else "",
+            # при расхождении автор заменяется по алгоритму архивариуса.
+            # Не показывается, когда строка уже привязана и отображаемое
+            # на сайте написание совпадает — сверка заведомо ничего не найдёт
+            "author_check": _author_check(item, row),
             "title_differs": bool(row) and (
                 normalize_title_for_match(item.search_title) != normalize_title_for_match(row.title)
             ),
