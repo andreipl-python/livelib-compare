@@ -135,24 +135,29 @@ function premodAuthorLine(ci,idx){
 
 /* размножение автора вниз: ручное значение важнее унаследованного,
    поэтому флаги наследования снимаются, а у строк с другим автором поиск
-   инвалидируется — каскад запросов опирается на автора */
+   инвалидируется — каскад запросов опирается на автора. Идёт вниз, пока
+   фамилия совпадает: первое произведение с чужой фамилией останавливает
+   размножение, даже если перед ним нет разделителя (27.12.2026) */
 function premodApplyAuthorDown(idx){
     const val=(contentNormalizedItems[idx]&&contentNormalizedItems[idx].author||'').trim();
     if(!val)return;
-    contentNormalizedItems.forEach((ci,j)=>{
-        if(j<idx)return;
-        const r=premodSearchResults[j];
-        if(!ci||!r)return;
-        if(r.is_separator||r.is_text)return;
-        if(_premodNormCmp(ci.author||'')===_premodNormCmp(val))return;
+    const key=authorSurnameKey(val);
+    for(let j=idx;j<contentNormalizedItems.length;j++){
+        const ci=contentNormalizedItems[j],r=premodSearchResults[j];
+        if(!ci||!r)continue;
+        if(r.is_separator||r.is_text)continue;
+        const cur=(ci.author||'').trim();
+        if(cur&&authorSurnameKey(cur)!==key)break;
+        if(_premodNormCmp(cur)===_premodNormCmp(val))continue;
         ci.author=val;
+        ci._author_touched=true;
         delete ci.author_inherited;
         r.searched=false;
         r.best_match=null;
         r.options=[];
         r._manualPick=false;
         premodChangedRows.add(j);
-    });
+    }
     renderPremodResults();
 }
 function renderPremodResults(){
@@ -561,7 +566,10 @@ function premodSaveAuthor(idx,val){
     const prev=ci.author||'';
     if(_premodNormCmp(val)!==_premodNormCmp(prev)){
         ci.author=val;
-        // правка руки важнее наследования: флаги происхождения снимаются
+        // правка руки важнее наследования: флаги происхождения снимаются;
+        // отметка ручной правки — по ней карточка произведения получит
+        // это написание автора при заполнении (27.12.2026)
+        ci._author_touched=true;
         delete ci.author_inherited;
         // автор участвует в каскаде поиска — результат строки недействителен
         const r=premodSearchResults[idx];

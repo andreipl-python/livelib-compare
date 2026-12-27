@@ -198,17 +198,23 @@ function contentAuthorLine(it,i){
 }
 function applyAuthorDown(idx){
     // размножение автора вниз в предпросмотре — до поиска, поэтому никакой
-    // инвалидации: просто массовая правка, как у переводчика
+    // инвалидации: просто массовая правка, как у переводчика. Идёт вниз,
+    // пока фамилия совпадает: первое произведение с чужой фамилией
+    // останавливает размножение, даже без разделителя (27.12.2026)
     const val=(contentNormalizedItems[idx]&&contentNormalizedItems[idx].author||'').trim();
     if(!val)return;
-    contentNormalizedItems.forEach((it,j)=>{
-        if(j<idx)return;
+    const key=authorSurnameKey(val);
+    for(let j=idx;j<contentNormalizedItems.length;j++){
+        const it=contentNormalizedItems[j];
         const t=LLC.ui.dt.typeOf(it);
-        if(t!=='work'&&t!=='new')return;
-        if((it.author||'').trim()===val)return;
+        if(t!=='work'&&t!=='new')continue;
+        const cur=(it.author||'').trim();
+        if(cur&&authorSurnameKey(cur)!==key)break;
+        if(cur===val)continue;
         it.author=val;
+        it._author_touched=true;
         delete it.author_inherited;
-    });
+    }
     renderContentPreview();
 }
 function editAuthorItem(idx){
@@ -223,6 +229,7 @@ function saveAuthorEdit(idx,val){
     const it=contentNormalizedItems[idx];
     if(val!==(it.author||'')){
         it.author=val;
+        it._author_touched=true;
         delete it.author_inherited;
     }
     renderContentPreview();

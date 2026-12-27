@@ -19,6 +19,16 @@ function stripAuthor(title){if(!title)return title;
     return title;
 }
 
+/* Ключ автора для сравнения «тот же ли это человек»: последнее слово
+   (фамилия) в нижнем регистре, ё→е, без прочих знаков. «Н. С. Гумилев»
+   и «Николай Гумилёв» дают один ключ — это один автор в разном написании,
+   а «Ахматова» — уже другой. Используется размножением автора вниз:
+   оно останавливается на первом произведении с чужим ключом (27.12.2026) */
+function authorSurnameKey(name){
+    const words=(name||'').toLowerCase().replace(/ё/g,'е').match(/[а-яa-z]+/g);
+    return words?words[words.length-1]:'';
+}
+
 /* ===== Confirm dialog (P1.4): единый диалог подтверждения destructive-операций ===== */
 let _confirmCb=null;
 function llcConfirm(text,yesLabel,cb){
