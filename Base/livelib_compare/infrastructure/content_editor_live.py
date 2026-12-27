@@ -762,27 +762,39 @@ class ContentEditor:
     def _read_setauthors(self, page):
         """Авторы произведения на странице /book/<id>/setauthors.
 
-        [{id, scope, name, real}] — id авторской записи, scope привязки
-        (book — «для всей связки», edition — «только для этого
-        произведения»), name отображаемое в связке, real каноническое
-        имя записи (hidden real-name; у edition-строк он может не
-        совпадать с отображаемым — «Н.С. Гумилев (Николай Гумилёв)»).
+        [{id, scope, name, display, real}] — id авторской записи, scope
+        привязки (book — «для всей связки», edition — «только для этого
+        произведения»). Разметка подтверждена recon 27.12.2026: hidden
+        input real-name на странице НЕ существует; у строки с переопределённым
+        именем текст ссылки — «Отображаемое (Каноническое)», поэтому display
+        и real разбираются из скобок. name — полный текст ссылки (для отчёта),
+        display — видимое в содержании написание, real — каноническое имя
+        записи (пусто, если совпадает с display — скобок нет).
         """
-        return page.evaluate(
+        rows = page.evaluate(
             r"""() => [...document.querySelectorAll("[id$=-inforow]")]
                 .filter(r => /author/.test(r.id))
                 .map(r => {
                     const m = r.id.match(/^(book|edition)-author-(\d+)-inforow$/) || ["", "book", ""];
                     const a = r.querySelector("a[id*=author-name-], a[href*='/author/']:not(.arow-avatar)");
-                    const real = r.querySelector("input[id$=real-name], input[id*=real-name]");
                     return {
                         id: m[2],
                         scope: m[1],
                         name: a ? a.textContent.trim().replace(/\s+/g, " ") : "",
-                        real: real ? real.value.trim() : "",
                     };
                 }).filter(x => x.name)"""
         )
+        for r in rows:
+            # «Н.С. Гумилев (Николай Гумилёв)» → display «Н.С. Гумилев»,
+            # real «Николай Гумилёв»; без скобок display — весь текст
+            m = re.match(r"^(.*?)\s*\(([^()]*)\)\s*$", r["name"])
+            if m and m.group(1).strip():
+                r["display"] = m.group(1).strip()
+                r["real"] = m.group(2).strip()
+            else:
+                r["display"] = r["name"]
+                r["real"] = ""
+        return rows
 
     def replace_work_author(self, page, work_id, want, dry_run=False):
         """Приводит авторов произведения к одной строке с именем `want`.
@@ -804,13 +816,17 @@ class ContentEditor:
         want_surname = want_key.split()[-1] if want_key else ""
 
         def is_target(row):
-            return row["scope"] == "book" and self._norm_author_name(row["name"]) == want_key
+            # целевая строка — «для всей связки» с заданным ВИДИМЫМ написанием:
+            # в содержании пользователь видит display, а не каноническое имя
+            return row["scope"] == "book" and self._norm_author_name(row["display"]) == want_key
 
         def row_surname(row):
-            # фамилия для эскалации multi: е/ё не различаем — это вариант
-            # написания того же автора, а не чужой; строгое совпадение
-            # написания проверяется только при поиске записи в каталоге
-            base = self._norm_author_name(row["real"] or row["name"])
+            # фамилия для эскалации multi — по КАНОНИЧЕСКОМУ имени записи:
+            # edition-строка «Н.С. Гумилев (Николай Гумилёв)» — тот же автор
+            # (display override той же записи), а не соавтор. Инцидент
+            # 27.12.2026: фамилия по отображаемому тексту давала «гумилёв)»
+            # со скобкой и ложную эскалацию multi — ничего не менялось
+            base = self._norm_author_name(row["real"] or row["display"])
             return base.split()[-1] if base else ""
 
         try:
@@ -841,21 +857,29 @@ class ContentEditor:
                     )
                 except Exception:
                     pass
-                found_id = page.evaluate(
-                    r"""want => {
-                        const norm = x => x.trim().replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
-                        const key = norm(want);
-                        for (const a of document.querySelectorAll("[id^=author-name-found-]")) {
-                            const id = a.id.replace("author-name-found-", "");
-                            const real = document.getElementById("real-name-found-" + id);
-                            const names = [norm(a.textContent)];
-                            if (real) names.push(norm(real.value));
-                            if (names.includes(key)) return id;
-                        }
-                        return "";
-                    }""",
-                    want,
-                )
+                def read_found_id():
+                    return page.evaluate(
+                        r"""want => {
+                            const norm = x => x.trim().replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
+                            const key = norm(want);
+                            for (const a of document.querySelectorAll("[id^=author-name-found-]")) {
+                                const id = a.id.replace("author-name-found-", "");
+                                const real = document.getElementById("real-name-found-" + id);
+                                const names = [norm(a.textContent)];
+                                if (real) names.push(norm(real.value));
+                                if (names.includes(key)) return id;
+                            }
+                            return "";
+                        }""",
+                        want,
+                    )
+                found_id = read_found_id()
+                if not found_id:
+                    # выдача может отставать от wait_for_function (контейнер
+                    # уже есть от прошлого поиска, а ссылки ещё не дорисованы):
+                    # один повтор через паузу — иначе ложная эскалация not_found
+                    page.wait_for_timeout(1500)
+                    found_id = read_found_id()
                 if dry_run:
                     result["status"] = "dry_run"
                     result["detail"] = (

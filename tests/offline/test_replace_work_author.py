@@ -106,17 +106,18 @@ def editor_no_init():
 
 
 def gumilev_rows():
-    # картина со скриншота пользователя: каноническая строка «для всей связки»
-    # + edition-строка с написанием на языке издания
+    # картина со скриншота пользователя (recon 27.12.2026, work 1018955014):
+    # каноническая строка «для всей связки» + edition-строка с именем на языке
+    # издания; hidden input нет — скобки разбираются постобработкой
     return [
-        {"id": "179873", "scope": "book", "name": "Николай Гумилёв", "real": "Николай Гумилёв"},
-        {"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)", "real": "Николай Гумилёв"},
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
+        {"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)"},
     ]
 
 
 def test_already_clean_single_row_is_same():
     page = FakePage([
-        {"id": "179873", "scope": "book", "name": "Николай Гумилёв", "real": "Николай Гумилёв"},
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
     ])
     r = editor_no_init().replace_work_author(page, 1018955020, "Николай Гумилёв")
     assert r["status"] == "same"
@@ -135,7 +136,7 @@ def test_canonical_row_present_junk_edition_removed():
 
 def test_no_target_row_found_in_catalog_added_then_junk_removed():
     page = FakePage(
-        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев", "real": "Н. С. Гумилев"}],
+        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев"}],
         catalog={"Николай Гумилёв": "179873"},
     )
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
@@ -147,7 +148,7 @@ def test_no_target_row_found_in_catalog_added_then_junk_removed():
 
 def test_not_found_in_catalog_escalates_nothing_deleted():
     page = FakePage(
-        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев", "real": "Н. С. Гумилев"}],
+        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев"}],
         catalog={},
     )
     r = editor_no_init().replace_work_author(page, 555, "Никалай Гумилёв")
@@ -161,7 +162,7 @@ def test_yo_e_not_distinguished():
     # поиск LiveLib сам не различает е/ё: «Гумилев» и «Гумилёв» — одно
     # написание, запись находится и привязывается, а не эскалируется
     page = FakePage(
-        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев", "real": "Н. С. Гумилев"}],
+        [{"id": "900", "scope": "book", "name": "Н. С. Гумилев"}],
         catalog={"Николай Гумилев": "111"},
     )
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
@@ -174,8 +175,8 @@ def test_yo_variant_in_card_not_replaced_needlessly():
     # в связке «Гумилёв», архивариус написал «Гумилев» — то же написание,
     # целевая строка уже есть; лишние edition-строки всё равно чистятся
     page = FakePage([
-        {"id": "179873", "scope": "book", "name": "Николай Гумилёв", "real": "Николай Гумилёв"},
-        {"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)", "real": "Николай Гумилёв"},
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
+        {"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)"},
     ])
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилев")
     assert r["status"] == "replaced"
@@ -184,8 +185,8 @@ def test_yo_variant_in_card_not_replaced_needlessly():
 
 def test_foreign_surname_escalates_multi():
     page = FakePage([
-        {"id": "179873", "scope": "book", "name": "Николай Гумилёв", "real": "Николай Гумилёв"},
-        {"id": "500", "scope": "book", "name": "Анна Ахматова", "real": "Анна Ахматова"},
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
+        {"id": "500", "scope": "book", "name": "Анна Ахматова"},
     ])
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
     assert r["status"] == "multi"
@@ -199,3 +200,31 @@ def test_dry_run_changes_nothing():
     assert r["status"] == "dry_run"
     assert len(page.rows) == 2
     assert page.reloads == 0
+
+def test_only_edition_row_book_added_edition_removed():
+    # кейс «Не нравится мне это, внук мой Куно…» (27.12.2026): единственная
+    # строка — edition «только для этого произведения». Программа должна
+    # найти каноническую запись, добавить её «для всей связки» и удалить
+    # edition-строку — остаётся одна строка для всей связки
+    page = FakePage(
+        [{"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)"}],
+        catalog={"Николай Гумилёв": "179873"},
+    )
+    r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
+    assert r["status"] == "replaced"
+    assert len(page.rows) == 1
+    assert page.rows[0]["scope"] == "book"
+    assert page.rows[0]["id"] == "179873"
+
+
+def test_edition_override_is_not_foreign_author():
+    # edition-строка с override имени — тот же автор (та же запись каталога),
+    # а не соавтор: эскалации multi быть не должно даже когда книжной строки
+    # нет и каноническое имя видно только в скобках
+    page = FakePage(
+        [{"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)"}],
+        catalog={"Николай Гумилёв": "179873"},
+    )
+    r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
+    assert r["status"] != "multi"
+

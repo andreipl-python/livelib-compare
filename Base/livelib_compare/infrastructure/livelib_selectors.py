@@ -437,9 +437,9 @@ REGISTRY = {
     ),
     'content_edit.setauthors_rows': SelectorEntry(
         key='content_edit.setauthors_rows',
-        description='Строки авторов на /book/<id>/setauthors: id ряда book-author-<id>-inforow / edition-author-<id>-inforow определяет тип привязки, ссылка — отображаемое имя, hidden real-name — каноническое имя записи',
+        description='Строки авторов на /book/<id>/setauthors: inforow по id book|edition-author-<aid>-inforow, внутри ссылка author-name с видимым текстом «Отображаемое (Каноническое)» — hidden input real-name не существует, скобки разбираются кодом',
         risk='high',
-        variants=_v([{"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "[id$=-inforow]"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[id*=author-name-], a[href*='/author/']:not(.arow-avatar)"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "input[id$=real-name], input[id*=real-name]"}]),
+        variants=_v([{"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "[id$=-inforow]"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[id*=author-name-], a[href*='/author/']:not(.arow-avatar)"}]),
     ),
     'content_edit.setauthors_search': SelectorEntry(
         key='content_edit.setauthors_search',
