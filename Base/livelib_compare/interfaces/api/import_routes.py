@@ -108,6 +108,19 @@ def _resolve_book_and_launch(payload, items):
         _clear_progress()
 
 
+def _suggest_original_langs(items):
+    """Подсказка языка оригинала с fantlab; её сбой импорту не мешает."""
+    try:
+        from livelib_compare.domain.fantlab_import import fill_original_langs
+        from livelib_compare.infrastructure import fantlab_langs
+
+        if any(it.get("fantlab_id") for it in items):
+            _set_progress("Уточняю языки оригиналов на fantlab")
+            fill_original_langs(items, fantlab_langs.original_langs)
+    except Exception:
+        pass
+
+
 def _resolve_impl(payload, items):
     """Фоновый этап: поиск книги на LiveLib и запуск поиска произведений.
 
@@ -121,6 +134,7 @@ def _resolve_impl(payload, items):
     from livelib_compare.infrastructure.import_store import save_pending
 
     converted = convert_items(items, (payload.get("edition") or {}).get("lang", ""))
+    _suggest_original_langs(converted)
     title = payload.get("book_title", "").strip()
     authors = payload.get("book_authors") or []
 

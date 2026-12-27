@@ -102,7 +102,7 @@ def _fill_report():
                          form_status="added" if k == "linked" and i % 3 else "", form_missing=k in ("linked", "kept") and i % 3 == 0))
     counts = {k: 3 for k in kinds}
     return dict(status="attention", book_url="https://www.livelib.ru/book/1002971761-pisma", book_title="Полное собрание сочинений в десяти томах. Том 8. Письма",
-                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
+                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, cards_saved=17, cards_total=18, originals_missing=1, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
 
 
 def _merge_preview():

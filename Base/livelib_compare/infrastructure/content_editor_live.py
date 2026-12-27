@@ -752,51 +752,120 @@ class ContentEditor:
                     raise
         return False
 
-    def add_work_form(self, work_id, genre_id, dry_run=False):
-        """Дополняет жанр произведению каталога, у которого он не указан.
+    def update_work_card(
+        self, work_id, lang="", translated=False, original="", genre_id="",
+        force_lang=False, force_original=False, dry_run=False,
+    ):
+        """Пересохраняет карточку произведения с языком и языком оригинала.
 
-        Возвращает (status, detail): added | exists | dry_run | failed.
-        Уже указанный жанр не меняется никогда: выдача поиска могла устареть,
-        поэтому решает значение в самой форме правки. Работает в отдельной
-        вкладке — страница содержания книги остаётся на месте.
+        LiveLib показывает язык в изданиях, только если карточка сохранена
+        через форму правки: указать язык при создании недостаточно
+        (27.12.2026). Поэтому форма сохраняется всегда, даже если значения
+        уже стоят. Указанное на сайте меняется, только если архивариус выбрал
+        язык сам (`force_lang`, `force_original`). Пустой язык берётся из
+        `lang`, пустой оригинал — из `original`, без него у непереводного
+        произведения это тот же язык, а у перевода остаётся пустым: язык
+        оригинала неизвестен. `genre_id` дополняет пустую форму.
+
+        Возвращает dict: status (saved|dry_run|failed), detail, lang, original —
+        подписи языков, form_status (""|added|exists), form — подпись формы,
+        changes — что в языках стоит отметить в отчёте.
+        Работает в отдельной вкладке, страница содержания остаётся на месте.
         """
         url = f"https://www.livelib.ru/work/edit/{work_id}"
-        genre_sel = "#edit-form select[name='work[genre_id]']"
-        current = """sel => { const e = document.querySelector(sel);
-            return [e.value, (e.options[e.selectedIndex] || {}).text || '']; }"""
+        names = {"genre": "genre_id", "lang": "lang_alias", "original": "lang_original"}
+        read_js = """names => {
+            const out = {};
+            for (const [key, name] of Object.entries(names)) {
+                const e = document.querySelector(`#edit-form select[name='work[${name}]']`);
+                out[key] = [e.value, (e.options[e.selectedIndex] || {}).text || ''];
+            }
+            const t = document.querySelector("#edit-form input[name='work[translators]']");
+            out.translators = t ? t.value.trim() : '';
+            return out;
+        }"""
         alert = []
+        result = {"status": "failed", "detail": "", "lang": "", "original": "",
+                  "form_status": "", "form": "", "changes": []}
         page = self.ctx.new_page()
 
         def _on_dialog(dialog):
             alert.append(dialog.message)
             dialog.accept()
 
+        def _open():
+            page.goto(url, timeout=45000, wait_until="domcontentloaded")
+            page.locator("#edit-form select[name='work[lang_alias]']").wait_for(
+                state="attached", timeout=15000
+            )
+            return page.evaluate(read_js, names)
+
+        def _describe(card):
+            result["lang"] = card["lang"][1].strip() if card["lang"][0] else ""
+            result["original"] = card["original"][1].strip() if card["original"][0] else ""
+
         page.on("dialog", _on_dialog)
         try:
-            page.goto(url, timeout=45000, wait_until="domcontentloaded")
-            page.locator(genre_sel).wait_for(state="attached", timeout=15000)
+            before = _open()
             action = page.locator("#edit-form").get_attribute("action") or ""
             if not action.rstrip("/").endswith(f"/work/save/{work_id}"):
-                return "failed", "открылась форма другого произведения"
-            value, label = page.evaluate(current, genre_sel)
-            if value not in ("", "0"):
-                return "exists", label.strip()
-            page.select_option(genre_sel, value=str(genre_id))
+                result["detail"] = "открылась форма другого произведения"
+                return result
+            wanted = {"lang": (force_lang and lang) or before["lang"][0] or lang}
+            wanted["original"] = (
+                (force_original and original) or before["original"][0] or original
+                or ("" if translated or before["translators"] else wanted["lang"])
+            )
+            if genre_id:
+                if before["genre"][0] in ("", "0"):
+                    wanted["genre"] = str(genre_id)
+                else:
+                    result["form_status"] = "exists"
+                    result["form"] = before["genre"][1].strip()
+            if not wanted["lang"]:
+                result["detail"] = "язык произведения неизвестен"
+                return result
+            for key, value in wanted.items():
+                if value:
+                    page.select_option(
+                        f"#edit-form select[name='work[{names[key]}]']", value=value
+                    )
             if dry_run:
-                return "dry_run", ""
-            with page.expect_navigation(wait_until="domcontentloaded", timeout=45000):
+                _describe(page.evaluate(read_js, names))
+                result["status"] = "dry_run"
+                return result
+            with page.expect_navigation(wait_until="domcontentloaded", timeout=45000) as nav:
                 page.locator("#edit-form input[type='submit']").first.click()
-            # успех — только по повторному чтению: сайт мог отказать молча
-            page.goto(url, timeout=45000, wait_until="domcontentloaded")
-            page.locator(genre_sel).wait_for(state="attached", timeout=15000)
-            value, label = page.evaluate(current, genre_sel)
-            if value == str(genre_id):
-                return "added", label.strip()
-            return "failed", (alert[-1][:150] if alert else "сайт не сохранил жанр")
+            if alert or (nav.value and nav.value.status >= 400):
+                result["detail"] = (alert or [f"сайт ответил ошибкой {nav.value.status}"])[-1][:150]
+                return result
+            after = before
+            if any(value != before[key][0] for key, value in wanted.items()):
+                # новые значения подтверждаются повторным чтением: сайт мог
+                # отказать молча
+                after = _open()
+                if any(after[key][0] != value for key, value in wanted.items()):
+                    result["detail"] = "сайт не сохранил изменения"
+                    return result
+            if "genre" in wanted:
+                result["form_status"] = "added"
+                result["form"] = after["genre"][1].strip()
+            _describe(after)
+            for key, name in (("lang", "язык"), ("original", "язык оригинала")):
+                if before[key][0] and before[key][0] != wanted[key]:
+                    result["changes"].append(
+                        f"{name} изменён: {before[key][1].strip()} → {result[key]}"
+                    )
+            if original and before["original"][0] == wanted["original"] != original:
+                result["changes"].append(
+                    f"язык оригинала на LiveLib оставлен прежним: {result['original']}"
+                )
+            result["status"] = "saved"
         except Exception as e:
-            return "failed", (alert[-1] if alert else str(e))[:150]
+            result["detail"] = (alert[-1] if alert else str(e))[:150]
         finally:
             page.close()
+        return result
 
     # ── Search & Score ──
 

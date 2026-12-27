@@ -110,8 +110,8 @@ SECTION_FORM_KEYWORDS = {
     "роман": "9", "романы": "9",
 }
 
-# Жанры LiveLib: genre_id → подпись (синхронно с WORK_FORMS в ui.js). Этими же
-# подписями сайт обозначает жанр в выдаче поиска и в таблице содержания.
+# Формы LiveLib: genre_id → подпись (синхронно с WORK_FORMS в ui.js). Этими же
+# подписями сайт обозначает форму в выдаче поиска и в таблице содержания.
 WORK_FORM_LABELS = {
     "1": "видения", "2": "новелла", "3": "ода", "4": "опус", "5": "очерк",
     "6": "повесть", "7": "пьеса", "8": "рассказ", "9": "роман", "10": "скетч",
@@ -669,4 +669,10 @@ def normalize_content_list(raw_text):
             item["author"] = section_author
             item["author_inherited"] = True
 
+    from .work_langs import original_lang_from_text
+
+    for item in items:
+        original_lang = original_lang_from_text(item.get("original"))
+        if original_lang and not item["is_separator"]:
+            item["orig_lang"] = original_lang
     return apply_content_defaults(items)

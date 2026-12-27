@@ -142,7 +142,7 @@ function renderPremodResults(){
         const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
         const weakChip=nWeak?`<button type="button" class="chip chip-warn" data-action="premod-jump-doubtful" title="К следующей строке, требующей проверки" style="cursor:pointer">${nWeak} сомнительно ↓</button>`:'';
         sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
-            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без жанра')+chip('muted',nSvc,'служебных')+'</div>';
+            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
@@ -201,7 +201,7 @@ function renderPremodResults(){
             +D.grip('pmod-drag-handle','pi',i)
             +`<td class="c-num">${isChanged?'<span class="dot-changed" title="Изменено, нужен перепоиск"></span>':''}${warnHtml}${i+1}</td>`
             +`<td class="c-dim c-clip" title="${orig}">${orig}</td>`
-            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}</td>`
+            +`<td id="premod-search-${i}" class="cell-edit" data-action="premod-edit-search" data-arg="${i}" title="Изменить название для поиска">${D.editable(shown,'ввести название')}${svc?'':premodAuthorLine(ci,i)}${type==='new'?D.newWorkFields(ci,i):''}${premodLangsHtml(i)}</td>`
             +(showTr?`<td id="premod-tr-${i}" class="c-dim${svc?'':' cell-edit'}"${svc?'':` data-action="premod-edit-translator" data-arg="${i}"`}>${svc?'':D.editable(escHtml(ci.translator||''),null,ci.translator?`<button class="tr-down" data-action="premod-apply-translator-down" data-arg="${i}" title="Применить этого переводчика всем произведениям ниже включая эту строку" aria-label="Применить этого переводчика всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`:'')}</td>`:'')
             +`<td id="premod-pg-${i}" class="c-dim${type==='sep'?'':' cell-edit'}"${type==='sep'?'':` data-action="premod-edit-pages" data-arg="${i}"`} title="Страницы в сборнике, например 9-10">${type==='sep'?'':D.editable(escHtml(ci.pages||''))}</td>`
             +`<td>${result}</td>`
@@ -216,8 +216,8 @@ function renderPremodResults(){
     document.getElementById('premod-count').textContent=premodSearchResults.length;
     initPremodDragDrop();
 }
-/* Произведение есть на LiveLib, но без жанра (27.12.2026). Выдача сайта —
-   «Автор. «Название», Переводчик , жанр»: жанр — одна из частей после
+/* Произведение есть на LiveLib, но без формы (27.12.2026). Выдача сайта —
+   «Автор. «Название», Переводчик , форма»: форма — одна из частей после
    последней кавычки. */
 function premodFormMissing(r){
     if(!r||!r.best_match||r.is_separator||r.is_text||r.is_new_work)return false;
@@ -226,7 +226,7 @@ function premodFormMissing(r){
     const parts=text.slice(at+1).toLowerCase().split(',').map(s=>s.trim());
     return !WORK_FORMS.some(([v,l])=>v&&parts.includes(l));
 }
-/* автоподстановка: жанр уже определён разбором (помета, раздел, fantlab),
+/* автоподстановка: форма уже определена разбором (помета, раздел, fantlab),
    иначе — драматические пометы в скобках вроде «(драматическая сцена)» */
 function premodSuggestForm(i){
     const ci=contentNormalizedItems[i],r=premodSearchResults[i];
@@ -239,9 +239,62 @@ function premodFormHtml(i){
     premodSuggestForm(i);
     const cur=String((contentNormalizedItems[i]||{}).work_form||'');
     const opts=llcWorkFormsSorted().map(([v,l])=>`<option value="${v}"${cur===v?' selected':''}>${v?l:'— не добавлять —'}</option>`).join('');
-    return `<div class="nw-fields pm-form" data-action="noop"><span class="pm-form-label" title="Произведение есть на LiveLib, но жанр у него не указан. Выбранный жанр будет добавлен в карточку произведения при заполнении">На LiveLib без жанра:</span>`
-        +`<select class="nw-select" aria-label="Жанр для произведения на LiveLib" data-action-change="premod-set-form" data-arg="${i}">${opts}</select>`
-        +`<button class="nw-all" data-action="premod-apply-form" data-arg="${i}" title="Применить этот жанр ко всем произведениям без жанра ниже, включая эту строку" aria-label="Применить этот жанр ко всем произведениям без жанра ниже">${LLC.ui.dt.icons.applyAll}</button></div>`;
+    return `<div class="nw-fields pm-form" data-action="noop"><span class="pm-form-label" title="Произведение есть на LiveLib, но форма у него не указана. Выбранная форма будет добавлена в карточку произведения при заполнении">На LiveLib без формы:</span>`
+        +`<select class="nw-select" aria-label="Форма для произведения на LiveLib" data-action-change="premod-set-form" data-arg="${i}">${opts}</select>`
+        +`<button class="nw-all" data-action="premod-apply-form" data-arg="${i}" title="Применить эту форму ко всем произведениям без формы ниже, включая эту строку" aria-label="Применить эту форму ко всем произведениям без формы ниже">${LLC.ui.dt.icons.applyAll}</button></div>`;
+}
+/* Перевод (27.12.2026): у карточки LiveLib два языка — произведения и
+   оригинала. Язык оригинала предлагается с fantlab или из пометы «пер. с …»,
+   архивариус может его сменить */
+function premodIsTranslated(i){
+    const ci=contentNormalizedItems[i],r=premodSearchResults[i];
+    if(!ci||!r||r.is_separator||r.is_text||!(r.is_new_work||r.best_match))return false;
+    return !!(ci.translator||'').trim()||!!(ci.orig_lang&&ci.orig_lang!==ci.work_lang);
+}
+function premodNoOriginal(i){
+    return premodIsTranslated(i)&&!contentNormalizedItems[i].orig_lang;
+}
+function premodOrigOptions(cur,all){
+    const opt=([v,l])=>`<option value="${v}"${v===cur?' selected':''}>${escHtml(l)}</option>`;
+    const common=WORK_ORIGINAL_LANGS_COMMON.map(c=>WORK_ORIGINAL_LANGS.find(x=>x[0]===c));
+    const rest=WORK_ORIGINAL_LANGS.filter(x=>!WORK_ORIGINAL_LANGS_COMMON.includes(x[0]));
+    return `<option value=""${cur?'':' selected'}>— выберите —</option>`+common.map(opt).join('')
+        +(all?rest.map(opt).join(''):rest.filter(x=>x[0]===cur).map(opt).join('')+'<option value="*">все языки…</option>');
+}
+function premodLangsHtml(i){
+    if(!premodIsTranslated(i))return '';
+    const ci=contentNormalizedItems[i];
+    const langs=WORK_LANGS.map(([v,l])=>`<option value="${v}"${v===(ci.work_lang||'ru')?' selected':''}>${l}</option>`).join('');
+    return `<div class="nw-fields pm-langs" data-action="noop" title="Язык оригинала и язык перевода запишутся в карточку произведения на LiveLib"><span class="${ci.orig_lang?'':'pm-form-label'}" style="white-space:nowrap">Перевод: с</span>`
+        +`<select class="nw-select" aria-label="Язык оригинала" data-action-change="premod-set-orig" data-arg="${i}">${premodOrigOptions(ci.orig_lang||'')}</select>`
+        // у нового произведения язык выбирается рядом с формой
+        +(premodSearchResults[i].is_new_work?'':`<span>на</span><select class="nw-select" aria-label="Язык перевода" data-action-change="premod-set-lang" data-arg="${i}">${langs}</select>`)
+        +`<button class="nw-all" data-action="premod-apply-langs" data-arg="${i}" title="Применить эти языки ко всем переводам ниже, включая эту строку" aria-label="Применить эти языки ко всем переводам ниже">${LLC.ui.dt.icons.applyAll}</button></div>`;
+}
+function premodSetOrig(i,el){
+    if(el.value==='*'){
+        el.innerHTML=premodOrigOptions(contentNormalizedItems[i].orig_lang||'',true);
+        return;
+    }
+    contentNormalizedItems[i].orig_lang=el.value;
+    contentNormalizedItems[i]._orig_touched=!!el.value;
+    renderPremodResults();
+}
+function premodSetLang(i,val){
+    setWorkLang(i,val);
+    contentNormalizedItems[i]._lang_touched=true;
+    renderPremodResults();
+}
+function premodApplyLangs(from){
+    const src=contentNormalizedItems[from],rows=[];
+    // список строк — до записи: новый язык оригинала сам меняет признак перевода
+    premodSearchResults.forEach((r,i)=>{if(i>=from&&premodIsTranslated(i))rows.push(i)});
+    rows.forEach(i=>{
+        const ci=contentNormalizedItems[i];
+        ci.orig_lang=src.orig_lang||'';ci._orig_touched=!!src.orig_lang;
+        setWorkLang(i,src.work_lang||'ru');ci._lang_touched=true;
+    });
+    renderPremodResults();
 }
 function premodSetForm(i,val){
     setWorkForm(i,val);
@@ -257,7 +310,7 @@ function premodApplyForm(from){
     });
     renderPremodResults();
 }
-/* жанр, который уйдёт в карточку произведения; пусто — не трогать */
+/* форма, которая уйдёт в карточку произведения; пусто — не трогать */
 function premodFormToAdd(i){
     return premodFormMissing(premodSearchResults[i])?String((contentNormalizedItems[i]||{}).work_form||''):'';
 }
@@ -613,8 +666,10 @@ function confirmPremodFill(){
 Не проверено сомнительных совпадений: ${doubtful} — они будут привязаны как есть.`;
     const noForm=premodSearchResults.filter(premodFormMissing).length;
     const addForm=premodSearchResults.filter((r,i)=>premodFormToAdd(i)).length;
-    if(addForm)text+=`\nЖанр будет добавлен в карточки произведений на LiveLib: ${addForm}.`;
-    if(noForm>addForm)text+=`\nБез жанра останутся: ${noForm-addForm}.`;
+    if(addForm)text+=`\nФорма будет добавлена в карточки произведений на LiveLib: ${addForm}.`;
+    if(noForm>addForm)text+=`\nБез формы останутся: ${noForm-addForm}.`;
+    const noOrig=premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length;
+    if(noOrig)text+=`\nПереводы, у которых не выбран язык оригинала: ${noOrig}. На LiveLib он останется пустым.`;
     if(realChanged.length)text+=`\nВнимание: ${realChanged.length} изменённых строк без перепоиска.`;
     llcConfirm(text,'Заполнить',()=>doPremodFill());
 }
@@ -642,6 +697,9 @@ LLC.bindings.register('premod-reset-pick',(e,el)=>premodResetPick(parseInt(el.da
 LLC.bindings.register('premod-accept-suggest',(e,el)=>premodAcceptSuggest(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-reject-suggest',(e,el)=>premodRejectSuggest(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-set-form',(e,el)=>premodSetForm(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('premod-set-orig',(e,el)=>premodSetOrig(parseInt(el.dataset.arg,10),el));
+LLC.bindings.register('premod-set-lang',(e,el)=>premodSetLang(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('premod-apply-langs',(e,el)=>premodApplyLangs(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-apply-form',(e,el)=>premodApplyForm(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-jump-doubtful',()=>premodJumpDoubtful());
 LLC.bindings.register('premod-set-type',(e,el)=>premodChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2));

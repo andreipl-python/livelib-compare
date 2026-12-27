@@ -419,15 +419,21 @@ REGISTRY = {
     ),
     'content_edit.work_edit_form': SelectorEntry(
         key='content_edit.work_edit_form',
-        description='Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением жанра',
+        description='Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением языка и формы',
         risk='high',
         variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form"}]),
     ),
     'content_edit.work_edit_save_button': SelectorEntry(
         key='content_edit.work_edit_save_button',
-        description='Кнопка «Сохранить» формы правки произведения (дополнение жанра)',
+        description='Кнопка «Сохранить» формы правки произведения (язык и форма)',
         risk='high',
         variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form input[type='submit']"}]),
+    ),
+    'content_edit.work_edit_language': SelectorEntry(
+        key='content_edit.work_edit_language',
+        description='Список «Язык» формы правки произведения: признак того, что форма загрузилась',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form select[name='work[lang_alias]']"}]),
     ),
 }
 

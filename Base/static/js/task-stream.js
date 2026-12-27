@@ -60,6 +60,7 @@ window.LLC = window.LLC || {};
         reorder: 'Перестановка',
         search: 'Поиск',
         read: 'Чтение содержания',
+        cards: 'Язык и форма',
     };
 
     /** Mode-specific progress label — прежняя строковая форма сохранена. */

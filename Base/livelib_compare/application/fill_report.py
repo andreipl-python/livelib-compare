@@ -12,7 +12,7 @@
 import re
 import time
 
-from livelib_compare.domain.normalization import WORK_FORM_LABELS
+from livelib_compare.domain.normalization import WORK_FORM_LABELS, guess_work_lang
 from livelib_compare.infrastructure.content_editor_live import (
     _normalize_title_for_match,
 )
@@ -30,7 +30,7 @@ def _norm_pages(value):
 
 
 def _site_form(type_info):
-    """Жанр из колонки сайта «стр. 7-23, пьеса»; пусто — не указан."""
+    """Форма из колонки сайта «стр. 7-23, пьеса»; пусто — не указана."""
     parts = [p.strip().lower() for p in str(type_info or "").split(",")]
     return next((p for p in parts if p in WORK_FORM_LABELS.values()), "")
 
@@ -50,6 +50,10 @@ class FillReport:
         self.contents_url = ""
         self.stale_plan = False
         self.error = ""
+        # пересохранение карточек произведений (язык, форма)
+        self.cards_saved = 0
+        self.cards_total = 0
+        self.originals_missing = 0
         self.moved = 0
         self.move_failed = 0
         self.cleared = 0
@@ -92,6 +96,12 @@ class FillReport:
             "_started": False,
             "_add_form": item.get("_add_form", ""),
             "_form_work_id": str(item.get("_premod_value") or ""),
+            "_lang": item.get("work_lang") or guess_work_lang(item.get("author"), title),
+            "_translated": bool((item.get("translator") or "").strip()),
+            "_original": item.get("orig_lang") or "",
+            # выбранное архивариусом сильнее того, что уже стоит на сайте
+            "_lang_manual": bool(item.get("_lang_touched")),
+            "_original_manual": bool(item.get("_orig_touched")),
         }
 
     # ── ход выполнения ──
@@ -138,35 +148,62 @@ class FillReport:
         """Строка сайта удалена (или не удалилась, если передан error)."""
         self._removed[str(existing_row["content_id"])] = error
 
-    def forms_to_add(self):
-        """[(индекс, work_id, genre_id)] — кому дополнить жанр.
+    def card_targets(self, site_rows, saved_before=()):
+        """Карточки, которые нужно пересохранить: [{idx, work_id, lang, ...}].
 
-        Только если строка на сайте привязана ровно к тому произведению,
-        у которого архивариус видел пустой жанр.
+        Все привязанные и созданные в этом прогоне; стоявшие в книге раньше —
+        если для этой книги их ещё не пересохраняли или у них дополняется
+        форма. Форма уходит только тому произведению, у которого архивариус
+        видел её пустой. Выбранный вручную язык тоже повод сохранить заново.
         """
-        result, seen = [], set()
+        matches = self._match_site(site_rows or [])
+        targets, seen = [], set()
         for i, row in enumerate(self._rows):
-            if not row["_add_form"] or row["result"] not in ("linked", "kept", "pages"):
+            result = row["result"]
+            if result not in ("linked", "created", "kept", "pages"):
                 continue
-            linked = row["work_id"] or str((row["_matched"] or {}).get("work_id") or "")
-            if linked and linked == row["_form_work_id"] and linked not in seen:
-                seen.add(linked)
-                result.append((i, linked, row["_add_form"]))
-        return result
+            work_id = row["work_id"] or str((row["_matched"] or {}).get("work_id") or "")
+            if result == "created":
+                work_id = str((matches.get(i) or {}).get("work_id") or "")
+            elif not work_id:
+                continue  # на сайте это текст
+            genre_id = row["_add_form"] if work_id == row["_form_work_id"] else ""
+            if work_id in seen:
+                continue
+            manual = row["_lang_manual"] or row["_original_manual"]
+            if (
+                result in ("kept", "pages") and work_id in saved_before
+                and not genre_id and not manual
+            ):
+                continue
+            if work_id:
+                seen.add(work_id)
+            targets.append({
+                "idx": i, "work_id": work_id, "title": row["title"], "lang": row["_lang"],
+                "translated": row["_translated"], "genre_id": genre_id,
+                "original": row["_original"],
+                "force_lang": row["_lang_manual"], "force_original": row["_original_manual"],
+            })
+        self.cards_total = len(targets)
+        return targets
 
-    def form_done(self, idx, status, detail=""):
-        """Итог дополнения жанра: added | exists | dry_run | failed."""
+    def card_done(self, idx, outcome):
+        """Итог пересохранения. Успех строку не помечает — виден общий счёт."""
         row = self._rows[idx]
-        row["form_status"] = status
-        label = WORK_FORM_LABELS[row["_add_form"]]
-        if status == "added":
-            row["form"] = label
-        elif status == "exists":
-            row["form"] = detail
-        elif status == "dry_run":
-            self.note(idx, f"тестовый режим: жанр «{label}» не сохранён")
-        else:
-            self.note(idx, f"жанр «{label}» не добавлен: {detail}", attention=True)
+        if outcome["form_status"]:
+            row["form_status"], row["form"] = outcome["form_status"], outcome["form"]
+        if outcome["status"] == "saved":
+            self.cards_saved += 1
+            if not outcome["original"]:
+                self.originals_missing += 1
+                self.note(idx, "перевод: язык оригинала не указан")
+            for text in outcome["changes"]:
+                self.note(idx, text)
+        elif outcome["status"] == "dry_run":
+            self.cards_total -= 1  # тестовый режим: сохранять и не собирались
+        elif outcome["status"] == "failed":
+            what = "язык и форма не сохранены" if row["_add_form"] else "язык не сохранён"
+            self.note(idx, f"{what}: {outcome['detail']}", attention=True)
 
     def has_activity(self):
         """Дошло ли дело до строк: иначе сверять с сайтом нечего."""
@@ -244,24 +281,35 @@ class FillReport:
             None,
         )
 
-    def _verify(self, site_rows):
+    def _match_site(self, site_rows):
+        """{индекс строки: строка сайта} для всего, что обязано быть на сайте."""
         by_cid = {str(r["content_id"]): r for r in site_rows}
         old_cids = {str(r["content_id"]) for r in self._existing}
         # новые строки в порядке создания: одноимённые разбираются по очереди
         fresh = sorted(
             (r for r in site_rows if str(r["content_id"]) not in old_cids), key=_cid_order
         )
-        used = set()
-        for row in self._rows:
+        used, matches = set(), {}
+        for i, row in enumerate(self._rows):
             if row["result"] not in _ON_SITE:
                 continue
             site = self._find_site_row(row, by_cid, fresh, used)
+            if site is not None:
+                used.add(site["content_id"])
+                matches[i] = site
+        return matches
+
+    def _verify(self, site_rows):
+        matches = self._match_site(site_rows)
+        for i, row in enumerate(self._rows):
+            if row["result"] not in _ON_SITE:
+                continue
+            site = matches.get(i)
             row["confirmed"] = site is not None
             if site is None:
                 row["notes"].append("при контрольном чтении на сайте не найдено — проверьте")
                 row["attention"] = True
                 continue
-            used.add(site["content_id"])
             row["title"] = site.get("title") or row["title"]
             row["author"] = site.get("author") or row["author"]
             row["work_id"] = str(site.get("work_id") or "")
@@ -359,6 +407,9 @@ class FillReport:
             "attention": attention if active else 0,
             "forms_added": sum(1 for row in rows if row["form_status"] == "added") if active else 0,
             "forms_missing": sum(1 for row in rows if row["form_missing"]) if active else 0,
+            "cards_saved": self.cards_saved,
+            "cards_total": self.cards_total,
+            "originals_missing": self.originals_missing,
             "cleared": self.cleared,
             "moved": self.moved,
             "move_failed": self.move_failed,

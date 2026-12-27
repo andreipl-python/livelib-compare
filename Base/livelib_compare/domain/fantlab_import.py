@@ -156,17 +156,51 @@ def convert_items(raw_items, edition_lang=""):
                 "warnings": [], "is_separator": False, "is_new_work": False,
                 "work_form": FORM_WORD_TO_ID.get(work_type.lower(), ""),
                 "work_lang": "ru", "work_lang_auto": False,
+                "fantlab_id": str(raw.get("fantlab_work_id") or ""),
             }
         out.append(item)
     # язык (инцидент 23.12.2026): всем строкам стоял жёсткий 'ru', и
     # белорусские произведения создавались русскими. Голосование маркерами
     # строк — то же, что у текстового разбора; язык издания fantlab сильнее
-    # угаданного большинства, но только для непереводных строк: у перевода
-    # язык издания — это язык перевода, а не оригинала
+    # угаданного большинства. У перевода язык произведения — тоже язык
+    # издания, а язык оригинала хранится отдельно в orig_lang (27.12.2026)
     apply_content_defaults(out)
     ed = _EDITION_LANG.get((edition_lang or "").strip().lower(), "")
     if ed:
         for item in out:
-            if item.get("work_lang_auto") and not item.get("translator") and not item.get("is_separator"):
+            if item.get("is_separator"):
+                continue
+            if item.get("work_lang_auto") or item.get("translator"):
                 item["work_lang"] = ed
     return out
+
+
+def fill_original_langs(items, lookup):
+    """Предлагает язык оригинала (`orig_lang`) по данным fantlab.
+
+    `lookup(ids) -> {id: код}`. Запрашиваются все переводы и по одному
+    непереводному произведению каждого автора: если оно оказалось на другом
+    языке, переводчик у автора просто не указан — проверяются остальные.
+    """
+    works = [it for it in items if it.get("fantlab_id")]
+    translated = [it for it in works if it.get("translator")]
+    samples = {}
+    for it in works:
+        if not it.get("translator"):
+            samples.setdefault(it.get("author", ""), it)
+    found = lookup([it["fantlab_id"] for it in translated + list(samples.values())])
+    foreign = {
+        author for author, it in samples.items()
+        if found.get(it["fantlab_id"], it["work_lang"]) != it["work_lang"]
+    }
+    rest = [
+        it["fantlab_id"] for it in works
+        if not it.get("translator") and it.get("author", "") in foreign
+    ]
+    if rest:
+        found = {**found, **lookup(rest)}
+    for it in works:
+        code = found.get(it["fantlab_id"], "")
+        if code and (it.get("translator") or code != it["work_lang"]):
+            it["orig_lang"] = code
+    return items

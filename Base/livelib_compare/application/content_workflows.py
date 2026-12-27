@@ -18,7 +18,6 @@ from parsers import parse_source_content
 from text_processing import score_content_option
 
 from livelib_compare.application.fill_report import FillReport
-from livelib_compare.domain.normalization import WORK_FORM_LABELS
 from livelib_compare.infrastructure.content_editor_live import (
     ContentEditor,
     _clean_search_query,
@@ -56,44 +55,94 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
         site_rows = None
         if report.has_activity():
             log_queue.put("[*] Сверяю результат с сайтом...")
-            try:
-                # перезагрузка — чтобы читать сохранённое, а не прежнюю разметку
-                editor.page.reload(timeout=15000)
-                editor._wait_page_ready(timeout=8000)
-            except Exception:
-                pass
-            try:
-                site_rows = editor.read_existing_rows()
-            except Exception as e:
-                log_queue.put(f"[!] Контрольное чтение не удалось: {e}")
+            site_rows = _read_saved_rows(editor, log_queue)
         result_holder["fill_report"] = report.build(site_rows, cancel_event.is_set())
     except Exception as e:
         log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
     log_queue.put("__DONE__")
 
 
-def _add_missing_forms(editor, report, log_queue, cancel_event):
-    """Дополняет жанры, выбранные при проверке, у произведений без жанра."""
-    todo = report.forms_to_add()
-    if not todo or cancel_event.is_set():
+def _read_saved_rows(editor, log_queue):
+    """Содержание, как оно сохранено на сайте; None — прочитать не удалось."""
+    try:
+        # перезагрузка — чтобы читать сохранённое, а не прежнюю разметку
+        editor.page.reload(timeout=15000)
+        editor._wait_page_ready(timeout=8000)
+    except Exception:
+        pass
+    try:
+        return editor.read_existing_rows()
+    except Exception as e:
+        log_queue.put(f"[!] Контрольное чтение не удалось: {e}")
+        return None
+
+
+# столько отказов подряд означают, что дело не в отдельном произведении
+# (нет прав, сайт недоступен): дальше каждая попытка — впустую
+_CARD_FAILURES_LIMIT = 3
+
+
+def _save_work_cards(editor, report, log_queue, cancel_event):
+    """Пересохраняет карточки произведений книги с языком (и формой).
+
+    Без этого LiveLib не показывает язык в изданиях — см.
+    `ContentEditor.update_work_card`.
+    """
+    if cancel_event.is_set() or not report.has_activity():
         return
-    log_queue.put(f"\n[*] Дополняю жанр у {len(todo)} произведений...")
-    for idx, work_id, genre_id in todo:
+    from livelib_compare.infrastructure.work_card_store import get_work_card_store
+
+    store = get_work_card_store()
+    book_url = getattr(editor, "book_url", "") or report.book_url
+    targets = report.card_targets(
+        _read_saved_rows(editor, log_queue), store.saved_works(book_url)
+    )
+    if not targets:
+        return
+    log_queue.put("\n[*] Сохраняю язык в карточках произведений...")
+    log_queue.put(f"[phase:cards] Язык и форма — {len(targets)} произведений")
+    failures = 0
+    for n, t in enumerate(targets, 1):
         if cancel_event.is_set():
+            log_queue.put("[!] Отменено")
             break
-        label = WORK_FORM_LABELS[genre_id]
-        try:
-            status, detail = editor.add_work_form(
-                work_id, genre_id, dry_run=_new_work_test_mode()
-            )
-        except Exception as e:
-            status, detail = "failed", str(e)[:150]
-        report.form_done(idx, status, detail)
-        log_queue.put({
-            "added": f"  [+] work/{work_id}: добавлен жанр «{label}»",
-            "exists": f"  [=] work/{work_id}: жанр уже указан — «{detail}», не меняю",
-            "dry_run": f"  [ТЕСТ] work/{work_id}: жанр «{label}» выбран, не сохраняю",
-        }.get(status, f"  [!] work/{work_id}: жанр «{label}» не добавлен — {detail}"))
+        dry_run = _new_work_test_mode()
+        if failures >= _CARD_FAILURES_LIMIT:
+            outcome = {"status": "failed", "detail": "остановлено после трёх ошибок подряд"}
+        elif not t["work_id"]:
+            outcome = {"status": "failed", "detail": "номер созданного произведения не определён"}
+            if dry_run:
+                continue
+        else:
+            try:
+                outcome = editor.update_work_card(
+                    t["work_id"], lang=t["lang"], translated=t["translated"],
+                    original=t["original"], genre_id=t["genre_id"],
+                    force_lang=t["force_lang"], force_original=t["force_original"],
+                    dry_run=dry_run,
+                )
+            except Exception as e:
+                outcome = {"status": "failed", "detail": str(e)[:150]}
+            failures = failures + 1 if outcome["status"] == "failed" else 0
+        outcome = {"form_status": "", "form": "", "lang": "", "original": "",
+                   "changes": [], **outcome}
+        report.card_done(t["idx"], outcome)
+        if outcome["status"] == "failed":
+            log_queue.put(f"[{n}/{len(targets)}] [!] {t['title'][:60]}: {outcome['detail']}")
+            continue
+        # без языка оригинала карточка не закончена: в следующий раз — снова
+        if outcome["status"] == "saved" and outcome["original"]:
+            store.mark_saved(book_url, t["work_id"])
+        form = {"added": "; форма добавлена: ", "exists": "; форма уже указана: "}.get(
+            outcome["form_status"], ""
+        )
+        log_queue.put(
+            f"[{n}/{len(targets)}] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
+            f"{t['title'][:60]} — язык: {outcome['lang'] or '—'}, "
+            f"оригинал: {outcome['original'] or 'не указан (перевод)'}"
+            + (form + outcome["form"] if form else "")
+        )
+    log_queue.put(f"[+] Язык сохранён: {report.cards_saved} из {report.cards_total}")
 
 
 def _report_created(report, idx, editor, dry_run):
@@ -948,7 +997,7 @@ def _smart_merge_content(
             else:
                 log_queue.put("[+] Перестановка не потребовалась")
 
-    _add_missing_forms(editor, report, log_queue, cancel_event)
+    _save_work_cards(editor, report, log_queue, cancel_event)
     _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
     log_queue.put(f"\n[+] Умное обновление завершено!")
     log_queue.put(f"    Без изменений: {kept}")
@@ -1492,7 +1541,7 @@ def run_content_filler(
                 except Exception:
                     pass
 
-        _add_missing_forms(editor, report, log_queue, cancel_event)
+        _save_work_cards(editor, report, log_queue, cancel_event)
         _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
         log_queue.put(f"\n[+] Готово!")
         log_queue.put(f"    Произведений добавлено: {added_works}")
@@ -2699,6 +2748,7 @@ def run_update_content(
                 else:
                     log_queue.put("[+] Перестановка не потребовалась")
 
+        _save_work_cards(editor, report, log_queue, cancel_event)
         _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
         log_queue.put(f"\n[+] Обновление завершено!")
         log_queue.put(f"    Без изменений: {kept}")

@@ -9,6 +9,7 @@ execution и упаковывает его в человеко-читаемый 
 from ..domain.content import MergeActionType
 from ..domain.matching import effective_work_id, normalize_title_for_match
 from ..domain.normalization import WORK_FORM_LABELS
+from ..domain.work_langs import WORK_LANG_LABELS
 from ..domain.policies import plan_smart_merge, plan_update
 
 _PLANNERS = {
@@ -158,12 +159,13 @@ def build_fill_badge_rows(plan):
             "source_author": item.flags.get("author", ""),
             "work_form": item.flags.get("work_form", ""),
             "work_lang": item.flags.get("work_lang", ""),
+            "orig_lang": WORK_LANG_LABELS.get(item.flags.get("orig_lang", ""), ""),
             "content_id": str(row.content_id) if row else "",
             "row_title": row.title if row else "",
             "row_pages": (row.pages or "") if row else "",
             "row_is_work": bool(row.work_id) if row else False,
             "row_work_id": row.work_id if row else "",
-            # произведение, выбранное при проверке, и жанр, который ему допишут
+            # произведение, выбранное при проверке, и форма, которую ему допишут
             "match_text": item.flags.get("_premod_text", ""),
             "add_form": "" if _is_linked_elsewhere(item, row)
             else WORK_FORM_LABELS.get(item.flags.get("_add_form", ""), ""),

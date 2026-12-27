@@ -63,6 +63,8 @@
         if (rep.cleared) f.push('удалено прежних пунктов: ' + rep.cleared);
         if (rep.moved) f.push('переставлено строк: ' + rep.moved);
         if (rep.move_failed) f.push('не удалось переставить: ' + rep.move_failed);
+        if (rep.cards_total) f.push('язык сохранён: ' + rep.cards_saved + ' из ' + rep.cards_total);
+        if (rep.originals_missing) f.push('переводов без языка оригинала: ' + rep.originals_missing);
         if (rep.site_total != null) f.push('сейчас на сайте пунктов: ' + rep.site_total);
         f.push('время: ' + duration(rep.duration_sec || 0));
         return `<div class="fr-facts">${escHtml(f.join(' · '))}</div>`;
@@ -73,8 +75,8 @@
         const name = r.title || '—';
         const about = [r.author, r.form_status === 'added' ? '' : r.form].filter(Boolean).join(' · ');
         const author = (about ? `<div class="fr-sub">${escHtml(about)}</div>` : '')
-            + (r.form_status === 'added' ? `<span class="fr-badge fr-r-form_added">жанр добавлен: ${escHtml(r.form)}</span>` : '')
-            + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">жанр не указан</span>' : '');
+            + (r.form_status === 'added' ? `<span class="fr-badge fr-r-form_added">форма добавлена: ${escHtml(r.form)}</span>` : '')
+            + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">форма не указана</span>' : '');
         const prev = r.previous ? `<div class="fr-sub">было текстом: ${escHtml(r.previous)}</div>` : '';
         const absent = ['failed', 'not_done', 'dry_run', 'skipped'].includes(r.result);
         const site = absent ? '<span class="fr-sub">—</span>'
@@ -108,8 +110,8 @@
             Object.keys(RESULTS).forEach(k => {
                 if (counts[k]) h += chip(k, RESULTS[k].label + ': ' + counts[k]);
             });
-            if (rep.forms_added) h += chip('form_added', 'Жанр добавлен: ' + rep.forms_added);
-            if (rep.forms_missing) h += chip('form_missing', 'Без жанра: ' + rep.forms_missing);
+            if (rep.forms_added) h += chip('form_added', 'Форма добавлена: ' + rep.forms_added);
+            if (rep.forms_missing) h += chip('form_missing', 'Без формы: ' + rep.forms_missing);
             h += '</div>';
         }
         h += '<div class="fr-actions">'

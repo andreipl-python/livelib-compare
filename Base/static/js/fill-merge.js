@@ -76,8 +76,9 @@ function _fmNewWork(r) {
     const name = (list, id) => (list.find(x => x[0] && x[0] === String(id || '')) || [])[1] || '';
     return [
         r.source_author ? 'автор ' + r.source_author : 'автор книги',
-        name(WORK_FORMS, r.work_form) || 'жанр не указан',
-        name(WORK_LANGS, r.work_lang)
+        name(WORK_FORMS, r.work_form) || 'форма не указана',
+        name(WORK_LANGS, r.work_lang),
+        r.orig_lang && 'оригинал: ' + r.orig_lang
     ].filter(Boolean).join(' · ');
 }
 
@@ -101,7 +102,7 @@ function _fmRowHtml(r) {
         + '<td>' + (r.kind === 'extra' ? '<span class="fr-sub">нет</span>' : _fmEsc(r.source_title) + pages(r.source_pages)) + '</td>'
         + '<td>' + site + '</td>'
         + '<td><span class="fr-badge fr-r-' + o.cls + '">' + (r.add_form && r.outcome === 'keep' ? 'Строка без изменений' : o.label) + '</span>'
-        + (r.add_form ? ' <span class="fr-badge fr-r-form_added" title="Жанр будет записан в карточку произведения на LiveLib">+ жанр: ' + _fmEsc(r.add_form) + '</span>' : '')
+        + (r.add_form ? ' <span class="fr-badge fr-r-form_added" title="Форма будет записана в карточку произведения на LiveLib">+ форма: ' + _fmEsc(r.add_form) + '</span>' : '')
         + (note ? '<div class="fr-sub">' + _fmEsc(note) + '</div>' : '')
         + (d ? '<label class="fm-check"><input type="checkbox" class="fm-dec" data-outcome="' + r.outcome + '" data-kind="' + d.kind + '" data-cid="' + _fmEsc(r.content_id) + '"' + (d.checked ? ' checked' : '') + '> ' + d.label + '</label>' : '')
         + '</td></tr>';
@@ -139,7 +140,7 @@ function showFillMergeOverlay() {
         const o = FILL_MERGE_OUTCOMES[k];
         if (o.cls !== 'check') html += chip(k, o.cls, o.label, count(r => r.outcome === k));
     });
-    html += chip('form', 'form_added', 'Добавится жанр', forms) + '</div>';
+    html += chip('form', 'form_added', 'Добавится форма', forms) + '</div>';
 
     html += '<div class="fm-scroll"><table class="fr-table"><thead><tr><th>№</th><th>В вашем списке</th><th>Сейчас на сайте</th><th>Что произойдёт</th></tr></thead><tbody>'
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'

@@ -1986,7 +1986,7 @@
   },
   {
    "key": "content_edit.work_edit_form",
-   "description": "Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением жанра",
+   "description": "Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением языка и формы",
    "risk": "high",
    "selectors": [
     {
@@ -2000,16 +2000,16 @@
    "uses": [
     {
      "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
-     "function": "add_work_form",
+     "function": "update_work_card",
      "lines": [
-      778
+      804
      ]
     }
    ]
   },
   {
    "key": "content_edit.work_edit_save_button",
-   "description": "Кнопка «Сохранить» формы правки произведения (дополнение жанра)",
+   "description": "Кнопка «Сохранить» формы правки произведения (язык и форма)",
    "risk": "high",
    "selectors": [
     {
@@ -2023,9 +2023,32 @@
    "uses": [
     {
      "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
-     "function": "add_work_form",
+     "function": "update_work_card",
      "lines": [
-      788
+      831
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.work_edit_language",
+   "description": "Список «Язык» формы правки произведения: признак того, что форма загрузилась",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#edit-form select[name='work[lang_alias]']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "update_work_card",
+     "lines": [
+      792
      ]
     }
    ]

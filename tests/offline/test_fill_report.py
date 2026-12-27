@@ -105,6 +105,13 @@ class SiteEditor:
             return False
         return self._add(title, str(7000 + self.next_cid), pages)
 
+    def update_work_card(self, work_id, **kwargs):
+        self.cards = getattr(self, "cards", [])
+        self.cards.append((work_id, kwargs))
+        return {"status": "saved", "detail": "", "lang": "Русский", "original": "Русский",
+                "form_status": "added" if kwargs["genre_id"] else "",
+                "form": "пьеса" if kwargs["genre_id"] else ""}
+
     def update_row_pages_in_place(self, cid, pages):
         for r in self.site:
             if r["content_id"] == cid:
@@ -254,29 +261,102 @@ def test_unconfirmed_suggestion_reaches_report():
     assert "_premod_unsure" not in accepted[0]
 
 
-# ── жанр произведений, у которых он на LiveLib не указан (27.12.2026) ──
+# ── карточки произведений: язык и форма (27.12.2026) ──
+
+@pytest.fixture(autouse=True)
+def card_store(tmp_path, monkeypatch):
+    from livelib_compare.infrastructure import work_card_store
+
+    store = work_card_store.WorkCardStore(str(tmp_path / "cards.json"))
+    monkeypatch.setattr(work_card_store, "get_work_card_store", lambda: store)
+    return store
+
 
 def _with_form(name, wid, form="7"):
     best = {"value": wid, "text": f"Николай Гумилёв. «{name}»"}
     return enrich_items_with_premod([_item(name)], [{"best_match": best, "add_form": form}])[0]
 
 
-def _form_editor(rows, outcome=("added", "пьеса")):
+def test_language_is_saved_for_linked_created_and_existing_works(fill):
+    editor = SiteEditor(
+        [_row("1", "Гондла", "556"), _row("2", "Заметки")],
+        search={"Капитаны": {"value": "555", "text": "Гумилёв. «Капитаны»"}},
+    )
+    report = fill(editor, [
+        _item("Гондла", work_id="556"), _item("Заметки", is_text=True),
+        _item("Капитаны", work_lang="ru"),
+        _item("Ночь", is_new_work=True, work_lang="be", translator="Иванов"),
+    ])
+    # у созданного номер берётся с сайта; текст карточки не имеет
+    assert [c[0] for c in editor.cards] == ["556", "555", "7901"]
+    created = editor.cards[2][1]
+    assert created["lang"] == "be" and created["translated"] is True
+    assert (report["cards_saved"], report["cards_total"]) == (3, 3)
+    # успех строки не засоряет
+    assert all("язык" not in r["note"] for r in report["rows"])
+
+
+def test_existing_works_are_saved_once_per_book_but_linked_always(fill):
+    rows = [_row("1", "Гондла", "556")]
+    first = SiteEditor(rows)
+    fill(first, [_item("Гондла", work_id="556")])
+    assert [c[0] for c in first.cards] == ["556"]
+    second = SiteEditor(rows, search={"Капитаны": {"value": "555", "text": "x"}})
+    fill(second, [_item("Гондла", work_id="556"), _item("Капитаны")])
+    assert [c[0] for c in second.cards] == ["555"]
+
+
+def test_language_is_saved_in_update_and_copy(fill):
+    editor = SiteEditor([_row("1", "Гондла", "556")])
+    fill(editor, [_item("Гондла", work_id="556")], worker="run_update_content")
+    assert [c[0] for c in editor.cards] == ["556"]
+
+
+def test_card_failure_is_visible_and_repeated_failures_stop(fill):
+    rows = [_row(str(i), f"Пьеса {i}", str(550 + i)) for i in range(1, 7)]
     editor = SiteEditor(rows)
-    editor.form_calls = []
+    calls = []
 
-    def add_work_form(work_id, genre_id, dry_run=False):
-        editor.form_calls.append((work_id, genre_id, dry_run))
-        return outcome
+    def fail(work_id, **_kw):
+        calls.append(work_id)
+        return {"status": "failed", "detail": "нет прав"}
 
-    editor.add_work_form = add_work_form
-    return editor
+    editor.update_work_card = fail
+    report = fill(editor, [_item(r["title"], work_id=r["work_id"]) for r in rows])
+    assert len(calls) == 3
+    assert report["cards_saved"] == 0 and report["cards_total"] == 6
+    assert all(r["attention"] for r in report["rows"])
+    assert "нет прав" in report["rows"][0]["note"]
 
 
-def test_missing_form_is_added_to_already_linked_work(fill):
-    editor = _form_editor([_row("1", "Игра", "555"), _row("2", "Гондла", "556")])
+def test_translation_without_original_language_is_noted(fill):
+    editor = SiteEditor([_row("1", "Кот", "556")])
+    editor.update_work_card = lambda work_id, **kw: {
+        "status": "saved", "detail": "", "lang": "Русский", "original": "",
+        "form_status": "", "form": "",
+    }
+    report = fill(editor, [_item("Кот", work_id="556", translator="В. Левик")])
+    row = report["rows"][0]
+    assert report["originals_missing"] == 1
+    assert "язык оригинала" in row["note"] and not row["attention"]
+
+
+def test_test_mode_does_not_count_or_remember_cards(fill, monkeypatch, card_store):
+    editor = SiteEditor([_row("1", "Гондла", "556")])
+    seen = []
+    editor.update_work_card = lambda work_id, **kw: seen.append(kw["dry_run"]) or {
+        "status": "dry_run", "lang": "Русский", "original": "Русский",
+    }
+    monkeypatch.setattr(content_workflows, "_new_work_test_mode", lambda: True)
+    report = fill(editor, [_item("Гондла", work_id="556")])
+    assert seen == [True] and report["cards_total"] == 0 and report["attention"] == 0
+    assert card_store.saved_works(BOOK) == set()
+
+
+def test_missing_form_is_added_with_language_in_one_visit(fill):
+    editor = SiteEditor([_row("1", "Игра", "555"), _row("2", "Гондла", "556")])
     report = fill(editor, [_with_form("Игра", "555"), _item("Гондла", work_id="556")])
-    assert editor.form_calls == [("555", "7", False)]
+    assert [(c[0], c[1]["genre_id"]) for c in editor.cards] == [("555", "7"), ("556", "")]
     game, gondla = report["rows"]
     assert (game["form"], game["form_status"], game["form_missing"]) == ("пьеса", "added", False)
     assert gondla["form_missing"]
@@ -284,17 +364,11 @@ def test_missing_form_is_added_to_already_linked_work(fill):
     assert report["contents_url"] == "https://www.livelib.ru/book/1002971761/contents"
 
 
-def test_form_failure_is_visible(fill):
-    editor = _form_editor([_row("1", "Игра", "555")], ("failed", "нет прав"))
-    row = fill(editor, [_with_form("Игра", "555")])["rows"][0]
-    assert row["attention"] and "нет прав" in row["note"] and row["form_missing"]
-
-
 def test_form_not_written_to_a_different_work(fill):
-    """На сайте строка привязана к другому произведению — его жанр не трогаем."""
-    editor = _form_editor([_row("1", "Игра", "999")])
+    """На сайте строка привязана к другому произведению — его форму не трогаем."""
+    editor = SiteEditor([_row("1", "Игра", "999")])
     fill(editor, [_with_form("Игра", "555")])
-    assert ("999", "7", False) not in editor.form_calls
+    assert all(c[1]["genre_id"] == "" for c in editor.cards if c[0] == "999")
 
 
 def test_form_is_not_carried_for_new_works_or_unknown_ids():
@@ -323,3 +397,45 @@ def test_form_labels_match_frontend():
     block = js[js.index("const WORK_FORMS=["):]
     block = block[:block.index("];")]
     assert dict(re.findall(r"\['(\d+)','([^']+)'\]", block)) == WORK_FORM_LABELS
+
+
+# ── язык оригинала у переводов (27.12.2026) ──
+
+
+def test_original_language_choice_reaches_card(fill):
+    editor = SiteEditor([_row("1", "Сустрэча", "556"), _row("2", "Кот", "557")])
+    fill(editor, [
+        _item("Сустрэча", work_id="556", translator="Иванов", work_lang="ru",
+              orig_lang="be", _orig_touched=True),
+        _item("Кот", work_id="557", translator="В. Левик", work_lang="ru", orig_lang="fr"),
+    ])
+    chosen, suggested = (c[1] for c in editor.cards)
+    assert (chosen["lang"], chosen["original"], chosen["force_original"]) == ("ru", "be", True)
+    assert (suggested["original"], suggested["force_original"]) == ("fr", False)
+
+
+def test_card_without_original_is_retried_and_manual_choice_resaves(fill, card_store):
+    rows = [_row("1", "Кот", "556")]
+    editor = SiteEditor(rows)
+    editor.update_work_card = lambda work_id, **kw: {"status": "saved", "lang": "Русский", "original": ""}
+    fill(editor, [_item("Кот", work_id="556", translator="В. Левик")])
+    assert card_store.saved_works(BOOK) == set()
+    done = SiteEditor(rows)
+    item = _item("Кот", work_id="556", translator="В. Левик", orig_lang="fr")
+    fill(done, [item])
+    assert len(done.cards) == 1 and card_store.saved_works(BOOK) == {"556"}
+    again = SiteEditor(rows)
+    fill(again, [item])
+    assert not hasattr(again, "cards")
+    fill(again, [{**item, "orig_lang": "en", "_orig_touched": True}])
+    assert len(again.cards) == 1
+
+
+def test_language_change_is_shown_in_report(fill):
+    editor = SiteEditor([_row("1", "Кот", "556")])
+    editor.update_work_card = lambda work_id, **kw: {
+        "status": "saved", "lang": "Русский", "original": "Французский",
+        "changes": ["язык оригинала изменён: Русский → Французский"],
+    }
+    row = fill(editor, [_item("Кот", work_id="556")])["rows"][0]
+    assert "изменён" in row["note"] and not row["attention"]
