@@ -111,6 +111,7 @@
                 if (counts[k]) h += chip(k, RESULTS[k].label + ': ' + counts[k]);
             });
             if (rep.forms_added) h += chip('form_added', 'Форма добавлена: ' + rep.forms_added);
+            if (rep.authors_changed) h += chip('form_added', 'Автор изменён: ' + rep.authors_changed);
             if (rep.forms_missing) h += chip('form_missing', 'Без формы: ' + rep.forms_missing);
             h += '</div>';
         }

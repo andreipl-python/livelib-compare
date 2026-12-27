@@ -169,6 +169,9 @@ def build_fill_badge_rows(plan):
             "match_text": item.flags.get("_premod_text", ""),
             "add_form": "" if _is_linked_elsewhere(item, row)
             else WORK_FORM_LABELS.get(item.flags.get("_add_form", ""), ""),
+            # ручное написание автора будет сверено с карточкой произведения:
+            # при расхождении автор заменяется по алгоритму архивариуса
+            "author_check": item.flags.get("author", "") if item.flags.get("_author_touched") else "",
             "title_differs": bool(row) and (
                 normalize_title_for_match(item.search_title) != normalize_title_for_match(row.title)
             ),

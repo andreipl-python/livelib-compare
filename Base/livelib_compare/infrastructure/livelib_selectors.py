@@ -435,6 +435,24 @@ REGISTRY = {
         risk='high',
         variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form select[name='work[lang_alias]']"}]),
     ),
+    'content_edit.setauthors_rows': SelectorEntry(
+        key='content_edit.setauthors_rows',
+        description='Строки авторов на /book/<id>/setauthors: id ряда book-author-<id>-inforow / edition-author-<id>-inforow определяет тип привязки, ссылка — отображаемое имя, hidden real-name — каноническое имя записи',
+        risk='high',
+        variants=_v([{"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "[id$=-inforow]"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[id*=author-name-], a[href*='/author/']:not(.arow-avatar)"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "input[id$=real-name], input[id*=real-name]"}]),
+    ),
+    'content_edit.setauthors_search': SelectorEntry(
+        key='content_edit.setauthors_search',
+        description='Поиск авторской записи на setauthors: поле имени и кнопка «Искать»; результаты — блоки found-author-<id> либо текст «Авторы не найдены»',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#input-search-book"}, {"kind": "direct", "methods": ["locator"], "value": "#btn-search-new"}, {"kind": "embedded_js", "methods": ["querySelectorAll"], "value": "[id^=author-name-found-]"}, {"kind": "embedded_js", "methods": ["getElementById"], "value": "real-name-found-"}]),
+    ),
+    'content_edit.setauthors_add_button': SelectorEntry(
+        key='content_edit.setauthors_add_button',
+        description='Кнопка «Добавить» найденной авторской записи — вызов author_add_to_book; тип привязки по умолчанию «для всей связки»',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#found-author-{dynamic} a[onclick*='author_add_to_book']"}]),
+    ),
 }
 
 

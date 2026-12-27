@@ -119,7 +119,7 @@ def _merge_preview():
     rows = [row(1, "———ПЬЕСЫ———"), row(2, "Игра (Драматическая сцена)", "10", "28-32"), row(3, "Гондла", "11", "100-160"),
             row(4, "Актеон"), row(5, "Дитя Аллаха (Арабская сказка)", "12"), row(6, "Красота Морни"), row(7, "Заметки", "13"),
             row(8, "Шквал море", "14"), row(9, "Лишняя строка", "15"), row(10, "Жизнь Будды", "16", "285-288")]
-    items = [item("ПЬЕСЫ", is_separator=True), item("Игра", _premod_value="10", _add_form="7", pages="28-32"),
+    items = [item("ПЬЕСЫ", is_separator=True), item("Игра", _premod_value="10", _add_form="7", pages="28-32", _author_touched=True),
              item("Гондла", _premod_value="11", pages="101-161"),
              item("Актеон", _premod_value="20", _premod_text="Николай Гумилёв. «Актеон», пьеса"),
              item("Дитя Аллаха", _premod_value="21", _premod_text="Николай Гумилёв. «Дитя Аллаха», пьеса"),

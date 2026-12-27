@@ -119,6 +119,7 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
                     t["work_id"], lang=t["lang"], translated=t["translated"],
                     original=t["original"], genre_id=t["genre_id"],
                     force_lang=t["force_lang"], force_original=t["force_original"],
+                    author=t.get("author", ""), force_author=t.get("force_author", False),
                     dry_run=dry_run,
                 )
             except Exception as e:
@@ -143,6 +144,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
             + (form + outcome["form"] if form else "")
         )
     log_queue.put(f"[+] Язык сохранён: {report.cards_saved} из {report.cards_total}")
+    if report.authors_changed:
+        log_queue.put(f"[+] Автор изменён у {report.authors_changed} произведений")
 
 
 def _report_created(report, idx, editor, dry_run):

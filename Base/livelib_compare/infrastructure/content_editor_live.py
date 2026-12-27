@@ -752,9 +752,172 @@ class ContentEditor:
                     raise
         return False
 
+    @staticmethod
+    def _norm_author_name(name):
+        # сравнение имён авторов: регистр и лишние пробелы роли не играют,
+        # а ё/е играет — архивариус правит написание осмысленно
+        return " ".join((name or "").split()).lower()
+
+    def _read_setauthors(self, page):
+        """Авторы произведения на странице /book/<id>/setauthors.
+
+        [{id, scope, name, real}] — id авторской записи, scope привязки
+        (book — «для всей связки», edition — «только для этого
+        произведения»), name отображаемое в связке, real каноническое
+        имя записи (hidden real-name; у edition-строк он может не
+        совпадать с отображаемым — «Н.С. Гумилев (Николай Гумилёв)»).
+        """
+        return page.evaluate(
+            r"""() => [...document.querySelectorAll("[id$=-inforow]")]
+                .filter(r => /author/.test(r.id))
+                .map(r => {
+                    const m = r.id.match(/^(book|edition)-author-(\d+)-inforow$/) || ["", "book", ""];
+                    const a = r.querySelector("a[id*=author-name-], a[href*='/author/']:not(.arow-avatar)");
+                    const real = r.querySelector("input[id$=real-name], input[id*=real-name]");
+                    return {
+                        id: m[2],
+                        scope: m[1],
+                        name: a ? a.textContent.trim().replace(/\s+/g, " ") : "",
+                        real: real ? real.value.trim() : "",
+                    };
+                }).filter(x => x.name)"""
+        )
+
+    def replace_work_author(self, page, work_id, want, dry_run=False):
+        """Приводит авторов произведения к одной строке с именем `want`.
+
+        Алгоритм архивариуса (27.12.2026): целевое состояние — ровно одна
+        строка «для всей связки» с заданным написанием. Если такая строка
+        есть — остальные удаляются; если нет — запись ищется в каталоге
+        (совпадение точное, е/ё значимы) и добавляется, затем лишние строки
+        удаляются. Запись НЕ создаётся: автор не найден — эскалация
+        (`not_found`). Строки с чужой фамилией (соавторство, чужое
+        произведение) не трогаются — эскалация `multi`. Добавление всегда
+        идёт до удаления, чтобы произведение не осталось без автора.
+
+        Возвращает dict: status (same|replaced|not_found|multi|dry_run|failed),
+        old — прежние отображаемые имена через «; », detail.
+        """
+        result = {"status": "failed", "old": "", "detail": ""}
+        want_key = self._norm_author_name(want)
+        want_surname = (want_key.split()[-1] if want_key else "").replace("ё", "е")
+
+        def is_target(row):
+            return row["scope"] == "book" and self._norm_author_name(row["name"]) == want_key
+
+        def row_surname(row):
+            # фамилия для эскалации multi: е/ё не различаем — это вариант
+            # написания того же автора, а не чужой; строгое совпадение
+            # написания проверяется только при поиске записи в каталоге
+            base = self._norm_author_name(row["real"] or row["name"]).replace("ё", "е")
+            return base.split()[-1] if base else ""
+
+        try:
+            page.goto(
+                f"https://www.livelib.ru/book/{work_id}/setauthors",
+                timeout=45000, wait_until="domcontentloaded",
+            )
+            page.wait_for_selector("#input-search-book", timeout=15000)
+            rows = self._read_setauthors(page)
+            result["old"] = "; ".join(r["name"] for r in rows)
+            if len(rows) == 1 and is_target(rows[0]):
+                result["status"] = "same"
+                return result
+            if any(row_surname(r) and row_surname(r) != want_surname for r in rows):
+                result["status"] = "multi"
+                result["detail"] = "у произведения авторы с другими фамилиями"
+                return result
+
+            if not any(is_target(r) for r in rows):
+                # целевой строки нет — поиск записи в каталоге
+                page.locator("#input-search-book").fill(want)
+                page.locator("#btn-search-new").click()
+                try:
+                    page.wait_for_function(
+                        r"""() => document.querySelector("[id^=found-author-]")
+                            || (document.body.textContent.includes("Авторы не найдены"))""",
+                        timeout=10000,
+                    )
+                except Exception:
+                    pass
+                found_id = page.evaluate(
+                    r"""want => {
+                        const key = want.trim().replace(/\s+/g, " ").toLowerCase();
+                        for (const a of document.querySelectorAll("[id^=author-name-found-]")) {
+                            const id = a.id.replace("author-name-found-", "");
+                            const real = document.getElementById("real-name-found-" + id);
+                            const names = [a.textContent.trim().replace(/\s+/g, " ").toLowerCase()];
+                            if (real) names.push(real.value.trim().replace(/\s+/g, " ").toLowerCase());
+                            if (names.includes(key)) return id;
+                        }
+                        return "";
+                    }""",
+                    want,
+                )
+                if dry_run:
+                    result["status"] = "dry_run"
+                    result["detail"] = (
+                        f"запись найдена (id {found_id})" if found_id
+                        else "запись не найдена — эскалация"
+                    )
+                    return result
+                if not found_id:
+                    result["status"] = "not_found"
+                    result["detail"] = (
+                        f"авторская запись «{want}» не найдена в каталоге — "
+                        f"изменить автора невозможно"
+                    )
+                    return result
+                # добавление: тип привязки по умолчанию уже «для всей связки»
+                page.locator(
+                    f"#found-author-{found_id} a[onclick*='author_add_to_book']"
+                ).click()
+                page.wait_for_timeout(1800)
+                page.goto(
+                    f"https://www.livelib.ru/book/{work_id}/setauthors",
+                    timeout=45000, wait_until="domcontentloaded",
+                )
+                page.wait_for_timeout(800)
+                rows = self._read_setauthors(page)
+                if not any(is_target(r) for r in rows):
+                    result["detail"] = "автор не привязался"
+                    return result
+            elif dry_run:
+                result["status"] = "dry_run"
+                result["detail"] = "целевая строка есть, лишние будут удалены"
+                return result
+
+            # удаление нецелевых строк — только после того, как целевая есть
+            removed = []
+            for _ in range(len(rows) + 2):
+                rows = self._read_setauthors(page)
+                junk = [r for r in rows if not is_target(r)]
+                if not junk:
+                    break
+                r = junk[0]
+                page.evaluate(
+                    f"window.confirm = () => true; author_delete_from_book({r['id']}, {work_id}, '{r['scope']}')"
+                )
+                removed.append(r["name"])
+                page.wait_for_timeout(1500)
+                page.reload(timeout=45000, wait_until="domcontentloaded")
+                page.wait_for_timeout(800)
+            final = self._read_setauthors(page)
+            if len(final) == 1 and is_target(final[0]):
+                result["status"] = "replaced"
+            elif any(is_target(r) for r in final):
+                result["status"] = "replaced"
+                result["detail"] = "целевая строка есть, но остались лишние"
+            else:
+                result["detail"] = "после удаления целевая строка потеряна"
+        except Exception as e:
+            result["detail"] = str(e)[:150]
+        return result
+
     def update_work_card(
         self, work_id, lang="", translated=False, original="", genre_id="",
-        force_lang=False, force_original=False, dry_run=False,
+        force_lang=False, force_original=False, author="", force_author=False,
+        dry_run=False,
     ):
         """Пересохраняет карточку произведения с языком и языком оригинала.
 
@@ -767,9 +930,14 @@ class ContentEditor:
         произведения это тот же язык, а у перевода остаётся пустым: язык
         оригинала неизвестен. `genre_id` дополняет пустую форму.
 
+        `author` + `force_author` — ручное написание автора: оно сверяется
+        со связкой произведения, при расхождении автор заменяется или
+        создаётся (replace_work_author).
+
         Возвращает dict: status (saved|dry_run|failed), detail, lang, original —
         подписи языков, form_status (""|added|exists), form — подпись формы,
-        changes — что в языках стоит отметить в отчёте.
+        changes — что в языках стоит отметить в отчёте, author_status
+        (""|same|replaced|created|multi|dry_run|failed), author_old.
         Работает в отдельной вкладке, страница содержания остаётся на месте.
         """
         url = f"https://www.livelib.ru/work/edit/{work_id}"
@@ -786,7 +954,8 @@ class ContentEditor:
         }"""
         alert = []
         result = {"status": "failed", "detail": "", "lang": "", "original": "",
-                  "form_status": "", "form": "", "changes": []}
+                  "form_status": "", "form": "", "changes": [],
+                  "author_status": "", "author_old": ""}
         page = self.ctx.new_page()
 
         def _on_dialog(dialog):
@@ -863,8 +1032,21 @@ class ContentEditor:
             result["status"] = "saved"
         except Exception as e:
             result["detail"] = (alert[-1] if alert else str(e))[:150]
-        finally:
-            page.close()
+        # авторская связка — отдельная страница, и сбой языка не должен её
+        # отменять: замена автора пробуется всегда, когда заказана
+        if force_author and author.strip():
+            try:
+                ar = self.replace_work_author(page, work_id, author.strip(), dry_run=dry_run)
+                result["author_status"] = ar["status"]
+                result["author_old"] = ar["old"]
+                if ar["status"] == "replaced":
+                    result["changes"].append(f"автор изменён: {ar['old'] or '—'} → {author.strip()}")
+                elif ar["status"] in ("not_found", "multi", "failed"):
+                    result["author_detail"] = ar["detail"]
+            except Exception as e:
+                result["author_status"] = "failed"
+                result["author_detail"] = str(e)[:150]
+        page.close()
         return result
 
     # ── Search & Score ──

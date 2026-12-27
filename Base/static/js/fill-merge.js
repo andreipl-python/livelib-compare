@@ -103,6 +103,7 @@ function _fmRowHtml(r) {
         + '<td>' + site + '</td>'
         + '<td><span class="fr-badge fr-r-' + o.cls + '">' + (r.add_form && r.outcome === 'keep' ? 'Строка без изменений' : o.label) + '</span>'
         + (r.add_form ? ' <span class="fr-badge fr-r-form_added" title="Форма будет записана в карточку произведения на LiveLib">+ форма: ' + _fmEsc(r.add_form) + '</span>' : '')
+        + (r.author_check ? ' <span class="fr-badge fr-r-form_added" title="Написание автора сверится с карточкой произведения на LiveLib; при расхождении лишние строки авторов будут удалены, а заданная запись останется одна «для всей связки»">автор: ' + _fmEsc(r.author_check) + '</span>' : '')
         + (note ? '<div class="fr-sub">' + _fmEsc(note) + '</div>' : '')
         + (d ? '<label class="fm-check"><input type="checkbox" class="fm-dec" data-outcome="' + r.outcome + '" data-kind="' + d.kind + '" data-cid="' + _fmEsc(r.content_id) + '"' + (d.checked ? ' checked' : '') + '> ' + d.label + '</label>' : '')
         + '</td></tr>';
@@ -122,7 +123,7 @@ function showFillMergeOverlay() {
     const count = f => rows.filter(f).length;
     const existing = preview.existing_count || 0;
     const changes = count(_fmChanges), checks = count(r => (FILL_MERGE_OUTCOMES[r.outcome] || {}).cls === 'check');
-    const forms = count(r => r.add_form), extra = count(r => r.outcome === 'extra'), replaced = count(r => r.outcome === 'convert_new');
+    const forms = count(r => r.add_form), authors = count(r => r.author_check), extra = count(r => r.outcome === 'extra'), replaced = count(r => r.outcome === 'convert_new');
     const added = count(r => r.outcome.startsWith('add_'));
     const toggles = k => '<button class="link-btn" data-fm-all="' + k + '" data-on="1">отметить все</button><button class="link-btn" data-fm-all="' + k + '" data-on="">снять все</button>';
 
@@ -140,7 +141,7 @@ function showFillMergeOverlay() {
         const o = FILL_MERGE_OUTCOMES[k];
         if (o.cls !== 'check') html += chip(k, o.cls, o.label, count(r => r.outcome === k));
     });
-    html += chip('form', 'form_added', 'Добавится форма', forms) + '</div>';
+    html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + '</div>';
 
     html += '<div class="fm-scroll"><table class="fr-table"><thead><tr><th>№</th><th>В вашем списке</th><th>Сейчас на сайте</th><th>Что произойдёт</th></tr></thead><tbody>'
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'
