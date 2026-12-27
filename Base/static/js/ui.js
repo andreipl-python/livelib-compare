@@ -504,12 +504,14 @@ const dt={
     /* содержимое редактируемой ячейки: клик по ячейке открывает поле ввода */
     /* строка прозрачности нормализации: по какому автору идёт поиск и как —
        фильтром, в тексте запроса (nonfiction) или унаследован от раздела */
-    authorLine:function(it){
+    authorLine:function(it,extra){
         if(!it||!it.author)return '';
         let t='автор: '+escHtml(it.author);
         if(it.author_inherited==='book')t+=' · из книги';
         else if(it.author_inherited)t+=' · по разделу';
-        return '<div class="pm-author">'+t+'<span class="pen" aria-hidden="true">&#9998;</span></div>';
+        // extra — кнопка «применить вниз»: она внутри строки рядом с
+        // карандашом, чтобы не раздувать строку в высоту (27.12.2026)
+        return '<div class="pm-author">'+t+'<span class="pen" aria-hidden="true">&#9998;</span>'+(extra||'')+'</div>';
     },
     /* селекты формы и языка нового произведения: рисуются под строкой автора
        в ячейке поиска, видны только у типа «новое». inline onchange — по

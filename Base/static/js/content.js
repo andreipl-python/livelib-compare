@@ -187,10 +187,29 @@ function contentAuthorLine(it,i){
     // редактируемая строка автора в предпросмотре (21.12.2026): вложенный
     // data-action перекрывает редактирование названия ячейки. Пустое
     // значение при сохранении — «это не автор, а часть названия».
+    // Кнопка «вниз» здесь не инвалидирует ничего: поиск ещё не выполнялся
+    const down=(it.author||'').trim()
+        ?`<button class="tr-down" data-action="apply-author-down" data-arg="${i}" title="Применить этого автора всем произведениям ниже включая эту строку" aria-label="Применить этого автора всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`
+        :'';
     const inner=it.author
-        ?LLC.ui.dt.authorLine(it)
+        ?LLC.ui.dt.authorLine(it,down)
         :'<div class="pm-author" style="opacity:.45">автор: —<span class="pen" aria-hidden="true">&#9998;</span></div>';
     return `<span id="cnt-author-${i}" data-action="edit-author-item" data-arg="${i}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}</span>`;
+}
+function applyAuthorDown(idx){
+    // размножение автора вниз в предпросмотре — до поиска, поэтому никакой
+    // инвалидации: просто массовая правка, как у переводчика
+    const val=(contentNormalizedItems[idx]&&contentNormalizedItems[idx].author||'').trim();
+    if(!val)return;
+    contentNormalizedItems.forEach((it,j)=>{
+        if(j<idx)return;
+        const t=LLC.ui.dt.typeOf(it);
+        if(t!=='work'&&t!=='new')return;
+        if((it.author||'').trim()===val)return;
+        it.author=val;
+        delete it.author_inherited;
+    });
+    renderContentPreview();
 }
 function editAuthorItem(idx){
     const span=document.getElementById('cnt-author-'+idx);
@@ -309,6 +328,10 @@ LLC.bindings.register('apply-translator-down',(e,el)=>{
 });
 LLC.bindings.register('edit-pages',(e,el)=>editPages(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('edit-author-item',(e,el)=>editAuthorItem(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('apply-author-down',(e,el)=>{
+    e.stopPropagation();
+    applyAuthorDown(parseInt(el.dataset.arg,10));
+});
 LLC.bindings.register('toggle-translator-col-preview',()=>{showTranslatorColPreview=!showTranslatorColPreview;renderContentPreview()});
 LLC.bindings.register('insert-content-item',(e,el)=>insertContentItem(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('content-set-type',(e,el)=>changeContentType(parseInt(el.dataset.arg,10),el.dataset.arg2));

@@ -118,20 +118,19 @@ function premodAuthorLine(ci,idx){
     // вложенный data-action перекрывает редактирование названия ячейки.
     // Пустое значение при сохранении — сценарий «это не автор, а часть
     // названия»: каскад перепоискует без авторского фильтра.
-    const wrap=(inner,author)=>{
-        // кнопка «вниз» размножает автора на произведения ниже — типовая
-        // правка инициалов fantlab «Н. С. Гумилев» → «Николай Гумилёв»
-        // (27.12.2026); вложенный data-action перекрывает редактирование
-        const down=(author||'').trim()
-            ?`<button class="tr-down" data-action="premod-apply-author-down" data-arg="${idx}" title="Применить этого автора всем произведениям ниже, включая эту строку" aria-label="Применить этого автора всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`
-            :'';
-        return `<span id="premod-author-${idx}" data-action="premod-edit-author" data-arg="${idx}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}${down}</span>`;
-    };
-    if(ci&&ci.author)return wrap(LLC.ui.dt.authorLine(ci),ci.author);
+    // кнопка «вниз» размножает автора на произведения ниже — типовая
+    // правка инициалов fantlab «Н. С. Гумилев» → «Николай Гумилёв»
+    // (27.12.2026); вложенный data-action перекрывает редактирование
+    const down=(author)=>(author||'').trim()
+        ?`<button class="tr-down" data-action="premod-apply-author-down" data-arg="${idx}" title="Применить этого автора всем произведениям ниже, включая эту строку" aria-label="Применить этого автора всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`
+        :'';
+    const wrap=(inner)=>`<span id="premod-author-${idx}" data-action="premod-edit-author" data-arg="${idx}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}</span>`;
+    if(ci&&ci.author)return wrap(LLC.ui.dt.authorLine(ci,down(ci.author)));
     if(premodBookAuthors.length===1){
-        return wrap(LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'}),premodBookAuthors[0]);
+        const book=premodBookAuthors[0];
+        return wrap(LLC.ui.dt.authorLine({author:book,author_inherited:'book'},down(book)));
     }
-    return wrap('<div class="pm-author" style="opacity:.45">автор: —</div>','');
+    return wrap('<div class="pm-author" style="opacity:.45">автор: —</div>');
 }
 
 /* размножение автора вниз: ручное значение важнее унаследованного,
