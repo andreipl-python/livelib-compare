@@ -118,6 +118,11 @@ def _author_check(item, row):
     """
     if not item.flags.get("_author_touched"):
         return ""
+    # текст и разделители остаются текстом на сайте — карточки произведения
+    # у них нет, сверять нечего (флаг мог остаться от размножения «вниз»,
+    # сделанного до смены типа строки)
+    if item.flags.get("is_text") or item.flags.get("is_separator"):
+        return ""
     want = (item.flags.get("author") or "").strip()
     if not want:
         return ""

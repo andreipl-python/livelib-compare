@@ -170,3 +170,19 @@ def test_author_check_absent_without_manual_flag():
               "_premod_value": "10"}]
     br = build_fill_badge_rows(plan_smart_merge(items, rows))
     assert br[0]["author_check"] == ""
+
+
+def test_author_check_absent_for_text_rows():
+    """У текстовых строк нет карточки произведения — сверка автора
+    бессмысленна, даже если флаг ручной правки остался от размножения
+    «вниз», сделанного до смены типа строки (кейс 27.12.2026: «К списку
+    условных сокращений» и «Алфавитный указатель» показывали бейдж)."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    rows = [{"content_id": "1", "title": "Алфавитный указатель произведений",
+             "work_id": "", "pages": "518", "author": "", "is_section": True, "position": 1}]
+    items = [{"search_title": "Алфавитный указатель произведений",
+              "title": "Алфавитный указатель произведений", "author": "Николай Гумилев",
+              "_author_touched": True, "is_text": True, "pages": "518"}]
+    br = build_fill_badge_rows(plan_smart_merge(items, rows))
+    assert br[0]["author_check"] == ""
