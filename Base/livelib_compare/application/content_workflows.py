@@ -99,8 +99,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
     )
     if not targets:
         return
-    log_queue.put("\n[*] Сохраняю язык в карточках произведений...")
-    log_queue.put(f"[phase:cards] Язык и форма — {len(targets)} произведений")
+    log_queue.put("\n[*] Пересохраняю карточки произведений (язык, форма, автор)...")
+    log_queue.put(f"[phase:cards] Карточки произведений: язык, форма, автор — {len(targets)}")
     failures = 0
     for n, t in enumerate(targets, 1):
         if cancel_event.is_set():
@@ -137,13 +137,27 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         form = {"added": "; форма добавлена: ", "exists": "; форма уже указана: "}.get(
             outcome["form_status"], ""
         )
+        # авторский итог — в ту же строку: замена происходит в этом же
+        # сохранении, и журнал обязан показывать её честно, а не только
+        # язык; same молчит — написание совпадало, работы не было
+        author = ""
+        ar_status = outcome.get("author_status", "")
+        if ar_status == "replaced":
+            author = f"; автор изменён: {outcome.get('author_old') or '—'} → {t['author']}"
+        elif ar_status == "not_found":
+            author = "; [!] автор не изменён: запись не найдена в каталоге"
+        elif ar_status == "multi":
+            author = "; [!] автор не изменён: у произведения другие авторы"
+        elif ar_status == "failed":
+            author = f"; [!] автор не изменён: {outcome.get('author_detail', 'ошибка')[:80]}"
         log_queue.put(
             f"[{n}/{len(targets)}] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
             f"{t['title'][:60]} — язык: {outcome['lang'] or '—'}, "
             f"оригинал: {outcome['original'] or 'не указан (перевод)'}"
             + (form + outcome["form"] if form else "")
+            + author
         )
-    log_queue.put(f"[+] Язык сохранён: {report.cards_saved} из {report.cards_total}")
+    log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
         log_queue.put(f"[+] Автор изменён у {report.authors_changed} произведений")
 
