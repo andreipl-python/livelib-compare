@@ -117,13 +117,44 @@ function premodAuthorLine(ci,idx){
     // строка автора редактируема (21.12.2026): клик открывает поле ввода,
     // вложенный data-action перекрывает редактирование названия ячейки.
     // Пустое значение при сохранении — сценарий «это не автор, а часть
-    // названия»: каскад перепоискает без авторского фильтра.
-    const wrap=(inner)=>`<span id="premod-author-${idx}" data-action="premod-edit-author" data-arg="${idx}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}</span>`;
-    if(ci&&ci.author)return wrap(LLC.ui.dt.authorLine(ci));
+    // названия»: каскад перепоискует без авторского фильтра.
+    const wrap=(inner,author)=>{
+        // кнопка «вниз» размножает автора на произведения ниже — типовая
+        // правка инициалов fantlab «Н. С. Гумилев» → «Николай Гумилёв»
+        // (27.12.2026); вложенный data-action перекрывает редактирование
+        const down=(author||'').trim()
+            ?`<button class="tr-down" data-action="premod-apply-author-down" data-arg="${idx}" title="Применить этого автора всем произведениям ниже, включая эту строку" aria-label="Применить этого автора всем произведениям ниже">${LLC.ui.dt.icons.applyAll}</button>`
+            :'';
+        return `<span id="premod-author-${idx}" data-action="premod-edit-author" data-arg="${idx}" title="Изменить автора; пустое значение — это не автор, а часть названия" style="cursor:pointer;display:block">${inner}${down}</span>`;
+    };
+    if(ci&&ci.author)return wrap(LLC.ui.dt.authorLine(ci),ci.author);
     if(premodBookAuthors.length===1){
-        return wrap(LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'}));
+        return wrap(LLC.ui.dt.authorLine({author:premodBookAuthors[0],author_inherited:'book'}),premodBookAuthors[0]);
     }
-    return wrap('<div class="pm-author" style="opacity:.45">автор: —</div>');
+    return wrap('<div class="pm-author" style="opacity:.45">автор: —</div>','');
+}
+
+/* размножение автора вниз: ручное значение важнее унаследованного,
+   поэтому флаги наследования снимаются, а у строк с другим автором поиск
+   инвалидируется — каскад запросов опирается на автора */
+function premodApplyAuthorDown(idx){
+    const val=(contentNormalizedItems[idx]&&contentNormalizedItems[idx].author||'').trim();
+    if(!val)return;
+    contentNormalizedItems.forEach((ci,j)=>{
+        if(j<idx)return;
+        const r=premodSearchResults[j];
+        if(!ci||!r)return;
+        if(r.is_separator||r.is_text)return;
+        if(_premodNormCmp(ci.author||'')===_premodNormCmp(val))return;
+        ci.author=val;
+        delete ci.author_inherited;
+        r.searched=false;
+        r.best_match=null;
+        r.options=[];
+        r._manualPick=false;
+        premodChangedRows.add(j);
+    });
+    renderPremodResults();
 }
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
@@ -688,6 +719,10 @@ LLC.bindings.register('premod-apply-translator-down',(e,el)=>{
 });
 LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-author',(e,el)=>premodEditAuthor(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-apply-author-down',(e,el)=>{
+    e.stopPropagation();
+    premodApplyAuthorDown(parseInt(el.dataset.arg,10));
+});
 LLC.bindings.register('toggle-translator-col-premod',()=>{showTranslatorColPremod=!showTranslatorColPremod;renderPremodResults()});
 LLC.bindings.register('premod-insert-row',(e,el)=>premodInsertRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.dataset.arg,10)));
