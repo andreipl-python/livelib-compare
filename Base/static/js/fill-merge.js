@@ -83,7 +83,7 @@ function _fmNewWork(r) {
 }
 
 function _fmChanges(r) {
-    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form;
+    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check;
 }
 
 function _fmRowHtml(r) {
@@ -97,7 +97,7 @@ function _fmRowHtml(r) {
         : '<span class="fr-sub">нет</span>';
     const note = o.text(r);
     const d = FILL_MERGE_DECISIONS[r.outcome];
-    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (o.cls === 'check' ? ' check' : '') + (r.add_form ? ' form' : '');
+    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (o.cls === 'check' ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '');
     return '<tr data-tags="' + tags + '"><td class="fr-num">' + (r.src_index !== null ? r.src_index + 1 : '') + '</td>'
         + '<td>' + (r.kind === 'extra' ? '<span class="fr-sub">нет</span>' : _fmEsc(r.source_title) + pages(r.source_pages)) + '</td>'
         + '<td>' + site + '</td>'
@@ -129,7 +129,7 @@ function showFillMergeOverlay() {
 
     let html = '<div class="fm-title">Что изменится в книге</div>'
         + '<div class="fm-sub">В книге на сайте уже есть содержание, пунктов: ' + existing + '. В вашем списке: ' + (rows.length - extra) + '. Ничего не меняется, пока вы не нажмёте кнопку внизу.</div>';
-    if (!changes) html += '<div class="fm-box">Содержание на сайте уже совпадает с вашим списком. Добавлять и менять нечего, программа только проверит порядок строк.</div>';
+    if (!changes) html += '<div class="fm-box">Строки на сайте совпадают с вашим списком — добавлять и удалять нечего. Программа проверит порядок строк и пересохранит язык в карточках произведений, а где вы правили написание автора — сверит его с карточкой и поправит.</div>';
     // инцидент 23.12.2026: 9 замен прошли незамеченными в таблице на 65 строк
     if (replaced) html += '<div class="fm-box warn">Текстовых строк, которые заменятся новыми произведениями: <b>' + replaced + '</b>. На LiveLib появятся новые карточки. Если это комментарии, указатели или примечания, снимите галочки — строки останутся текстом.' + toggles('convert_new') + '</div>';
     if (extra) html += '<div class="fm-box">Есть на сайте, но нет в вашем списке: <b>' + extra + '</b>. Они останутся, если не отметить их для удаления.' + toggles('extra') + '</div>';
@@ -147,7 +147,7 @@ function showFillMergeOverlay() {
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'
         + '<div class="fm-foot"><span class="fm-total"></span>'
         + '<button class="btn fm-cancel" id="fill-merge-cancel" style="background:var(--surface3);color:var(--text)">Отмена</button>'
-        + '<button class="btn" id="fill-merge-confirm">' + (changes ? 'Заполнить книгу' : 'Проверить порядок') + '</button></div>';
+        + '<button class="btn" id="fill-merge-confirm">' + (changes ? 'Заполнить книгу' : 'Выполнить') + '</button></div>';
 
     card.innerHTML = html;
     overlay.appendChild(card);

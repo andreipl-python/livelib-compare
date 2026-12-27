@@ -754,9 +754,10 @@ class ContentEditor:
 
     @staticmethod
     def _norm_author_name(name):
-        # сравнение имён авторов: регистр и лишние пробелы роли не играют,
-        # а ё/е играет — архивариус правит написание осмысленно
-        return " ".join((name or "").split()).lower()
+        # сравнение имён авторов: регистр, лишние пробелы и е/ё роли не
+        # играют — поиск LiveLib их сам не различает, поэтому «Гумилев»
+        # и «Гумилёв» для сверки одно написание, а не повод для замены
+        return " ".join((name or "").split()).lower().replace("ё", "е")
 
     def _read_setauthors(self, page):
         """Авторы произведения на странице /book/<id>/setauthors.
@@ -800,7 +801,7 @@ class ContentEditor:
         """
         result = {"status": "failed", "old": "", "detail": ""}
         want_key = self._norm_author_name(want)
-        want_surname = (want_key.split()[-1] if want_key else "").replace("ё", "е")
+        want_surname = want_key.split()[-1] if want_key else ""
 
         def is_target(row):
             return row["scope"] == "book" and self._norm_author_name(row["name"]) == want_key
@@ -809,7 +810,7 @@ class ContentEditor:
             # фамилия для эскалации multi: е/ё не различаем — это вариант
             # написания того же автора, а не чужой; строгое совпадение
             # написания проверяется только при поиске записи в каталоге
-            base = self._norm_author_name(row["real"] or row["name"]).replace("ё", "е")
+            base = self._norm_author_name(row["real"] or row["name"])
             return base.split()[-1] if base else ""
 
         try:
@@ -842,12 +843,13 @@ class ContentEditor:
                     pass
                 found_id = page.evaluate(
                     r"""want => {
-                        const key = want.trim().replace(/\s+/g, " ").toLowerCase();
+                        const norm = x => x.trim().replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
+                        const key = norm(want);
                         for (const a of document.querySelectorAll("[id^=author-name-found-]")) {
                             const id = a.id.replace("author-name-found-", "");
                             const real = document.getElementById("real-name-found-" + id);
-                            const names = [a.textContent.trim().replace(/\s+/g, " ").toLowerCase()];
-                            if (real) names.push(real.value.trim().replace(/\s+/g, " ").toLowerCase());
+                            const names = [norm(a.textContent)];
+                            if (real) names.push(norm(real.value));
                             if (names.includes(key)) return id;
                         }
                         return "";

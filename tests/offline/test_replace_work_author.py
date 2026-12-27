@@ -61,9 +61,11 @@ class FakePage:
 
     # --- поведение сайта ---
     def run_search(self):
-        want = " ".join(self.search_query.split()).lower()
+        # серверный поиск LiveLib е/ё не различает — как и сверка
+        norm = lambda v: " ".join((v or "").split()).lower().replace("ё", "е")  # noqa: E731
+        want = norm(self.search_query)
         for name, aid in self.catalog.items():
-            if " ".join(name.split()).lower() == want:
+            if norm(name) == want:
                 self.found_id = aid
                 return
         self.found_id = ""
@@ -79,10 +81,11 @@ class FakePage:
         if "-inforow" in script:
             return [dict(r) for r in self.rows]
         if "author-name-found-" in script:
-            # поиск точного написания в каталоге — как JS на странице
-            want_key = " ".join((arg or "").split()).lower()
+            # поиск написания в каталоге — как JS на странице (е/ё не различает)
+            norm = lambda v: " ".join((v or "").split()).lower().replace("ё", "е")  # noqa: E731
+            want_key = norm(arg)
             for name, aid in self.catalog.items():
-                if " ".join(name.split()).lower() == want_key:
+                if norm(name) == want_key:
                     return aid
             return ""
         if "author_delete_from_book" in script:
@@ -154,14 +157,29 @@ def test_not_found_in_catalog_escalates_nothing_deleted():
     assert len(page.rows) == 1
 
 
-def test_yo_e_matching_is_strict():
-    # «Гумилев» без ё не совпадает с целевым «Гумилёв» — записи в каталоге нет
+def test_yo_e_not_distinguished():
+    # поиск LiveLib сам не различает е/ё: «Гумилев» и «Гумилёв» — одно
+    # написание, запись находится и привязывается, а не эскалируется
     page = FakePage(
         [{"id": "900", "scope": "book", "name": "Н. С. Гумилев", "real": "Н. С. Гумилев"}],
-        catalog={"Николай Гумилев": "111"},  # без ё — НЕ должно совпасть
+        catalog={"Николай Гумилев": "111"},
     )
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
-    assert r["status"] == "not_found"
+    assert r["status"] == "replaced"
+    assert len(page.rows) == 1
+    assert page.rows[0]["id"] == "111"
+
+
+def test_yo_variant_in_card_not_replaced_needlessly():
+    # в связке «Гумилёв», архивариус написал «Гумилев» — то же написание,
+    # целевая строка уже есть; лишние edition-строки всё равно чистятся
+    page = FakePage([
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв", "real": "Николай Гумилёв"},
+        {"id": "179873", "scope": "edition", "name": "Н.С. Гумилев (Николай Гумилёв)", "real": "Николай Гумилёв"},
+    ])
+    r = editor_no_init().replace_work_author(page, 555, "Николай Гумилев")
+    assert r["status"] == "replaced"
+    assert len(page.rows) == 1
 
 
 def test_foreign_surname_escalates_multi():
