@@ -231,6 +231,7 @@ runtime offline) → опционально portable ZIP (`--zip`).
 | `Base/static/js/content.js` | активный | content input/normalization/preview, drag&drop, copy fill |
 | `Base/static/js/premod.js` | активный | premod result editing перед fill |
 | `Base/static/js/edit-content.js` | активный | edit existing content + Update plan preview/confirmation |
+| `Base/static/js/fill-report.js` | активный | итоговый отчёт заполнения (`LLC.fillReport`): сводка-фильтр, строки со ссылками на произведения; данные собирает `application/fill_report.py` |
 | `Base/static/js/saved.js`, `favorites.js` | активный | saved/history/favorites UI |
 | `Base/static/js/settings.js` | активный | settings overlay, theme |
 | `Base/static/js/diagnostics.js` | активный | diagnostics/browser queue панель в settings shell |

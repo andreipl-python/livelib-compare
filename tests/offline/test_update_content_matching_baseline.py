@@ -205,13 +205,13 @@ def _match_summary(logs):
 # ── work_id matching ─────────────────────────────────────────────────────────
 
 
-def test_update_result_holder_only_execution_report_key(run_update):
-    """LLC-057: единственный additive ключ — путь к persisted execution report."""
+def test_update_result_holder_keys(run_update):
+    """Путь к сохранённому отчёту (LLC-057) и итоговый отчёт для интерфейса."""
     _, result_holder, _ = run_update(
         [_item("В дороге", work_id="123")],
         [_existing("В дороге", "1", work_id="123")],
     )
-    assert set(result_holder.keys()) == {"execution_report_path"}
+    assert set(result_holder.keys()) == {"execution_report_path", "fill_report"}
 
 
 def test_update_work_id_matches_even_when_titles_differ(run_update):

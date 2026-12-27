@@ -151,7 +151,8 @@ def enrich_items_with_premod(items, premod_results):
     """Переносит выбор премодерации в items через legacy keys (LLC-055).
 
     `_premod_value` — work_id выбранного пользователем варианта;
-    `_force_text` — пользовательский поиск не дал совпадения, добавлять текстом.
+    `_force_text` — пользовательский поиск не дал совпадения, добавлять текстом;
+    `_premod_unsure` — средний кандидат, не подтверждённый архивариусом.
     Возвращает новый list; исходные item dicts не мутируются.
     """
     final_items = []
@@ -163,6 +164,8 @@ def enrich_items_with_premod(items, premod_results):
                 if pr.get("best_match"):
                     fi["_premod_value"] = pr["best_match"].get("value", "")
                     fi["_premod_text"] = pr["best_match"].get("text", "")
+                    if pr["best_match"].get("suggested"):
+                        fi["_premod_unsure"] = True
                 if pr.get("searched") and not pr.get("best_match"):
                     fi["_force_text"] = True
         if fi.get("is_new_work"):
@@ -172,6 +175,7 @@ def enrich_items_with_premod(items, premod_results):
             # текст — при заполнении она всегда идёт в форму создания
             fi.pop("_premod_value", None)
             fi.pop("_premod_text", None)
+            fi.pop("_premod_unsure", None)
             fi.pop("_force_text", None)
         if not fi.get("_premod_value") and not fi.get("_force_text"):
             wid = fi.get("work_id", "")

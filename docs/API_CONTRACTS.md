@@ -47,11 +47,11 @@
 | `parse_edition` | `POST /parse` | `parsers.run_parser` | `editions`, `page_title` | — |
 | `parse_books` | `POST /parse_books` | `parsers.run_books_parser` | `editions`, `page_title` | — |
 | `parse_author` | `POST /parse_author` | `parsers.run_author_parser` | `books`, `author_name`, `source_url` | — |
-| `fill_content` | `POST /fill_content` | `content_editor.run_content_filler` | `added_works`, `added_text`, `skipped`, `failed`, `merge_report`, `execution_report_path` | merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it. |
+| `fill_content` | `POST /fill_content` | `content_editor.run_content_filler` | `added_works`, `added_text`, `skipped`, `failed`, `merge_report`, `execution_report_path`, `fill_report` | fill_report есть при любом исходе. merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it. |
 | `search_content` | `POST /search_content` | `content_editor.run_content_search` | `search_results`, `book_authors`, `book_title` | book_title — h1 страницы книги для ссылки в премодерации (23.12.2026) |
 | `load_content` | `POST /load_active_content` | `content_editor.run_load_content` | `items` | — |
-| `update_content` | `POST /update_content` | `content_editor.run_update_content` | `execution_report_path` | LLC-057: execution report (snapshot+фактические результаты delete/add/reorder) персистится в `%LOCALAPPDATA%/LiveLibCompare/content_snapshots/`; partial report пишется и при cancellation/error. |
-| `copy_content` | `POST /copy_content` | `livelib_compare.application.copy_content.CopyContentOrchestrator` (legacy wiring в `content_editor.run_copy_content`) | `added_works`, `added_text`, `skipped`, `failed`, `execution_report_path` | **DESTRUCTIVE:** заполнение target выполняется с `clear_existing=True` — существующее содержание книги-получателя полностью удаляется перед добавлением пунктов источника. Smart Merge bypassed, merge_report не формируется. Оркестрация разделена на порты чтения источника/заполнения target (LLC-054); пересмотр destructive semantics (preview/подтверждение) — отдельная задача. |
+| `update_content` | `POST /update_content` | `content_editor.run_update_content` | `execution_report_path`, `fill_report` | LLC-057: execution report (snapshot+фактические результаты delete/add/reorder) персистится в `%LOCALAPPDATA%/LiveLibCompare/content_snapshots/`; partial report пишется и при cancellation/error. |
+| `copy_content` | `POST /copy_content` | `livelib_compare.application.copy_content.CopyContentOrchestrator` (legacy wiring в `content_editor.run_copy_content`) | `added_works`, `added_text`, `skipped`, `failed`, `execution_report_path`, `fill_report` | **DESTRUCTIVE:** заполнение target выполняется с `clear_existing=True` — существующее содержание книги-получателя полностью удаляется перед добавлением пунктов источника. Smart Merge bypassed, merge_report не формируется. Оркестрация разделена на порты чтения источника/заполнения target (LLC-054); пересмотр destructive semantics (preview/подтверждение) — отдельная задача. |
 
 ## Shared shapes
 
@@ -107,6 +107,10 @@ Keys: `idx` (number zero-based), `search_title` (string), `is_separator` (boolea
 Keys: `search_title` (string), `title` (string), `is_separator` (boolean), `is_work` (boolean), `author` (string), `translator` (string), `work_id` (string), `full_text` (string), `pages` (string, optional), `score_title` (string), `original` (string), `is_text` (boolean, conditional)
 
 - parse_source_content() emits pages only for the JS DOM extraction path; BeautifulSoup fallback omits pages. run_load_content() then adds score_title/original/defaults and may add is_text.
+
+### `fill_report`
+
+Итоговый отчёт для интерфейса: фактический результат каждой строки, сверенный с сайтом (`application/fill_report.py`). Поля и значения — в `api_contracts.json`. `merge_report` ниже описывает решения плана и на экране больше не показывается.
 
 ### `merge_report`
 

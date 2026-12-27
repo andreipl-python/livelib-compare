@@ -1,0 +1,317 @@
+"""Итоговый отчёт заполнения содержания — по факту, а не по плану.
+
+`merge_report` описывает решения планировщика: строка, на которой случился
+сбой или которая ушла текстом вместо привязки, выглядит в нём «добавленной».
+Здесь собираются фактические результаты каждой строки, а в конце они
+сверяются с контрольным чтением страницы: оттуда же берутся номера только
+что созданных произведений для ссылок.
+
+Модуль не обращается к браузеру: строки сайта передаются снаружи.
+"""
+
+import re
+import time
+
+from livelib_compare.infrastructure.content_editor_live import (
+    _normalize_title_for_match,
+)
+
+WORK_URL = "https://www.livelib.ru/work/%s"
+
+# результаты, после которых строка обязана быть на сайте
+_ON_SITE = {"kept", "pages", "linked", "created", "text", "text_fallback", "separator"}
+# результаты, требующие внимания архивариуса сами по себе
+_ATTENTION = {"text_fallback", "failed", "not_done", "delete_failed"}
+
+
+def _norm_pages(value):
+    return re.sub(r"[–—]", "-", re.sub(r"\s+", "", str(value or "")))
+
+
+def _cid_order(row):
+    cid = str(row.get("content_id", ""))
+    return int(cid) if cid.isdigit() else 0
+
+
+class FillReport:
+    """Сборщик фактических результатов одного прогона."""
+
+    def __init__(self, workflow, items, book_url=""):
+        self.workflow = workflow
+        self.book_url = book_url
+        self.book_title = ""
+        self.stale_plan = False
+        self.error = ""
+        self.moved = 0
+        self.move_failed = 0
+        self.cleared = 0
+        self._started_at = time.time()
+        self._existing = []
+        # content_id → "" (удалена) либо текст ошибки удаления
+        self._removed = {}
+        self._rows = [self._make_row(it) for it in items or []]
+
+    @staticmethod
+    def _make_row(item):
+        if not isinstance(item, dict):
+            item = {"title": str(item), "search_title": str(item)}
+        search_title = (item.get("search_title") or "").strip()
+        title = (item.get("title") or "").strip() or search_title
+        if item.get("is_separator"):
+            kind = "separator"
+        elif item.get("is_text"):
+            kind = "text"
+        else:
+            kind = "work"
+        return {
+            "kind": kind,
+            "result": "",
+            "source": (item.get("original") or "").strip() or title,
+            "title": title,
+            "author": (item.get("author") or "").strip(),
+            "work_id": "",
+            "pages": item.get("pages", "") or "",
+            "old_pages": "",
+            "previous": "",
+            "notes": [],
+            "attention": False,
+            "confirmed": None,
+            "_search_title": search_title,
+            "_unsure": bool(item.get("_premod_unsure")),
+            "_matched": None,
+            "_started": False,
+        }
+
+    # ── ход выполнения ──
+
+    def set_existing(self, rows):
+        self._existing = list(rows or [])
+
+    def match(self, idx, existing_row):
+        """Строка источника соответствует уже существующей строке сайта."""
+        self._rows[idx]["_matched"] = existing_row
+
+    def start(self, idx):
+        self._rows[idx]["_started"] = True
+
+    def done(self, idx, result, note="", work_id="", title="", attention=False):
+        row = self._rows[idx]
+        row["_started"] = True
+        row["result"] = result
+        if work_id:
+            row["work_id"] = str(work_id)
+        if title:
+            row["title"] = title
+        self.note(idx, note, attention)
+
+    def text_done(self, idx, added, fallback_reason=""):
+        """Итог `add_as_text`: False — сайт ответил «уже в содержании»."""
+        if not added:
+            self.done(
+                idx, "skipped", "сайт ответил, что такой пункт уже есть в содержании",
+                attention=True,
+            )
+        elif fallback_reason:
+            self.done(idx, "text_fallback", fallback_reason)
+        else:
+            self.done(idx, "text")
+
+    def note(self, idx, text, attention=False):
+        row = self._rows[idx]
+        if text:
+            row["notes"].append(text)
+        row["attention"] = row["attention"] or attention
+
+    def removed(self, existing_row, error=""):
+        """Строка сайта удалена (или не удалилась, если передан error)."""
+        self._removed[str(existing_row["content_id"])] = error
+
+    def has_activity(self):
+        """Дошло ли дело до строк: иначе сверять с сайтом нечего."""
+        return not self.stale_plan and (
+            bool(self._removed) or bool(self.cleared)
+            or any(row["_started"] for row in self._rows)
+        )
+
+    # ── итог ──
+
+    def _finish_rows(self, cancelled):
+        for row in self._rows:
+            if not row["result"] and row["_started"]:
+                row["result"] = "failed"
+            elif not row["result"]:
+                row["result"] = "not_done"
+                row["notes"].append(
+                    "остановлено раньше, чем дошла очередь" if cancelled
+                    else "до этой строки дело не дошло"
+                )
+            if row["result"] == "failed" and not row["notes"]:
+                row["notes"].append("причина — в журнале выше")
+            if row["_matched"]:
+                self._describe_matched(row)
+            if row["result"] == "linked" and row["_unsure"]:
+                row["notes"].append("среднее совпадение, при проверке не подтверждено")
+                row["attention"] = True
+            if row["result"] in _ATTENTION:
+                row["attention"] = True
+
+    def _describe_matched(self, row):
+        """Что стало со строкой, которая была на сайте до заполнения."""
+        old, result = row["_matched"], row["result"]
+        if result in ("kept", "pages"):
+            row["title"] = old.get("title") or row["title"]
+            row["author"] = old.get("author") or row["author"]
+            row["work_id"] = str(old.get("work_id") or "")
+            if result == "pages":
+                row["old_pages"] = _norm_pages(old.get("pages"))
+            elif row["kind"] == "work" and not row["work_id"]:
+                row["notes"].append("на сайте записано текстом, без ссылки на произведение")
+            return
+        removal = self._removed.get(str(old["content_id"]))
+        if result in ("failed", "not_done"):
+            row["notes"].append(
+                f"прежняя строка «{old.get('title', '')}» "
+                + ("уже удалена с сайта" if removal == "" else "осталась на сайте")
+            )
+        elif result in ("linked", "created") and not old.get("work_id"):
+            row["previous"] = old.get("title", "")
+        if removal:
+            row["notes"].append(f"прежняя строка не удалена: {removal}")
+            row["attention"] = True
+
+    def _find_site_row(self, row, by_cid, fresh, used):
+        """Строка сайта для результата. Нестрогого сопоставления нет намеренно:
+        ссылка на чужое произведение хуже, чем отсутствие ссылки."""
+        if row["_matched"] and row["result"] in ("kept", "pages"):
+            return by_cid.get(str(row["_matched"]["content_id"]))
+        candidates = [site for site in fresh if site["content_id"] not in used]
+        if row["result"] == "linked" and row["work_id"]:
+            return next(
+                (s for s in candidates if str(s.get("work_id") or "") == row["work_id"]), None
+            )
+        wanted = {
+            _normalize_title_for_match(t) for t in (row["title"], row["_search_title"])
+        } - {""}
+        wants_work = row["result"] in ("created", "linked")
+        return next(
+            (
+                s for s in candidates
+                if bool(s.get("work_id")) == wants_work
+                and _normalize_title_for_match(s.get("title") or "") in wanted
+            ),
+            None,
+        )
+
+    def _verify(self, site_rows):
+        by_cid = {str(r["content_id"]): r for r in site_rows}
+        old_cids = {str(r["content_id"]) for r in self._existing}
+        # новые строки в порядке создания: одноимённые разбираются по очереди
+        fresh = sorted(
+            (r for r in site_rows if str(r["content_id"]) not in old_cids), key=_cid_order
+        )
+        used = set()
+        for row in self._rows:
+            if row["result"] not in _ON_SITE:
+                continue
+            site = self._find_site_row(row, by_cid, fresh, used)
+            row["confirmed"] = site is not None
+            if site is None:
+                row["notes"].append("при контрольном чтении на сайте не найдено — проверьте")
+                row["attention"] = True
+                continue
+            used.add(site["content_id"])
+            row["title"] = site.get("title") or row["title"]
+            row["author"] = site.get("author") or row["author"]
+            row["work_id"] = str(site.get("work_id") or "")
+            want, have = _norm_pages(row["pages"]), _norm_pages(site.get("pages"))
+            if want and want != have:
+                row["notes"].append(
+                    f"страницы на сайте: {have or 'не указаны'}, в источнике: {want}"
+                )
+                # у нетронутой строки расхождение — решение архивариуса в плане
+                row["attention"] = row["attention"] or row["result"] != "kept"
+            row["pages"] = have
+
+    def _extra_row(self, existing_row):
+        error = self._removed.get(str(existing_row["content_id"]))
+        result = "extra" if error is None else ("delete_failed" if error else "deleted")
+        return {
+            "kind": "work" if existing_row.get("work_id") else "text",
+            "result": result,
+            "source": "",
+            "title": existing_row.get("title", ""),
+            "author": existing_row.get("author", "") or "",
+            "work_id": str(existing_row.get("work_id") or ""),
+            "pages": _norm_pages(existing_row.get("pages")),
+            "old_pages": "",
+            "previous": "",
+            "notes": [error] if error else [],
+            "attention": result in _ATTENTION,
+            "confirmed": None,
+        }
+
+    def _with_extras(self):
+        """Строки не из источника встают туда, где они стояли на сайте."""
+        index_by_cid = {
+            str(row["_matched"]["content_id"]): i
+            for i, row in enumerate(self._rows) if row["_matched"]
+        }
+        extras, last = {}, -1
+        for existing_row in self._existing:
+            cid = str(existing_row["content_id"])
+            if cid in index_by_cid:
+                last = index_by_cid[cid]
+            else:
+                extras.setdefault(last, []).append(self._extra_row(existing_row))
+        result = list(extras.get(-1, []))
+        for i, row in enumerate(self._rows):
+            result.append({k: v for k, v in row.items() if not k.startswith("_")})
+            result.extend(extras.get(i, []))
+        return result
+
+    def _status(self, cancelled, attention):
+        if self.stale_plan:
+            return "stale"
+        if cancelled:
+            return "cancelled"
+        if self.error:
+            return "failed"
+        if not self.has_activity():
+            return "not_started"
+        return "attention" if attention or self.move_failed else "ok"
+
+    def build(self, site_rows=None, cancelled=False):
+        """Готовый отчёт. Пустой site_rows — контрольное чтение не удалось."""
+        verified = bool(site_rows)
+        for site in site_rows or []:
+            # переход по ссылке удаления без ошибки ещё не значит, что удалено
+            if self._removed.get(str(site["content_id"])) == "":
+                self.removed(site, "после удаления строка всё ещё на сайте")
+        self._finish_rows(cancelled)
+        if verified:
+            self._verify(site_rows)
+        rows = self._with_extras()
+        counts = {}
+        for row in rows:
+            row["url"] = WORK_URL % row["work_id"] if row["work_id"].isdigit() else ""
+            row["note"] = "; ".join(row.pop("notes"))
+            counts[row["result"]] = counts.get(row["result"], 0) + 1
+        attention = sum(1 for row in rows if row["attention"])
+        active = self.has_activity()
+        return {
+            "status": self._status(cancelled, attention),
+            "workflow": self.workflow,
+            "book_url": self.book_url,
+            "book_title": self.book_title,
+            "was_empty": not self._existing and not self.cleared,
+            "error": self.error,
+            "duration_sec": int(time.time() - self._started_at),
+            "counts": counts if active else {},
+            "attention": attention if active else 0,
+            "cleared": self.cleared,
+            "moved": self.moved,
+            "move_failed": self.move_failed,
+            "verified": verified,
+            "site_total": len(site_rows) if verified else None,
+            "rows": rows if active else [],
+        }

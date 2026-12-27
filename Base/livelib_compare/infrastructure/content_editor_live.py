@@ -131,6 +131,9 @@ class ContentEditor:
         self._warned_mismatch_authors = set()
         self.book_title = ""
         self._last_alert = [None]
+        # для итогового отчёта: причина отказа и тревога последнего создания
+        self.last_refusal = ""
+        self.last_create_alert = ""
 
     # ── Lifecycle ──
 
@@ -552,7 +555,10 @@ class ContentEditor:
         включает скрытые секции формы — переход через клиентский JS сайта
         обязателен, а не cosmetic.
         """
+        self.last_refusal = ""
+        self.last_create_alert = ""
         if not (author or "").strip():
+            self.last_refusal = "не указан автор произведения"
             # пустой автор = гарантированный сбой связки или анонимное
             # произведение: в многоавторских сборниках без inline-автора
             # автора создания знать нельзя — отказ, пусть архивариус
@@ -613,6 +619,9 @@ class ContentEditor:
                 self.page.wait_for_timeout(200)
                 actual_author = author_inp.input_value()
                 if actual_author != author:
+                    self.last_refusal = (
+                        f"поле автора не приняло «{author}» — произведение не создано"
+                    )
                     self.log_queue.put(
                         f"  [!] ОТКАЗ: поле автора не приняло точное значение — "
                         f"ожидали {author!r}, в поле {actual_author!r}. "
@@ -709,6 +718,7 @@ class ContentEditor:
                 if self._last_alert[0]:
                     # любой alert при создании — отказ сайта (валидация формы,
                     # обязательность автора и т.п.): текст важен для разбора
+                    self.last_refusal = f"сайт не принял: {self._last_alert[0][:150]}"
                     self.log_queue.put(
                         f"  [!] Сайт не принял новое произведение: {self._last_alert[0][:150]}"
                     )
@@ -817,6 +827,10 @@ class ContentEditor:
                 return
             body = result["text"]
             if f"/author/{expected_id}" not in body:
+                self.last_create_alert = (
+                    "создано, но не привязано к автору книги — вероятно, "
+                    "появился лишний автор, исправьте на LiveLib"
+                )
                 self.log_queue.put(
                     f"  [!][!] КРИТИЧНО: произведение {title[:40]!r} создано, но "
                     f"НЕ привязано к автору книги (id {expected_id})! Вероятно, "

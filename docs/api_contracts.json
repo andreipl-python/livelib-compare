@@ -332,6 +332,46 @@
       "notes": [
         "The entire bundle is passed through centralized sanitizer again immediately before export."
       ]
+    },
+    "fill_report": {
+      "keys": {
+        "status": "ok|attention|cancelled|failed|stale|not_started",
+        "workflow": "fill|replace|update",
+        "book_url": "string",
+        "book_title": "string",
+        "was_empty": "boolean",
+        "error": "string",
+        "duration_sec": "number",
+        "counts": "object: result → number",
+        "attention": "number",
+        "cleared": "number",
+        "moved": "number",
+        "move_failed": "number",
+        "verified": "boolean — удалось ли контрольное чтение сайта",
+        "site_total": "number|null",
+        "rows": "array of fill_report_row"
+      },
+      "notes": [
+        "При копировании отчёта нет, если содержание книги-источника не прочиталось: до заполнения дело не дошло."
+      ]
+    },
+    "fill_report_row": {
+      "keys": {
+        "kind": "work|text|separator",
+        "result": "linked|created|pages|text|separator|kept|text_fallback|skipped|dry_run|extra|deleted|delete_failed|not_done|failed",
+        "source": "string",
+        "title": "string",
+        "author": "string",
+        "work_id": "string",
+        "url": "string — страница произведения или пусто",
+        "pages": "string",
+        "old_pages": "string",
+        "previous": "string",
+        "note": "string",
+        "attention": "boolean",
+        "confirmed": "boolean|null — найдена ли строка при контрольном чтении"
+      },
+      "notes": []
     }
   },
   "sse_contract": {
@@ -399,7 +439,8 @@
         "failed",
         "merge_report",
         "execution_report_path",
-        "stale_plan"
+        "stale_plan",
+        "fill_report"
       ],
       "result_shapes": {
         "added_works": "number",
@@ -408,7 +449,8 @@
         "failed": "number",
         "merge_report": "merge_report, optional",
         "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error",
-        "stale_plan": "bool, optional — состояние сайта изменилось после preview, execution остановлен"
+        "stale_plan": "bool, optional — состояние сайта изменилось после preview, execution остановлен",
+        "fill_report": "fill_report — фактический итог каждой строки, сверенный с сайтом; есть при любом исходе, записывается до __DONE__"
       },
       "notes": [
         "merge_report exists only in Smart Merge path. Direct filling and copy-with-clear paths omit it."
@@ -444,12 +486,14 @@
       "result_keys": [
         "stale_plan",
         "update_error",
-        "execution_report_path"
+        "execution_report_path",
+        "fill_report"
       ],
       "result_shapes": {
         "stale_plan": "true если состояние сайта изменилось после preview — execution остановлен (LLC-053)",
         "update_error": "'stale_plan' — машинный код причины остановки",
-        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error",
+        "fill_report": "fill_report — фактический итог каждой строки, сверенный с сайтом; есть при любом исходе, записывается до __DONE__"
       },
       "notes": [
         "stale_plan/update_error записываются только при confirmed-plan execution с несовпадением fingerprint; без confirmed_plan result keys отсутствуют (legacy contract)"
@@ -463,14 +507,16 @@
         "added_text",
         "skipped",
         "failed",
-        "execution_report_path"
+        "execution_report_path",
+        "fill_report"
       ],
       "result_shapes": {
         "added_works": "number",
         "added_text": "number",
         "skipped": "number",
         "failed": "number",
-        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error"
+        "execution_report_path": "string path to persisted execution report JSON (LLC-057); partial report при cancellation/error",
+        "fill_report": "fill_report — фактический итог каждой строки, сверенный с сайтом; есть при любом исходе, записывается до __DONE__"
       },
       "notes": [
         "run_copy_content delegates to run_content_filler(clear_existing=true); Smart Merge is bypassed, so merge_report is not produced for this task type."

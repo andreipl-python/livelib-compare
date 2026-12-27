@@ -17,6 +17,7 @@ from logging_system import log_info
 from parsers import parse_source_content
 from text_processing import score_content_option
 
+from livelib_compare.application.fill_report import FillReport
 from livelib_compare.infrastructure.content_editor_live import (
     ContentEditor,
     _clean_search_query,
@@ -34,10 +35,64 @@ def _log_booklink(log_queue, book_url, title):
     log_queue.put('[booklink] %s | %s' % (book_url, (title or '').strip() or book_url))
 
 
+def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
+    """Собирает итоговый отчёт и завершает задачу.
+
+    Отчёт записывается до `__DONE__`: интерфейс читает результаты сразу
+    после этого маркера. Сбой отчёта не должен портить само заполнение.
+    """
+    try:
+        report.book_url = getattr(editor, "book_url", "") or report.book_url
+        report.book_title = getattr(editor, "book_title", "") or ""
+        site_rows = None
+        if report.has_activity():
+            log_queue.put("[*] Сверяю результат с сайтом...")
+            try:
+                # перезагрузка — чтобы читать сохранённое, а не прежнюю разметку
+                editor.page.reload(timeout=15000)
+                editor._wait_page_ready(timeout=8000)
+            except Exception:
+                pass
+            try:
+                site_rows = editor.read_existing_rows()
+            except Exception as e:
+                log_queue.put(f"[!] Контрольное чтение не удалось: {e}")
+        result_holder["fill_report"] = report.build(site_rows, cancel_event.is_set())
+    except Exception as e:
+        log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
+    log_queue.put("__DONE__")
+
+
+def _report_created(report, idx, editor, dry_run):
+    """Итог создания произведения для отчёта."""
+    if dry_run:
+        report.done(idx, "dry_run", "тестовый режим: форма заполнена, но не сохранена")
+        return
+    alert = getattr(editor, "last_create_alert", "")
+    report.done(idx, "created", alert, attention=bool(alert))
+
+
+def _force_text_reason(item):
+    """Почему строка-произведение пишется текстом; пусто — текст и задуман."""
+    if isinstance(item, dict) and item.get("_force_text") and not item.get("is_text"):
+        return "совпадение не выбрано при проверке"
+    return ""
+
+
+def _not_saved_reason(ok):
+    """Причина отката в текст после `click_option_and_save`."""
+    if ok == "duplicate":
+        return "это произведение уже есть в содержании — повтор записан текстом"
+    return "сайт не сохранил привязку — привяжите вручную"
+
+
 def _smart_merge_content(
     editor, works, existing_rows, log_queue, cancel_event, result_holder,
-    merge_payload=None,
+    merge_payload=None, report=None,
 ):
+    if report is None:
+        report = FillReport("fill", works)
+    report.set_existing(existing_rows)
     # merge_payload — подтверждённые пользователем решения preview (LLC fill-merge
     # preview): state_fingerprint для stale-plan protection и overrides
     # delete_cids/skip_convert_cids/skip_pages_cids. None — поведение по умолчанию
@@ -64,7 +119,8 @@ def _smart_merge_content(
                 "заполнение остановлено, перестройте предпросмотр"
             )
             result_holder["stale_plan"] = True
-            log_queue.put("__DONE__")
+            report.stale_plan = True
+            _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
         log_queue.put("[+] Состояние сайта совпадает с подтверждённым планом")
 
@@ -168,6 +224,7 @@ def _smart_merge_content(
         log_queue.put(
             f"  [=] «{src_title[:40]}» ↔ «{matched['title'][:40]}»{confidence_note}"
         )
+        report.match(src_idx, matched)
         cid_str = str(matched["content_id"])
         if planned.action is MergeActionType.CONVERT and cid_str not in skip_convert_cids:
             actions.append(("convert", item, matched))
@@ -188,6 +245,7 @@ def _smart_merge_content(
                         f"  [ТЕСТ] «{src_title[:40]}» уже есть на сайте — "
                         "но в тестовом режиме прогоняю форму создания для проверки"
                     )
+                    report.match(src_idx, None)
                     actions.append(("add", item, None))
                 else:
                     log_queue.put(
@@ -197,9 +255,22 @@ def _smart_merge_content(
                         "сначала удалите её с сайта (или в плане), тогда строка "
                         "не совпадёт и создание выполнится"
                     )
+                    report.note(
+                        src_idx,
+                        "тип «новое», но строка уже есть на сайте — дубликат не создан",
+                    )
                     actions.append(("keep", item, matched))
             else:
                 actions.append(("keep", item, matched))
+
+    for src_idx, (action, _item, matched) in enumerate(actions):
+        if action != "keep":
+            continue
+        report.done(src_idx, "kept")
+        if str(matched["content_id"]) in skip_convert_cids:
+            report.note(src_idx, "замена текста на произведение отклонена в плане")
+        if str(matched["content_id"]) in skip_pages_cids:
+            report.note(src_idx, "обновление страниц отклонено в плане")
 
     extra_items = [er for er in existing_rows if er["content_id"] not in used_cids]
     extras_to_delete = [er for er in extra_items if str(er["content_id"]) in delete_cids]
@@ -232,7 +303,9 @@ def _smart_merge_content(
         # строк (idempotent resume: гиперссылка/текст остаются на месте, меняются
         # только страницы). Fallback на delete+re-add только если popup
         # редактирования не дал обновить поле.
-        replace_items = [(item, er) for a, item, er in actions if a == "replace"]
+        replace_items = [
+            (i, item, er) for i, (a, item, er) in enumerate(actions) if a == "replace"
+        ]
         replace_delete = []
         in_place_done = set()
         if replace_items:
@@ -240,11 +313,11 @@ def _smart_merge_content(
                 f"\n[*] Обновляю страницы у {len(replace_items)} пунктов (in-place)..."
             )
             updated = 0
-            for item, er in replace_items:
+            for src_idx, item, er in replace_items:
                 if cancel_event.is_set():
                     log_queue.put("[!] Отменено")
                     _persist_report()
-                    log_queue.put("__DONE__")
+                    _finish_fill(editor, report, log_queue, result_holder, cancel_event)
                     return
                 item_pages = item.get("pages", "") if isinstance(item, dict) else ""
                 log_queue.put(f"  [~] {er['title'][:60]} → стр. {item_pages}")
@@ -255,6 +328,7 @@ def _smart_merge_content(
                     ok = False
                 if ok:
                     updated += 1
+                    report.done(src_idx, "pages")
                     smart_merge_report["phases"]["delete"]["executed"].append(
                         {
                             "content_id": str(er["content_id"]),
@@ -267,6 +341,7 @@ def _smart_merge_content(
                     in_place_done.add(er["content_id"])
                 else:
                     replace_delete.append(er)
+                    report.note(src_idx, "страницы на месте не обновились — строка пересоздаётся")
             log_queue.put(f"[+] Обновлено на месте: {updated} из {len(replace_items)}")
             if replace_delete:
                 log_queue.put(
@@ -298,7 +373,7 @@ def _smart_merge_content(
                 if cancel_event.is_set():
                     log_queue.put("[!] Отменено")
                     _persist_report()
-                    log_queue.put("__DONE__")
+                    _finish_fill(editor, report, log_queue, result_holder, cancel_event)
                     return
                 try:
                     del_url = (
@@ -310,11 +385,13 @@ def _smart_merge_content(
                     )
                     editor.page.wait_for_timeout(1500)
                     deleted += 1
+                    report.removed(er)
                     smart_merge_report["phases"]["delete"]["executed"].append(
                         {"content_id": str(er["content_id"]), "title": er["title"][:120]}
                     )
                 except Exception as e:
                     log_queue.put(f"  [!] Ошибка удаления {er['content_id']}: {e}")
+                    report.removed(er, str(e)[:200])
                     smart_merge_report["phases"]["delete"]["failed"].append(
                         {"content_id": str(er["content_id"]), "error": str(e)[:200]}
                     )
@@ -388,7 +465,9 @@ def _smart_merge_content(
                 score_title = search_title
                 search_alt = ""
 
+            report.start(_pos)
             if not search_title:
+                report.done(_pos, "failed", "у пункта нет названия")
                 continue
 
             log_queue.put(f"[{add_i}/{len(items_to_add)}] {search_title[:60]}")
@@ -401,6 +480,7 @@ def _smart_merge_content(
                         # пустой разделитель писал на сайт голое «——————»
                         # (инцидент 23.12.2026, fantlab edition111455) — отказ
                         log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        report.done(_pos, "failed", "разделитель без текста")
                         failed += 1
                         try:
                             editor.close_popup()
@@ -410,10 +490,14 @@ def _smart_merge_content(
                     sep_name = sep_text if sep_text.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{sep_text}\u2014\u2014\u2014"
                     log_queue.put(f"  [Р] Разделитель: {sep_name[:80]}")
                     try:
-                        editor.add_as_text(sep_name, pages=item_pages)
+                        if editor.add_as_text(sep_name, pages=item_pages):
+                            report.done(_pos, "separator", title=sep_name)
+                        else:
+                            report.text_done(_pos, False)
                         added_text += 1
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(_pos, "failed", str(e2)[:200])
                         failed += 1
                         editor.close_popup()
                     continue
@@ -442,6 +526,7 @@ def _smart_merge_content(
                             "  [!] Новое произведение без автора — пропускаю; "
                             "произведение без автора невозможно"
                         )
+                        report.done(_pos, "failed", "новое произведение без автора — укажите автора")
                         failed += 1
                         editor.close_popup()
                         continue
@@ -458,6 +543,7 @@ def _smart_merge_content(
                             dry_run=dry_run_active,
                         ):
                             added_works += 1
+                            _report_created(report, _pos, editor, dry_run_active)
                             # конвертация в новое произведение: прежняя строка
                             # удаляется только ПОСЛЕ успешного создания —
                             # create-first, при неудаче создания строка осталась
@@ -488,6 +574,7 @@ def _smart_merge_content(
                                             wait_until="domcontentloaded",
                                         )
                                         editor.page.wait_for_timeout(1500)
+                                        report.removed(conv_row)
                                         smart_merge_report["phases"]["delete"]["executed"].append(
                                             {
                                                 "content_id": str(conv_row["content_id"]),
@@ -496,14 +583,17 @@ def _smart_merge_content(
                                             }
                                         )
                                     except Exception as e3:
+                                        report.removed(conv_row, str(e3)[:200])
                                         log_queue.put(
                                             f"  [!] Произведение создано, но прежняя "
                                             f"строка не удалена: {e3} — удалите вручную"
                                         )
                         else:
                             failed += 1
+                            report.done(_pos, "failed", getattr(editor, "last_refusal", ""))
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        report.done(_pos, "failed", str(e2)[:200])
                         failed += 1
                         try:
                             editor.close_popup()
@@ -518,9 +608,13 @@ def _smart_merge_content(
                             search_title, pages=item_pages, author=item_author
                         ):
                             added_text += 1
+                            report.text_done(_pos, True, _force_text_reason(item))
                             log_queue.put(f"  [T] Текстом: {search_title[:80]}")
+                        else:
+                            report.text_done(_pos, False)
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(_pos, "failed", str(e2)[:200])
                         failed += 1
                         editor.close_popup()
                     continue
@@ -574,6 +668,7 @@ def _smart_merge_content(
                         )
                         if ok is True:
                             added_works += 1
+                            report.done(_pos, "linked", work_id=item_work_id)
                             pages_info = f" стр.{item_pages}" if item_pages else ""
                             log_queue.put(
                                 f"  [+] work/{item_work_id} {search_title[:60]}{pages_info}"
@@ -585,13 +680,15 @@ def _smart_merge_content(
                                 "записываю текстом (привяжите вручную)"
                             )
                             try:
-                                editor.add_as_text(
+                                added = editor.add_as_text(
                                     search_title, pages=item_pages, author=item_author
                                 )
+                                report.text_done(_pos, added, _not_saved_reason(ok))
                                 added_text += 1
                                 log_queue.put(f"  [T] {search_title[:80]}")
                             except Exception as e2:
                                 log_queue.put(f"  [!] Ошибка: {e2}")
+                                report.done(_pos, "failed", str(e2)[:200])
                                 failed += 1
                                 editor.close_popup()
                     else:
@@ -601,13 +698,15 @@ def _smart_merge_content(
                         )
                         editor.ensure_add_popup()
                         try:
-                            editor.add_as_text(
+                            added = editor.add_as_text(
                                 search_title, pages=item_pages, author=item_author
                             )
+                            report.text_done(_pos, added, "произведение не нашлось в окне добавления — привяжите вручную")
                             added_text += 1
                             log_queue.put(f"  [T] {search_title[:80]}")
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
+                            report.done(_pos, "failed", str(e2)[:200])
                             failed += 1
                             editor.close_popup()
                 else:
@@ -633,6 +732,10 @@ def _smart_merge_content(
                         )
                         if ok is True:
                             added_works += 1
+                            report.done(
+                                _pos, "linked", work_id=best["value"],
+                                title=best.get("text", ""),
+                            )
                             pages_info = f" стр.{item_pages}" if item_pages else ""
                             log_queue.put(
                                 f"  [+] Привязано: {best.get('text', '')[:70]}{pages_info}"
@@ -640,33 +743,38 @@ def _smart_merge_content(
                         else:
                             # duplicate or not found — add as text, в том же popup
                             try:
-                                editor.add_as_text(
+                                added = editor.add_as_text(
                                     search_title, pages=item_pages, author=item_author
                                 )
+                                report.text_done(_pos, added, _not_saved_reason(ok))
                                 added_text += 1
                                 log_queue.put(
                                     f"  [T] Не привязалось — текстом: {search_title[:70]}"
                                 )
                             except Exception as e2:
                                 log_queue.put(f"  [!] Ошибка: {e2}")
+                                report.done(_pos, "failed", str(e2)[:200])
                                 failed += 1
                                 editor.close_popup()
                     else:
                         # No matching work found — add as text
                         editor.ensure_add_popup()
                         try:
-                            editor.add_as_text(
+                            added = editor.add_as_text(
                                 search_title, pages=item_pages, author=item_author
                             )
+                            report.text_done(_pos, added, "совпадений на LiveLib не найдено")
                             added_text += 1
                             log_queue.put(f"  [T] Не найдено — текстом: {search_title[:70]}")
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
+                            report.done(_pos, "failed", str(e2)[:200])
                             failed += 1
                             editor.close_popup()
 
             except Exception as e:
                 log_queue.put(f"  [!] Ошибка: {e}")
+                report.done(_pos, "failed", str(e)[:200])
                 failed += 1
                 try:
                     editor.close_popup()
@@ -797,7 +905,9 @@ def _smart_merge_content(
                     source.drag_to(target)
                     editor.page.wait_for_timeout(1000)
                     reorder_count += 1
+                    report.moved += 1
                 except Exception as e:
+                    report.move_failed += 1
                     log_queue.put(f"  [!] Ошибка перемещения: {e}")
 
             if reorder_count:
@@ -912,7 +1022,7 @@ def _smart_merge_content(
         f"Без изменений: {kept}, обновлено: {to_replace}, "
         f"добавлено: {to_add}, не в исходнике: {len(extra_items)}"
     )
-    log_queue.put("__DONE__")
+    _finish_fill(editor, report, log_queue, result_holder, cancel_event)
 
 
 def run_content_filler(
@@ -921,6 +1031,7 @@ def run_content_filler(
 ):
     """Automate filling book contents on LiveLib via visible browser."""
     editor = ContentEditor(book_url, log_queue, cancel_event)
+    report = FillReport("replace" if clear_existing else "fill", works, book_url)
     # LLC-057: destructive clear path протоколируется — report пишется в finally
     fill_report = {
         "workflow": "fill_content",
@@ -936,11 +1047,11 @@ def run_content_filler(
     }
     try:
         if not editor.start():
-            log_queue.put("__DONE__")
+            _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
         if not editor.open_edit_page():
-            log_queue.put("__DONE__")
+            _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
         # ── SMART MERGE: compare source with existing content ──
@@ -949,7 +1060,7 @@ def run_content_filler(
             if existing_rows:
                 _smart_merge_content(
                     editor, works, existing_rows, log_queue, cancel_event, result_holder,
-                    merge_payload=merge_payload,
+                    merge_payload=merge_payload, report=report,
                 )
                 editor.close()
                 return
@@ -997,6 +1108,7 @@ def run_content_filler(
                     except Exception:
                         break
             fill_report["phases"]["clear"]["executed_count"] = cleared
+            report.cleared = cleared
             if cleared:
                 log_queue.put(f"[+] Удалено {cleared} пунктов")
 
@@ -1047,7 +1159,9 @@ def run_content_filler(
                 premod_value = ""
                 force_text = False
 
+            report.start(idx - 1)
             if not search_title and not display_title:
+                report.done(idx - 1, "failed", "у пункта нет названия")
                 continue
 
             log_queue.put(f"[{idx}/{total}] {search_title or display_title}")
@@ -1060,6 +1174,7 @@ def run_content_filler(
                         # пустой разделитель писал на сайт голое «——————»
                         # (инцидент 23.12.2026, fantlab edition111455) — отказ
                         log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        report.done(idx - 1, "failed", "разделитель без текста")
                         failed += 1
                         try:
                             editor.close_popup()
@@ -1071,10 +1186,13 @@ def run_content_filler(
                     try:
                         if editor.add_as_text(sep_name, pages=item_pages):
                             added_text += 1
+                            report.done(idx - 1, "separator", title=sep_name)
                         else:
                             skipped += 1
+                            report.text_done(idx - 1, False)
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(idx - 1, "failed", str(e2)[:200])
                         failed += 1
                         try:
                             editor.close_popup()
@@ -1101,6 +1219,7 @@ def run_content_filler(
                             "  [!] Новое произведение без автора — пропускаю; "
                             "произведение без автора невозможно"
                         )
+                        report.done(idx - 1, "failed", "новое произведение без автора — укажите автора")
                         failed += 1
                         editor.close_popup()
                         continue
@@ -1117,10 +1236,13 @@ def run_content_filler(
                             dry_run=dry_run_active,
                         ):
                             added_works += 1
+                            _report_created(report, idx - 1, editor, dry_run_active)
                         else:
                             failed += 1
+                            report.done(idx - 1, "failed", getattr(editor, "last_refusal", ""))
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        report.done(idx - 1, "failed", str(e2)[:200])
                         failed += 1
                         try:
                             editor.close_popup()
@@ -1135,6 +1257,7 @@ def run_content_filler(
                             search_title, pages=item_pages, author=item_author
                         ):
                             added_text += 1
+                            report.text_done(idx - 1, True, _force_text_reason(item))
                             pages_info = f" стр.{item_pages}" if item_pages else ""
                             author_info = f" ({item_author})" if item_author else ""
                             log_queue.put(
@@ -1142,8 +1265,10 @@ def run_content_filler(
                             )
                         else:
                             skipped += 1
+                            report.text_done(idx - 1, False)
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(idx - 1, "failed", str(e2)[:200])
                         failed += 1
                         try:
                             editor.close_popup()
@@ -1153,6 +1278,7 @@ def run_content_filler(
 
                 found_work = False
                 item_skipped = False
+                text_reason = "совпадений на LiveLib не найдено"
 
                 # подтверждённый премодерацией вариант идёт прямым путём work_id:
                 # повторный поиск-скоринг в браузере мог бы выбрать другой
@@ -1208,19 +1334,22 @@ def run_content_filler(
                             if ok is True:
                                 found_work = True
                                 added_works += 1
+                                report.done(idx - 1, "linked", work_id=item_work_id)
                                 pages_info = f" стр.{item_pages}" if item_pages else ""
                                 log_queue.put(
                                     f"  [+] work/{item_work_id} {search_title[:60]}{pages_info}"
                                 )
                             else:
                                 # duplicate or not found — fall through to add_as_text
-                                pass
+                                text_reason = _not_saved_reason(ok)
                         else:
                             log_queue.put(
                                 f"  [-] work/{item_work_id} не найден в результатах"
                             )
+                            text_reason = "произведение не нашлось в окне добавления — привяжите вручную"
                     except Exception as e:
                         log_queue.put(f"  [!] Ошибка: {e}")
+                        text_reason = f"сбой при привязке: {str(e)[:150]}"
                         try:
                             editor.close_popup()
                         except Exception:
@@ -1234,11 +1363,14 @@ def run_content_filler(
                                 search_title, pages=item_pages, author=item_author
                             ):
                                 added_text += 1
+                                report.text_done(idx - 1, True, text_reason)
                                 log_queue.put(f"  [T] {search_title[:80]}")
                             else:
                                 skipped += 1
+                                report.text_done(idx - 1, False)
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
+                            report.done(idx - 1, "failed", str(e2)[:200])
                             failed += 1
                             try:
                                 editor.close_popup()
@@ -1272,11 +1404,15 @@ def run_content_filler(
                             if ok is True:
                                 found_work = True
                                 added_works += 1
+                                report.done(
+                                    idx - 1, "linked", work_id=best["value"],
+                                    title=best["text"],
+                                )
                                 pages_info = f" стр.{item_pages}" if item_pages else ""
                                 log_queue.put(f"  [+] {best['text'][:80]}{pages_info}")
                             else:
                                 # duplicate or not found — fall through to add_as_text
-                                pass
+                                text_reason = _not_saved_reason(ok)
                         elif options_list:
                             log_queue.put(
                                 f"  [-] {len(options_list)} вариантов, но нет совпадения"
@@ -1286,6 +1422,7 @@ def run_content_filler(
 
                     except Exception as e:
                         log_queue.put(f"  [!] Ошибка поиска: {e}")
+                        text_reason = f"сбой поиска: {str(e)[:150]}"
                         try:
                             editor.close_popup()
                         except Exception:
@@ -1298,11 +1435,14 @@ def run_content_filler(
                                 search_title, pages=item_pages, author=item_author
                             ):
                                 added_text += 1
+                                report.text_done(idx - 1, True, text_reason)
                                 log_queue.put(f"  [T] Не привязалось — текстом: {search_title[:70]}")
                             else:
                                 skipped += 1
+                                report.text_done(idx - 1, False)
                         except Exception as e2:
                             log_queue.put(f"  [!] Ошибка: {e2}")
+                            report.done(idx - 1, "failed", str(e2)[:200])
                             failed += 1
                             try:
                                 editor.close_popup()
@@ -1311,6 +1451,7 @@ def run_content_filler(
 
             except Exception as e:
                 log_queue.put(f"  [!] Ошибка: {e}")
+                report.done(idx - 1, "failed", str(e)[:200])
                 failed += 1
                 try:
                     editor.close_popup()
@@ -1334,13 +1475,14 @@ def run_content_filler(
             f"✅ Заполнение завершено\n"
             f"Произведений: {added_works}, текст: {added_text}, пропущено: {skipped}, ошибок: {failed}"
         )
-        log_queue.put("__DONE__")
+        _finish_fill(editor, report, log_queue, result_holder, cancel_event)
 
     except Exception as e:
         log_queue.put(f"\n[!] Критическая ошибка: {e}")
         fill_report["error"] = str(e)[:300]
+        report.error = str(e)[:300]
         send_telegram_notification(f"❌ Ошибка заполнения: {e}")
-        log_queue.put("__DONE__")
+        _finish_fill(editor, report, log_queue, result_holder, cancel_event)
     finally:
         # LLC-057: report destructive clear path — partial при cancellation/error
         if clear_existing:
@@ -1932,6 +2074,7 @@ def run_update_content(
     # LLC-057: execution report инициализируется до любых write operations;
     # finally пишет partial report даже при cancellation/error — выполненные
     # irreversible действия никогда не скрываются
+    report = FillReport("update", items, book_url)
     execution_report = {
         "workflow": "update_content",
         "book_url": book_url,
@@ -1946,16 +2089,17 @@ def run_update_content(
     }
     try:
         if not editor.start():
-            log_queue.put("__DONE__")
+            _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
         if not editor.open_edit_page():
-            log_queue.put("__DONE__")
+            _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
         # PHASE 1: Read existing rows
         log_queue.put("[*] Читаю текущее содержание на сайте...")
         existing_rows = editor.read_existing_rows()
+        report.set_existing(existing_rows)
         log_queue.put(f"[+] На сайте {len(existing_rows)} пунктов")
         for er in existing_rows:
             tag = "Р" if er["is_section"] else "П"
@@ -1996,8 +2140,9 @@ def run_update_content(
                     "execution остановлен до пересмотра"
                 )
                 result_holder["stale_plan"] = True
+                report.stale_plan = True
                 result_holder["update_error"] = "stale_plan"
-                log_queue.put("__DONE__")
+                _finish_fill(editor, report, log_queue, result_holder, cancel_event)
                 return
             log_queue.put("[+] Состояние сайта совпадает с подтверждённым планом")
             confirmed_delete_cids = {
@@ -2023,7 +2168,7 @@ def run_update_content(
         matched_content_ids = set()
         final_actions = []
 
-        for item in items:
+        for src_idx, item in enumerate(items):
             if isinstance(item, dict):
                 wid = item.get("work_id", "")
                 is_sep = item.get("is_separator", False)
@@ -2068,6 +2213,12 @@ def run_update_content(
                         f"  [!] «{search_title[:40]}» — тип «новое», но строка уже "
                         "есть на сайте: создание дубликата пропущено"
                     )
+                    report.note(
+                        src_idx,
+                        "тип «новое», но строка уже есть на сайте — дубликат не создан",
+                    )
+                report.match(src_idx, matched)
+                report.done(src_idx, "kept")
                 final_actions.append(("keep", item, matched))
             else:
                 final_actions.append(("add", item, None))
@@ -2104,7 +2255,7 @@ def run_update_content(
             for del_i, er in enumerate(to_delete, 1):
                 if cancel_event.is_set():
                     log_queue.put("\n[!] Отменено")
-                    log_queue.put("__DONE__")
+                    _finish_fill(editor, report, log_queue, result_holder, cancel_event)
                     return
                 try:
                     del_url = (
@@ -2116,11 +2267,13 @@ def run_update_content(
                     )
                     editor.page.wait_for_timeout(1500)
                     deleted += 1
+                    report.removed(er)
                     execution_report["phases"]["delete"]["executed"].append(
                         {"content_id": str(er["content_id"]), "title": er["title"][:120]}
                     )
                 except Exception as e:
                     log_queue.put(f"  [!] Ошибка удаления {er['content_id']}: {e}")
+                    report.removed(er, str(e)[:200])
                     execution_report["phases"]["delete"]["failed"].append(
                         {"content_id": str(er["content_id"]), "error": str(e)[:200]}
                     )
@@ -2192,7 +2345,9 @@ def run_update_content(
                 item_work_id = ""
                 item_pages = ""
 
+            report.start(final_pos)
             if not search_title and not display_title:
+                report.done(final_pos, "failed", "у пункта нет названия")
                 continue
 
             log_queue.put(f"[{add_i}/{len(items_to_add)}] Добавляю: {search_title[:60]}")
@@ -2206,6 +2361,7 @@ def run_update_content(
                         # пустой разделитель писал на сайт голое «——————»
                         # (инцидент 23.12.2026, fantlab edition111455) — отказ
                         log_queue.put("  [!] Разделитель без текста — пропускаю")
+                        report.done(final_pos, "failed", "разделитель без текста")
                         failed += 1
                         try:
                             editor.close_popup()
@@ -2215,13 +2371,17 @@ def run_update_content(
                     sep_name = sep_text if sep_text.startswith("\u2014\u2014\u2014") else f"\u2014\u2014\u2014{sep_text}\u2014\u2014\u2014"
                     log_queue.put(f"  [Р] Разделитель: {sep_name[:80]}")
                     try:
-                        editor.add_as_text(sep_name, pages=item_pages)
+                        if editor.add_as_text(sep_name, pages=item_pages):
+                            report.done(final_pos, "separator", title=sep_name)
+                        else:
+                            report.text_done(final_pos, False)
                         added_text += 1
                         execution_report["phases"]["add"]["executed"].append(
                             {"title": search_title[:120], "as": "separator"}
                         )
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(final_pos, "failed", str(e2)[:200])
                         failed += 1
                         execution_report["phases"]["add"]["failed"].append(
                             {"title": search_title[:120], "error": str(e2)[:200]}
@@ -2256,10 +2416,12 @@ def run_update_content(
                             "  [!] Новое произведение без автора — пропускаю; "
                             "произведение без автора невозможно"
                         )
+                        report.done(final_pos, "failed", "новое произведение без автора — укажите автора")
                         failed += 1
                         editor.close_popup()
                         continue
                     try:
+                        dry_run_active = _new_work_test_mode()
                         if editor.create_new_work(
                             item.get("title", "").strip() or search_title,
                             create_author,
@@ -2268,19 +2430,22 @@ def run_update_content(
 
                             lang_alias=item.get("work_lang", ""),
                             pages=item_pages,
-                            dry_run=_new_work_test_mode(),
+                            dry_run=dry_run_active,
                         ):
                             added_works += 1
+                            _report_created(report, final_pos, editor, dry_run_active)
                             execution_report["phases"]["add"]["executed"].append(
                                 {"title": search_title[:120], "as": "new_work"}
                             )
                         else:
                             failed += 1
+                            report.done(final_pos, "failed", getattr(editor, "last_refusal", ""))
                             execution_report["phases"]["add"]["failed"].append(
                                 {"title": search_title[:120], "error": "сайт не принял создание"}
                             )
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка создания: {e2}")
+                        report.done(final_pos, "failed", str(e2)[:200])
                         failed += 1
                         try:
                             editor.close_popup()
@@ -2290,9 +2455,10 @@ def run_update_content(
 
                 if is_text or force_text:
                     try:
-                        editor.add_as_text(
+                        added = editor.add_as_text(
                             search_title, pages=item_pages, author=item_author
                         )
+                        report.text_done(final_pos, added, _force_text_reason(item))
                         added_text += 1
                         log_queue.put(f"  [T] {search_title[:80]}")
                         execution_report["phases"]["add"]["executed"].append(
@@ -2300,6 +2466,7 @@ def run_update_content(
                         )
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(final_pos, "failed", str(e2)[:200])
                         failed += 1
                         execution_report["phases"]["add"]["failed"].append(
                             {"title": search_title[:120], "error": str(e2)[:200]}
@@ -2334,6 +2501,7 @@ def run_update_content(
                 filter_author = editor.get_filter_author(item_author)
                 found_work = False
                 item_skipped = False
+                text_reason = "совпадений на LiveLib не найдено"
 
                 try:
                     editor.page.locator(
@@ -2378,33 +2546,41 @@ def run_update_content(
                                 best_idx = bi
 
                         if best_idx is not None:
+                            sel_wid = options.nth(best_idx).get_attribute("data-value") or ""
                             ok, sel_text = editor.select_option_by_index(
                                 best_idx, pages=item_pages
                             )
                             if ok:
                                 found_work = True
                                 added_works += 1
+                                report.done(
+                                    final_pos, "linked", work_id=sel_wid, title=sel_text
+                                )
                                 log_queue.put(f"  [+] {sel_text[:80]}")
                                 execution_report["phases"]["add"]["executed"].append(
                                     {"title": search_title[:120], "as": "work"}
                                 )
                             else:
                                 item_skipped = True
+                                report.text_done(final_pos, False)
 
                 except Exception as e:
                     log_queue.put(f"  [!] Ошибка результатов: {e}")
+                    text_reason = "результаты поиска пусты или не загрузились"
 
                 if not found_work and not item_skipped:
                     try:
-                        editor.add_as_text(
+                        added = editor.add_as_text(
                             search_title, pages=item_pages, author=item_author
                         )
+                        report.text_done(final_pos, added, text_reason)
                         added_text += 1
                         execution_report["phases"]["add"]["executed"].append(
                             {"title": search_title[:120], "as": "text"}
                         )
                     except Exception as e2:
                         log_queue.put(f"  [!] Ошибка: {e2}")
+                        report.done(final_pos, "failed", str(e2)[:200])
                         failed += 1
                         execution_report["phases"]["add"]["failed"].append(
                             {"title": search_title[:120], "error": str(e2)[:200]}
@@ -2416,6 +2592,7 @@ def run_update_content(
 
             except Exception as e:
                 log_queue.put(f"  [!] Ошибка: {e}")
+                report.done(final_pos, "failed", str(e)[:200])
                 failed += 1
                 try:
                     editor.close_popup()
@@ -2493,7 +2670,9 @@ def run_update_content(
                         source.drag_to(target)
                         editor.page.wait_for_timeout(1000)
                         reorder_count += 1
+                        report.moved += 1
                     except Exception as e:
+                        report.move_failed += 1
                         log_queue.put(f"  [!] Ошибка перемещения: {e}")
 
                 execution_report["phases"]["reorder"]["executed_count"] = reorder_count
@@ -2514,13 +2693,14 @@ def run_update_content(
             f"✅ Обновление содержания завершено\n"
             f"Без изменений: {kept}, удалено: {deleted}, произв.: {added_works}, текст: {added_text}, ошибок: {failed}"
         )
-        log_queue.put("__DONE__")
+        _finish_fill(editor, report, log_queue, result_holder, cancel_event)
 
     except Exception as e:
         log_queue.put(f"[!] Ошибка: {e}")
         execution_report["error"] = str(e)[:300]
+        report.error = str(e)[:300]
         send_telegram_notification(f"❌ Ошибка обновления: {e}")
-        log_queue.put("__DONE__")
+        _finish_fill(editor, report, log_queue, result_holder, cancel_event)
     finally:
         # LLC-057: partial execution report пишется всегда — cancellation/error
         # не скрывают уже выполненные irreversible действия

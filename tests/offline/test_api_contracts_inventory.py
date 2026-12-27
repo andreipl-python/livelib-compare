@@ -180,11 +180,11 @@ def test_documented_task_result_keys_match_backend_result_writes():
         "parse_edition": (parsers_writes, {"run_parser"}),
         "parse_books": (parsers_writes, {"run_books_parser"}),
         "parse_author": (parsers_writes, {"run_author_parser"}),
-        "fill_content": (content_writes, {"run_content_filler", "_smart_merge_content"}),
+        "fill_content": (content_writes, {"run_content_filler", "_smart_merge_content", "_finish_fill"}),
         "search_content": (content_writes, {"run_content_search"}),
         "load_content": (content_writes, {"run_load_content"}),
-        "update_content": (content_writes, {"run_update_content"}),
-        "copy_content": (content_writes, {"run_copy_content", "run_content_filler"}),
+        "update_content": (content_writes, {"run_update_content", "_finish_fill"}),
+        "copy_content": (content_writes, {"run_copy_content", "run_content_filler", "_finish_fill"}),
         "series_index": (series_writes, {"run_series_index"}),
     }
 

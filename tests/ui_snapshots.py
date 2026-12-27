@@ -85,6 +85,25 @@ def _fixtures():
     return eds, books, items, results, log, history
 
 
+def _fill_report():
+    """Отчёт заполнения со всеми видами итогов."""
+    kinds = ["linked", "created", "pages", "text", "separator", "kept", "text_fallback", "skipped",
+             "dry_run", "extra", "deleted", "delete_failed", "not_done", "failed"]
+    warn = {"text_fallback": "совпадений на LiveLib не найдено", "failed": "новое произведение без автора — укажите автора",
+            "skipped": "сайт ответил, что такой пункт уже есть в содержании", "not_done": "до этой строки дело не дошло",
+            "delete_failed": "после удаления строка всё ещё на сайте"}
+    rows = []
+    for i in range(42):
+        k = kinds[i % len(kinds)]
+        rows.append(dict(result=k, source="" if k in ("extra", "deleted", "delete_failed") else f"Николай Гумилёв. «Стихотворение {i}» («Созидающий башню сорвется...»), стихотворение, стр. {i}-{i + 1}",
+                         title=f"Стихотворение {i} («Созидающий башню сорвется...»)", author="Николай Гумилёв", previous="Стихотворение" if k == "created" else "",
+                         url="" if k in ("text", "separator", "text_fallback") else f"https://www.livelib.ru/work/{1000 + i}", pages=f"{i}-{i + 1}",
+                         old_pages="1-2" if k == "pages" else "", note=warn.get(k, ""), attention=k in warn))
+    counts = {k: 3 for k in kinds}
+    return dict(status="attention", book_url="https://www.livelib.ru/book/1002971761-pisma", book_title="Полное собрание сочинений в десяти томах. Том 8. Письма",
+                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
+
+
 def _scenarios():
     eds, books, items, results, log, history = _fixtures()
     j = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
@@ -97,6 +116,8 @@ def _scenarios():
         "terminal": "resetTerminal();showScreen('screen-terminal');const t=document.getElementById('terminal');"
                     f"{j(log)}.forEach(l=>{{const d=document.createElement('div');d.className='line log-info';d.textContent=l;t.appendChild(d)}});"
                     "t.scrollTop=t.scrollHeight;document.getElementById('progress-bar').style.width='45%';",
+        "fill_report": "resetTerminal();showScreen('screen-terminal');"
+                       f"LLC.fillReport.show(document.getElementById('terminal'),{j(_fill_report())})",
         "content_preview": f"showScreen('screen-input');switchMode('content');contentNormalizedItems={j(items)};renderContentPreview();"
                            "document.getElementById('content-widgets').style.display='none';document.getElementById('content-step-preview').style.display=''",
         "premod": f"contentNormalizedItems={j(items)};premodSearchResults={j(results)};showScreen('screen-input');switchMode('content');"

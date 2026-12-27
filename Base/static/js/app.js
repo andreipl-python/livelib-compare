@@ -186,57 +186,16 @@ function handleTaskDone(taskId,terminal){
     }
     if(currentMode==='content'){
         document.getElementById('progress-text').textContent='Заполнение завершено';
-        LLC.api.taskResults(taskId).then(data=>{
-            const mr=data.merge_report;
-            const summary=document.createElement('div');
-            summary.className='content-done-summary';
-            let html=`<div style="margin-top:16px;padding:16px 20px;background:var(--surface2);border:1px solid var(--border);border-radius:12px">`;
-            html+=`<div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:12px;text-align:center">Заполнение содержания завершено</div>`;
-            if(mr&&mr.rows){
-                html+=`<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px;font-size:12px">`;
-                if(mr.kept) html+=`<span style="padding:3px 10px;border-radius:6px;background:var(--surface3);color:var(--text-dim)">Без изменений: ${mr.kept}</span>`;
-                if(mr.replaced) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(59,130,246,.15);color:#3b82f6">Обновлено: ${mr.replaced}</span>`;
-                if(mr.added) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(34,197,94,.15);color:#22c55e">Добавлено: ${mr.added}</span>`;
-                if(mr.extra) html+=`<span style="padding:3px 10px;border-radius:6px;background:rgba(239,68,68,.12);color:#ef4444">Не в исходнике: ${mr.extra}</span>`;
-                html+=`</div>`;
-                html+=`<div style="max-height:400px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-bottom:10px">`;
-                html+=`<table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:var(--surface3);position:sticky;top:0;z-index:1">`;
-                html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);width:28px">#</th>`;
-                html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);width:48%">Исходник</th>`;
-                html+=`<th style="padding:6px 8px;text-align:center;border-bottom:1px solid var(--border);width:24px"></th>`;
-                html+=`<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Результат на сайте</th>`;
-                html+=`</tr></thead><tbody>`;
-                mr.rows.forEach((r,i)=>{
-                    let rowBg='',clr='',icon='',arrow='→';
-                    if(r.action==='keep'){rowBg='';clr='color:var(--text)';icon='<span class="u-dim" title="Без изменений">＝</span>';}
-                    else if(r.action==='replace'){rowBg='background:rgba(59,130,246,.06)';clr='color:#3b82f6';icon='<span style="color:#3b82f6" title="Обновлены страницы">&#8635;</span>';}
-                    else if(r.action==='add'){rowBg='background:rgba(34,197,94,.06)';clr='color:#22c55e';icon='<span style="color:#22c55e" title="Добавлено">＋</span>';}
-                    else if(r.action==='extra'){rowBg='background:rgba(239,68,68,.06)';clr='color:#ef4444';icon='<span style="color:#ef4444" title="Не в исходнике">✕</span>';arrow='';}
-                    const bdr='border-bottom:1px solid var(--border)';
-                    const pages=r.pages?` <span style="color:var(--text-dim);font-size:10px">[стр.${escHtml(r.pages)}]</span>`:'';
-                    const leftText=r.original?escHtml(r.original):(r.action==='extra'?'<span style="color:var(--text-dim);font-style:italic">—</span>':'');
-                    html+=`<tr style="${rowBg}"><td style="padding:4px 8px;${bdr};color:var(--text-dim)">${i+1}</td>`;
-                    html+=`<td style="padding:4px 8px;${bdr};word-break:break-word">${leftText}</td>`;
-                    html+=`<td style="padding:4px 6px;${bdr};text-align:center;font-size:13px">${icon}</td>`;
-                    html+=`<td style="padding:4px 8px;${bdr};word-break:break-word;${clr}">${escHtml(r.site_title)}${pages}</td></tr>`;
+        // отчёт показывается всегда, даже если результаты задачи недоступны
+        LLC.api.taskResults(taskId).catch(()=>null).then(data=>{
+            LLC.fillReport.show(terminal,data&&data.fill_report);
+            if(!document.getElementById('screen-terminal').classList.contains('active')){
+                showToast('Заполнение завершено','Посмотреть отчёт',()=>{
+                    showScreen('screen-terminal');
+                    terminal.querySelector('.fill-report').scrollIntoView({block:'start'});
                 });
-                html+=`</tbody></table></div>`;
-                html+=`<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;font-size:10px;color:var(--text-dim);justify-content:center">`;
-                html+=`<span><span class="u-dim">＝</span> Без изменений</span>`;
-                html+=`<span><span style="color:#3b82f6">&#8635;</span> Обновлены страницы</span>`;
-                html+=`<span><span style="color:#22c55e">＋</span> Добавлено</span>`;
-                html+=`<span><span style="color:#ef4444">✕</span> Не в исходнике (осталось)</span>`;
-                html+=`</div>`;
             }
-            html+=`<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">`;
-            html+=`<button class="btn" data-action="done-new-content" style="min-width:140px">Новый запрос</button>`;
-            html+=`<button class="btn" data-action="done-new-editions" style="min-width:140px;background:var(--surface3);color:var(--text)">Издания</button>`;
-            html+=`<button class="btn" data-action="done-new-viz" style="min-width:140px;background:var(--surface3);color:var(--text)">Автор</button>`;
-            html+=`</div></div>`;
-            summary.innerHTML=html;
-            terminal.appendChild(summary);
-            terminal.scrollTop=terminal.scrollHeight;
-        }).catch(()=>{});
+        });
         disableInputs(false);
         return;
     }
