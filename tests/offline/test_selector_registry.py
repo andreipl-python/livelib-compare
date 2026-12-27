@@ -24,7 +24,8 @@ def test_registry_covers_all_inventory_keys():
     assert keys() == inventory_keys
     # 61 = 59 + content_edit.work_translator_input/work_pages_input
     # (форма создания нового произведения, 21.12.2026)
-    assert len(keys()) == 61
+    # +2: форма правки произведения (дополнение жанра, 27.12.2026)
+    assert len(keys()) == 63
 
 
 def test_registry_entries_match_inventory_variants_exactly():

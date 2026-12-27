@@ -252,3 +252,74 @@ def test_unconfirmed_suggestion_reaches_report():
     assert row["attention"] and "не подтверждено" in row["note"]
     accepted = enrich_items_with_premod([_item("А")], [{"best_match": {**best, "suggested": False}}])
     assert "_premod_unsure" not in accepted[0]
+
+
+# ── жанр произведений, у которых он на LiveLib не указан (27.12.2026) ──
+
+def _with_form(name, wid, form="7"):
+    best = {"value": wid, "text": f"Николай Гумилёв. «{name}»"}
+    return enrich_items_with_premod([_item(name)], [{"best_match": best, "add_form": form}])[0]
+
+
+def _form_editor(rows, outcome=("added", "пьеса")):
+    editor = SiteEditor(rows)
+    editor.form_calls = []
+
+    def add_work_form(work_id, genre_id, dry_run=False):
+        editor.form_calls.append((work_id, genre_id, dry_run))
+        return outcome
+
+    editor.add_work_form = add_work_form
+    return editor
+
+
+def test_missing_form_is_added_to_already_linked_work(fill):
+    editor = _form_editor([_row("1", "Игра", "555"), _row("2", "Гондла", "556")])
+    report = fill(editor, [_with_form("Игра", "555"), _item("Гондла", work_id="556")])
+    assert editor.form_calls == [("555", "7", False)]
+    game, gondla = report["rows"]
+    assert (game["form"], game["form_status"], game["form_missing"]) == ("пьеса", "added", False)
+    assert gondla["form_missing"]
+    assert (report["forms_added"], report["forms_missing"]) == (1, 1)
+    assert report["contents_url"] == "https://www.livelib.ru/book/1002971761/contents"
+
+
+def test_form_failure_is_visible(fill):
+    editor = _form_editor([_row("1", "Игра", "555")], ("failed", "нет прав"))
+    row = fill(editor, [_with_form("Игра", "555")])["rows"][0]
+    assert row["attention"] and "нет прав" in row["note"] and row["form_missing"]
+
+
+def test_form_not_written_to_a_different_work(fill):
+    """На сайте строка привязана к другому произведению — его жанр не трогаем."""
+    editor = _form_editor([_row("1", "Игра", "999")])
+    fill(editor, [_with_form("Игра", "555")])
+    assert ("999", "7", False) not in editor.form_calls
+
+
+def test_form_is_not_carried_for_new_works_or_unknown_ids():
+    best = {"value": "5", "text": "x"}
+    new = enrich_items_with_premod(
+        [_item("А", is_new_work=True)], [{"best_match": best, "add_form": "7"}])[0]
+    bad = enrich_items_with_premod([_item("А")], [{"best_match": best, "add_form": "99"}])[0]
+    assert "_add_form" not in new and "_add_form" not in bad
+
+
+def test_form_is_read_from_contents_table():
+    rep = FillReport("fill", [_item("Гондла")])
+    rep.done(0, "linked", work_id="5")
+    site = {**_row("1", "Гондла", "5"), "type_info": "стр. 100-160, пьеса"}
+    row = rep.build([site])["rows"][0]
+    assert row["form"] == "пьеса" and not row["form_missing"]
+
+
+def test_form_labels_match_frontend():
+    import re
+    from pathlib import Path
+
+    from livelib_compare.domain.normalization import WORK_FORM_LABELS
+
+    js = (Path(__file__).resolve().parents[2] / "Base/static/js/ui.js").read_text(encoding="utf-8")
+    block = js[js.index("const WORK_FORMS=["):]
+    block = block[:block.index("];")]
+    assert dict(re.findall(r"\['(\d+)','([^']+)'\]", block)) == WORK_FORM_LABELS

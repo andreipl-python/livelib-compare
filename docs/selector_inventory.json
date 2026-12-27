@@ -1983,6 +1983,52 @@
      ]
     }
    ]
+  },
+  {
+   "key": "content_edit.work_edit_form",
+   "description": "Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением жанра",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#edit-form"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_work_form",
+     "lines": [
+      778
+     ]
+    }
+   ]
+  },
+  {
+   "key": "content_edit.work_edit_save_button",
+   "description": "Кнопка «Сохранить» формы правки произведения (дополнение жанра)",
+   "risk": "high",
+   "selectors": [
+    {
+     "kind": "direct",
+     "methods": [
+      "locator"
+     ],
+     "value": "#edit-form input[type='submit']"
+    }
+   ],
+   "uses": [
+    {
+     "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+     "function": "add_work_form",
+     "lines": [
+      788
+     ]
+    }
+   ]
   }
  ],
  "known_issues": [

@@ -9,22 +9,22 @@
 (function () {
     'use strict';
 
-    // порядок — порядок плашек в сводке; cls — цветовая группа
+    // порядок — порядок плашек в сводке; цвет каждого — .fr-r-* в app.css
     const RESULTS = {
-        linked: {label: 'Привязано', cls: 'ok'},
-        created: {label: 'Создано новое', cls: 'ok'},
-        pages: {label: 'Обновлены страницы', cls: 'info'},
-        text: {label: 'Текстом', cls: 'info'},
-        separator: {label: 'Разделитель', cls: 'info'},
-        kept: {label: 'Без изменений', cls: 'dim'},
-        text_fallback: {label: 'Текстом вместо привязки', cls: 'warn'},
-        skipped: {label: 'Пропущено', cls: 'warn'},
-        dry_run: {label: 'Тест, не сохранено', cls: 'warn'},
-        extra: {label: 'Нет в источнике, осталось', cls: 'warn'},
-        deleted: {label: 'Удалено', cls: 'bad'},
-        delete_failed: {label: 'Не удалилось', cls: 'bad'},
-        not_done: {label: 'Не выполнено', cls: 'bad'},
-        failed: {label: 'Ошибка', cls: 'bad'},
+        linked: {label: 'Привязано'},
+        created: {label: 'Создано новое'},
+        pages: {label: 'Обновлены страницы'},
+        text: {label: 'Текстом'},
+        separator: {label: 'Разделитель'},
+        kept: {label: 'Без изменений'},
+        text_fallback: {label: 'Текстом вместо привязки'},
+        skipped: {label: 'Пропущено'},
+        dry_run: {label: 'Тест, не сохранено'},
+        extra: {label: 'Нет в источнике, осталось'},
+        deleted: {label: 'Удалено'},
+        delete_failed: {label: 'Не удалилось'},
+        not_done: {label: 'Не выполнено'},
+        failed: {label: 'Ошибка'},
     };
     const TITLES = {
         ok: 'Содержание заполнено',
@@ -53,8 +53,8 @@
             : escHtml(text);
     }
 
-    function chip(key, cls, text) {
-        return `<button class="fr-chip fr-${cls}" data-action="fill-report-filter" data-arg="${key}" aria-pressed="false" title="Показать только эти строки">${escHtml(text)}</button>`;
+    function chip(key, text) {
+        return `<button class="fr-chip fr-r-${key}" data-action="fill-report-filter" data-arg="${key}" aria-pressed="false" title="Показать только эти строки">${escHtml(text)}</button>`;
     }
 
     function factsHtml(rep) {
@@ -69,21 +69,24 @@
     }
 
     function rowHtml(r, n) {
-        const st = RESULTS[r.result] || {label: r.result, cls: 'dim'};
+        const st = RESULTS[r.result] || {label: r.result};
         const name = r.title || '—';
-        const author = r.author ? `<div class="fr-sub">${escHtml(r.author)}</div>` : '';
+        const about = [r.author, r.form_status === 'added' ? '' : r.form].filter(Boolean).join(' · ');
+        const author = (about ? `<div class="fr-sub">${escHtml(about)}</div>` : '')
+            + (r.form_status === 'added' ? `<span class="fr-badge fr-r-form_added">жанр добавлен: ${escHtml(r.form)}</span>` : '')
+            + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">жанр не указан</span>' : '');
         const prev = r.previous ? `<div class="fr-sub">было текстом: ${escHtml(r.previous)}</div>` : '';
         const absent = ['failed', 'not_done', 'dry_run', 'skipped'].includes(r.result);
         const site = absent ? '<span class="fr-sub">—</span>'
             : link(r.url, name, r.url && 'Открыть произведение на LiveLib') + author + prev;
         const pages = r.old_pages && r.old_pages !== r.pages
             ? `<s>${escHtml(r.old_pages)}</s> ${escHtml(r.pages)}` : escHtml(r.pages);
-        return `<tr class="${r.attention ? 'fr-attention' : ''}" data-result="${escHtml(r.result)}" data-attention="${r.attention ? 1 : 0}">`
+        return `<tr class="${r.attention ? 'fr-attention' : ''}" data-result="${escHtml(r.result)}" data-tags="${r.attention ? 'attention ' : ''}${r.form_status === 'added' ? 'form_added ' : ''}${r.form_missing ? 'form_missing' : ''}">`
             + `<td class="fr-num">${n}</td>`
             + `<td>${r.source ? escHtml(r.source) : '<span class="fr-sub">нет в источнике</span>'}</td>`
             + `<td class="${r.result === 'deleted' ? 'fr-gone' : ''}">${site}</td>`
             + `<td class="fr-pages">${pages}</td>`
-            + `<td><span class="fr-badge fr-${st.cls}">${escHtml(st.label)}</span>`
+            + `<td><span class="fr-badge fr-r-${escHtml(r.result)}">${escHtml(st.label)}</span>`
             + (r.note ? `<div class="fr-note">${escHtml(r.note)}</div>` : '') + '</td></tr>';
     }
 
@@ -92,20 +95,21 @@
         const rows = rep.rows || [], counts = rep.counts || {};
         let h = `<div class="fr-title fr-status-${escHtml(rep.status)}">${escHtml(TITLES[rep.status] || TITLES.ok)}</div>`;
         if (rep.book_url) {
-            const contents = rep.book_url.replace(/[?#].*$/, '').replace(/\/+$/, '') + '/contents';
             h += `<div class="fr-book">${link(rep.book_url, rep.book_title || rep.book_url, 'Открыть книгу на LiveLib')}`
-                + ` · ${link(contents, 'редактировать содержание', 'Открыть редактирование содержания на LiveLib')}</div>`;
+                + ` · ${link(rep.contents_url, 'редактировать содержание', 'Открыть редактирование содержания на LiveLib')}</div>`;
         }
         if (HINTS[rep.status]) h += `<div class="fr-hint">${escHtml(HINTS[rep.status])}</div>`;
         if (rep.error) h += `<div class="fr-hint fr-error">${escHtml(rep.error)}</div>`;
         if (rows.length) {
             h += factsHtml(rep);
             if (!rep.verified) h += '<div class="fr-hint">Сверить результат с сайтом не удалось: у созданных произведений нет ссылок, проверьте книгу вручную.</div>';
-            h += '<div class="fr-chips">' + chip('all', 'dim', 'Все: ' + rows.length);
-            if (rep.attention) h += chip('attention', 'bad', 'Требуют внимания: ' + rep.attention);
+            h += '<div class="fr-chips">' + chip('all', 'Все: ' + rows.length);
+            if (rep.attention) h += chip('attention', 'Требуют внимания: ' + rep.attention);
             Object.keys(RESULTS).forEach(k => {
-                if (counts[k]) h += chip(k, RESULTS[k].cls, RESULTS[k].label + ': ' + counts[k]);
+                if (counts[k]) h += chip(k, RESULTS[k].label + ': ' + counts[k]);
             });
+            if (rep.forms_added) h += chip('form_added', 'Жанр добавлен: ' + rep.forms_added);
+            if (rep.forms_missing) h += chip('form_missing', 'Без жанра: ' + rep.forms_missing);
             h += '</div>';
         }
         h += '<div class="fr-actions">'
@@ -124,7 +128,7 @@
             b.setAttribute('aria-pressed', b.dataset.arg === key ? 'true' : 'false');
         });
         root.querySelectorAll('.fr-table tbody tr').forEach(tr => {
-            const show = key === 'all' || (key === 'attention' ? tr.dataset.attention === '1' : tr.dataset.result === key);
+            const show = key === 'all' || tr.dataset.result === key || tr.dataset.tags.split(' ').includes(key);
             tr.style.display = show ? '' : 'none';
         });
     }

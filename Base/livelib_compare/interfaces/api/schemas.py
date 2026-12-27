@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
 from config import RE_AUTHOR_URL, RE_BOOK_URL
+from livelib_compare.domain.normalization import WORK_FORM_LABELS
 
 
 class ValidationError(Exception):
@@ -152,7 +153,9 @@ def enrich_items_with_premod(items, premod_results):
 
     `_premod_value` — work_id выбранного пользователем варианта;
     `_force_text` — пользовательский поиск не дал совпадения, добавлять текстом;
-    `_premod_unsure` — средний кандидат, не подтверждённый архивариусом.
+    `_premod_unsure` — средний кандидат, не подтверждённый архивариусом;
+    `_add_form` — жанр (genre_id), который архивариус видел на экране и решил
+    дополнить у произведения без жанра.
     Возвращает новый list; исходные item dicts не мутируются.
     """
     final_items = []
@@ -166,6 +169,8 @@ def enrich_items_with_premod(items, premod_results):
                     fi["_premod_text"] = pr["best_match"].get("text", "")
                     if pr["best_match"].get("suggested"):
                         fi["_premod_unsure"] = True
+                    if str(pr.get("add_form") or "") in WORK_FORM_LABELS:
+                        fi["_add_form"] = str(pr["add_form"])
                 if pr.get("searched") and not pr.get("best_match"):
                     fi["_force_text"] = True
         if fi.get("is_new_work"):
@@ -176,6 +181,7 @@ def enrich_items_with_premod(items, premod_results):
             fi.pop("_premod_value", None)
             fi.pop("_premod_text", None)
             fi.pop("_premod_unsure", None)
+            fi.pop("_add_form", None)
             fi.pop("_force_text", None)
         if not fi.get("_premod_value") and not fi.get("_force_text"):
             wid = fi.get("work_id", "")

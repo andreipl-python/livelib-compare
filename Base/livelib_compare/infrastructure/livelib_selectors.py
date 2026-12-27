@@ -417,6 +417,18 @@ REGISTRY = {
         risk='medium',
         variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "td"}, {"kind": "bs4", "methods": ["find_all"], "value": "span"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('/book/\\\\d+')"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=author"}, {"kind": "bs4", "methods": ["find_all"], "value": "a"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=reader"}]),
     ),
+    'content_edit.work_edit_form': SelectorEntry(
+        key='content_edit.work_edit_form',
+        description='Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением жанра',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form"}]),
+    ),
+    'content_edit.work_edit_save_button': SelectorEntry(
+        key='content_edit.work_edit_save_button',
+        description='Кнопка «Сохранить» формы правки произведения (дополнение жанра)',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form input[type='submit']"}]),
+    ),
 }
 
 

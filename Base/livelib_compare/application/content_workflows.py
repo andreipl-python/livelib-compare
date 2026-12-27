@@ -18,6 +18,7 @@ from parsers import parse_source_content
 from text_processing import score_content_option
 
 from livelib_compare.application.fill_report import FillReport
+from livelib_compare.domain.normalization import WORK_FORM_LABELS
 from livelib_compare.infrastructure.content_editor_live import (
     ContentEditor,
     _clean_search_query,
@@ -26,6 +27,13 @@ from livelib_compare.infrastructure.content_editor_live import (
     _is_prefix_match,
     _word_overlap_match,
 )
+
+
+def _contents_url(book_url):
+    """Адрес редактора содержания: сайт принимает только номер книги,
+    без латинского названия из адреса (27.12.2026)."""
+    m = re.search(r"/book/(\d+)", book_url or "")
+    return f"https://www.livelib.ru/book/{m.group(1)}/contents" if m else book_url
 
 
 def _log_booklink(log_queue, book_url, title):
@@ -44,6 +52,7 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
     try:
         report.book_url = getattr(editor, "book_url", "") or report.book_url
         report.book_title = getattr(editor, "book_title", "") or ""
+        report.contents_url = _contents_url(report.book_url)
         site_rows = None
         if report.has_activity():
             log_queue.put("[*] Сверяю результат с сайтом...")
@@ -61,6 +70,30 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
     except Exception as e:
         log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
     log_queue.put("__DONE__")
+
+
+def _add_missing_forms(editor, report, log_queue, cancel_event):
+    """Дополняет жанры, выбранные при проверке, у произведений без жанра."""
+    todo = report.forms_to_add()
+    if not todo or cancel_event.is_set():
+        return
+    log_queue.put(f"\n[*] Дополняю жанр у {len(todo)} произведений...")
+    for idx, work_id, genre_id in todo:
+        if cancel_event.is_set():
+            break
+        label = WORK_FORM_LABELS[genre_id]
+        try:
+            status, detail = editor.add_work_form(
+                work_id, genre_id, dry_run=_new_work_test_mode()
+            )
+        except Exception as e:
+            status, detail = "failed", str(e)[:150]
+        report.form_done(idx, status, detail)
+        log_queue.put({
+            "added": f"  [+] work/{work_id}: добавлен жанр «{label}»",
+            "exists": f"  [=] work/{work_id}: жанр уже указан — «{detail}», не меняю",
+            "dry_run": f"  [ТЕСТ] work/{work_id}: жанр «{label}» выбран, не сохраняю",
+        }.get(status, f"  [!] work/{work_id}: жанр «{label}» не добавлен — {detail}"))
 
 
 def _report_created(report, idx, editor, dry_run):
@@ -400,13 +433,13 @@ def _smart_merge_content(
             # Return to edit page
             try:
                 if not editor.page.locator("#content-add").is_visible(timeout=3000):
-                    edit_url = editor.book_url.rstrip("/") + "/contents"
+                    edit_url = _contents_url(editor.book_url)
                     editor.page.goto(
                         edit_url, timeout=30000, wait_until="domcontentloaded"
                     )
                     editor.page.wait_for_timeout(2000)
             except Exception:
-                edit_url = editor.book_url.rstrip("/") + "/contents"
+                edit_url = _contents_url(editor.book_url)
                 editor.page.goto(edit_url, timeout=30000, wait_until="domcontentloaded")
                 editor.page.wait_for_timeout(2000)
 
@@ -915,6 +948,7 @@ def _smart_merge_content(
             else:
                 log_queue.put("[+] Перестановка не потребовалась")
 
+    _add_missing_forms(editor, report, log_queue, cancel_event)
     _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
     log_queue.put(f"\n[+] Умное обновление завершено!")
     log_queue.put(f"    Без изменений: {kept}")
@@ -1458,6 +1492,7 @@ def run_content_filler(
                 except Exception:
                     pass
 
+        _add_missing_forms(editor, report, log_queue, cancel_event)
         _log_booklink(log_queue, getattr(editor, "book_url", "") or "", getattr(editor, "book_title", ""))
         log_queue.put(f"\n[+] Готово!")
         log_queue.put(f"    Произведений добавлено: {added_works}")
@@ -2283,13 +2318,13 @@ def run_update_content(
             # Return to edit page
             try:
                 if not editor.page.locator("#content-add").is_visible(timeout=3000):
-                    edit_url = book_url.rstrip("/") + "/contents"
+                    edit_url = _contents_url(book_url)
                     editor.page.goto(
                         edit_url, timeout=30000, wait_until="domcontentloaded"
                     )
                     editor.page.wait_for_timeout(2000)
             except Exception:
-                edit_url = book_url.rstrip("/") + "/contents"
+                edit_url = _contents_url(book_url)
                 editor.page.goto(edit_url, timeout=30000, wait_until="domcontentloaded")
                 editor.page.wait_for_timeout(2000)
 

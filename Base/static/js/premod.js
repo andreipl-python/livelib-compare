@@ -119,10 +119,12 @@ function premodAuthorLine(ci,idx){
 function renderPremodResults(){
     const tbl=document.getElementById('premod-table');
     const D=LLC.ui.dt;
+    premodSearchResults.forEach((r,i)=>{if(premodFormMissing(r))premodSuggestForm(i)});
     // сводка: состояние всего списка видно без прокрутки (в панели действий)
     const sumBox=document.getElementById('premod-summary');
     if(sumBox){
         let nFound=0,nWeak=0,nNone=0,nSvc=0;
+        const nNoForm=premodSearchResults.filter(premodFormMissing).length;
         premodSearchResults.forEach(r=>{
             if(r.is_separator||r.is_text){nSvc++;return}
             if(!r.best_match){nNone++;return}
@@ -131,7 +133,7 @@ function renderPremodResults(){
         const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
         const weakChip=nWeak?`<button type="button" class="chip chip-warn" data-action="premod-jump-doubtful" title="К следующей строке, требующей проверки" style="cursor:pointer">${nWeak} сомнительно ↓</button>`:'';
         sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
-            +chip('bad',nNone,'не найдено')+chip('muted',nSvc,'служебных')+'</div>';
+            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без жанра')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
@@ -205,6 +207,51 @@ function renderPremodResults(){
     document.getElementById('premod-count').textContent=premodSearchResults.length;
     initPremodDragDrop();
 }
+/* Произведение есть на LiveLib, но без жанра (27.12.2026). Выдача сайта —
+   «Автор. «Название», Переводчик , жанр»: жанр — одна из частей после
+   последней кавычки. */
+function premodFormMissing(r){
+    if(!r||!r.best_match||r.is_separator||r.is_text||r.is_new_work)return false;
+    const text=r.best_match.text||'',at=text.lastIndexOf('»');
+    if(at<0)return false;
+    const parts=text.slice(at+1).toLowerCase().split(',').map(s=>s.trim());
+    return !WORK_FORMS.some(([v,l])=>v&&parts.includes(l));
+}
+/* автоподстановка: жанр уже определён разбором (помета, раздел, fantlab),
+   иначе — драматические пометы в скобках вроде «(драматическая сцена)» */
+function premodSuggestForm(i){
+    const ci=contentNormalizedItems[i],r=premodSearchResults[i];
+    if(!ci||ci.work_form||ci._form_touched)return;
+    const notes=((ci.original||'')+' '+(r.best_match.text||'')).match(/\([^()]*\)/g)||[];
+    if(notes.some(n=>/пьес|драм|трагеди|комеди/i.test(n)))ci.work_form='7';
+}
+function premodFormHtml(i){
+    if(!premodFormMissing(premodSearchResults[i]))return '';
+    premodSuggestForm(i);
+    const cur=String((contentNormalizedItems[i]||{}).work_form||'');
+    const opts=llcWorkFormsSorted().map(([v,l])=>`<option value="${v}"${cur===v?' selected':''}>${v?l:'— не добавлять —'}</option>`).join('');
+    return `<div class="nw-fields pm-form" data-action="noop"><span class="pm-form-label" title="Произведение есть на LiveLib, но жанр у него не указан. Выбранный жанр будет добавлен в карточку произведения при заполнении">На LiveLib без жанра:</span>`
+        +`<select class="nw-select" aria-label="Жанр для произведения на LiveLib" data-action-change="premod-set-form" data-arg="${i}">${opts}</select>`
+        +`<button class="nw-all" data-action="premod-apply-form" data-arg="${i}" title="Применить этот жанр ко всем произведениям без жанра ниже, включая эту строку" aria-label="Применить этот жанр ко всем произведениям без жанра ниже">${LLC.ui.dt.icons.applyAll}</button></div>`;
+}
+function premodSetForm(i,val){
+    setWorkForm(i,val);
+    contentNormalizedItems[i]._form_touched=true;
+    renderPremodResults();
+}
+function premodApplyForm(from){
+    const val=contentNormalizedItems[from].work_form||'';
+    premodSearchResults.forEach((r,i)=>{
+        if(i<from||!premodFormMissing(r))return;
+        contentNormalizedItems[i].work_form=val;
+        contentNormalizedItems[i]._form_touched=true;
+    });
+    renderPremodResults();
+}
+/* жанр, который уйдёт в карточку произведения; пусто — не трогать */
+function premodFormToAdd(i){
+    return premodFormMissing(premodSearchResults[i])?String((contentNormalizedItems[i]||{}).work_form||''):'';
+}
 /* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
 function premodBestHtml(i){
     const r=premodSearchResults[i];
@@ -227,7 +274,7 @@ function premodBestHtml(i){
     if(r.options&&r.options.length>1)h+=`<button class="pm-opts-ico" data-action="premod-toggle-options" data-arg="${i}" title="Отвергнутые скорингом варианты (${r.options.length-1}) — показать для проверки" aria-label="Отвергнутые скорингом варианты (${r.options.length-1})">${LLC.ui.dt.icons.list}</button>`;
     // ручной выбор из отвергнутых вариантов обратим: возврат к «не найдено»
     if(r._manualPick)h+=`<button class="link-btn" data-action="premod-reset-pick" data-arg="${i}" title="Сбросить выбор — строка снова будет записана текстом">отменить выбор</button>`;
-    return h+'</div>';
+    return h+'</div>'+premodFormHtml(i);
 }
 function initPremodDragDrop(){
     const tbody=document.querySelector('#premod-table tbody');
@@ -550,12 +597,17 @@ function confirmPremodFill(){
     const doubtful=premodSearchResults.filter(premodIsDoubtful).length;
     if(doubtful)text+=`
 Не проверено сомнительных совпадений: ${doubtful} — они будут привязаны как есть.`;
+    const noForm=premodSearchResults.filter(premodFormMissing).length;
+    const addForm=premodSearchResults.filter((r,i)=>premodFormToAdd(i)).length;
+    if(addForm)text+=`\nЖанр будет добавлен в карточки произведений на LiveLib: ${addForm}.`;
+    if(noForm>addForm)text+=`\nБез жанра останутся: ${noForm-addForm}.`;
     if(realChanged.length)text+=`\nВнимание: ${realChanged.length} изменённых строк без перепоиска.`;
     llcConfirm(text,'Заполнить',()=>doPremodFill());
 }
 function doPremodFill(){
     // как и прямое заполнение — через merge preview с таблицей бейджей
-    startFillMergePreview(premodBookUrl,contentNormalizedItems,premodSearchResults);
+    startFillMergePreview(premodBookUrl,contentNormalizedItems,
+        premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i)})));
 }
 
 // LLC-075 bindings: делегированные обработчики динамической разметки
@@ -575,5 +627,7 @@ LLC.bindings.register('premod-toggle-options',(e,el)=>premodToggleOptions(parseI
 LLC.bindings.register('premod-reset-pick',(e,el)=>premodResetPick(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-accept-suggest',(e,el)=>premodAcceptSuggest(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-reject-suggest',(e,el)=>premodRejectSuggest(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-set-form',(e,el)=>premodSetForm(parseInt(el.dataset.arg,10),el.value));
+LLC.bindings.register('premod-apply-form',(e,el)=>premodApplyForm(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-jump-doubtful',()=>premodJumpDoubtful());
 LLC.bindings.register('premod-set-type',(e,el)=>premodChangeType(parseInt(el.dataset.arg,10),el.dataset.arg2));

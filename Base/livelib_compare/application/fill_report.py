@@ -12,6 +12,7 @@
 import re
 import time
 
+from livelib_compare.domain.normalization import WORK_FORM_LABELS
 from livelib_compare.infrastructure.content_editor_live import (
     _normalize_title_for_match,
 )
@@ -28,6 +29,12 @@ def _norm_pages(value):
     return re.sub(r"[–—]", "-", re.sub(r"\s+", "", str(value or "")))
 
 
+def _site_form(type_info):
+    """Жанр из колонки сайта «стр. 7-23, пьеса»; пусто — не указан."""
+    parts = [p.strip().lower() for p in str(type_info or "").split(",")]
+    return next((p for p in parts if p in WORK_FORM_LABELS.values()), "")
+
+
 def _cid_order(row):
     cid = str(row.get("content_id", ""))
     return int(cid) if cid.isdigit() else 0
@@ -40,6 +47,7 @@ class FillReport:
         self.workflow = workflow
         self.book_url = book_url
         self.book_title = ""
+        self.contents_url = ""
         self.stale_plan = False
         self.error = ""
         self.moved = 0
@@ -73,6 +81,8 @@ class FillReport:
             "pages": item.get("pages", "") or "",
             "old_pages": "",
             "previous": "",
+            "form": "",
+            "form_status": "",
             "notes": [],
             "attention": False,
             "confirmed": None,
@@ -80,6 +90,8 @@ class FillReport:
             "_unsure": bool(item.get("_premod_unsure")),
             "_matched": None,
             "_started": False,
+            "_add_form": item.get("_add_form", ""),
+            "_form_work_id": str(item.get("_premod_value") or ""),
         }
 
     # ── ход выполнения ──
@@ -125,6 +137,36 @@ class FillReport:
     def removed(self, existing_row, error=""):
         """Строка сайта удалена (или не удалилась, если передан error)."""
         self._removed[str(existing_row["content_id"])] = error
+
+    def forms_to_add(self):
+        """[(индекс, work_id, genre_id)] — кому дополнить жанр.
+
+        Только если строка на сайте привязана ровно к тому произведению,
+        у которого архивариус видел пустой жанр.
+        """
+        result, seen = [], set()
+        for i, row in enumerate(self._rows):
+            if not row["_add_form"] or row["result"] not in ("linked", "kept", "pages"):
+                continue
+            linked = row["work_id"] or str((row["_matched"] or {}).get("work_id") or "")
+            if linked and linked == row["_form_work_id"] and linked not in seen:
+                seen.add(linked)
+                result.append((i, linked, row["_add_form"]))
+        return result
+
+    def form_done(self, idx, status, detail=""):
+        """Итог дополнения жанра: added | exists | dry_run | failed."""
+        row = self._rows[idx]
+        row["form_status"] = status
+        label = WORK_FORM_LABELS[row["_add_form"]]
+        if status == "added":
+            row["form"] = label
+        elif status == "exists":
+            row["form"] = detail
+        elif status == "dry_run":
+            self.note(idx, f"тестовый режим: жанр «{label}» не сохранён")
+        else:
+            self.note(idx, f"жанр «{label}» не добавлен: {detail}", attention=True)
 
     def has_activity(self):
         """Дошло ли дело до строк: иначе сверять с сайтом нечего."""
@@ -223,6 +265,7 @@ class FillReport:
             row["title"] = site.get("title") or row["title"]
             row["author"] = site.get("author") or row["author"]
             row["work_id"] = str(site.get("work_id") or "")
+            row["form"] = _site_form(site.get("type_info")) or row["form"]
             want, have = _norm_pages(row["pages"]), _norm_pages(site.get("pages"))
             if want and want != have:
                 row["notes"].append(
@@ -245,6 +288,8 @@ class FillReport:
             "pages": _norm_pages(existing_row.get("pages")),
             "old_pages": "",
             "previous": "",
+            "form": _site_form(existing_row.get("type_info")),
+            "form_status": "",
             "notes": [error] if error else [],
             "attention": result in _ATTENTION,
             "confirmed": None,
@@ -296,6 +341,9 @@ class FillReport:
             row["url"] = WORK_URL % row["work_id"] if row["work_id"].isdigit() else ""
             row["note"] = "; ".join(row.pop("notes"))
             counts[row["result"]] = counts.get(row["result"], 0) + 1
+            row["form_missing"] = bool(
+                verified and row["work_id"] and not row["form"] and row["result"] != "deleted"
+            )
         attention = sum(1 for row in rows if row["attention"])
         active = self.has_activity()
         return {
@@ -303,11 +351,14 @@ class FillReport:
             "workflow": self.workflow,
             "book_url": self.book_url,
             "book_title": self.book_title,
+            "contents_url": self.contents_url,
             "was_empty": not self._existing and not self.cleared,
             "error": self.error,
             "duration_sec": int(time.time() - self._started_at),
             "counts": counts if active else {},
             "attention": attention if active else 0,
+            "forms_added": sum(1 for row in rows if row["form_status"] == "added") if active else 0,
+            "forms_missing": sum(1 for row in rows if row["form_missing"]) if active else 0,
             "cleared": self.cleared,
             "moved": self.moved,
             "move_failed": self.move_failed,

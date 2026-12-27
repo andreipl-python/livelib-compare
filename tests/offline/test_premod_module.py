@@ -51,7 +51,8 @@ def test_premod_results_contract_llc055():
     startFillMergePreview, а fill-merge.js прикрепляет их к payload.
     """
     premod = read("premod.js")
-    assert "startFillMergePreview(premodBookUrl,contentNormalizedItems,premodSearchResults)" in premod
+    assert "startFillMergePreview(premodBookUrl,contentNormalizedItems," in premod
+    assert "premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i)}))" in premod
     fill_merge = read("fill-merge.js")
     assert "body.premod_results = premodResults" in fill_merge
 

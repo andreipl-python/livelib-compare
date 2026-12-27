@@ -75,7 +75,7 @@ def _fixtures():
             results.append(dict(search_title=it["search_title"], is_separator=sep, is_text=txt, is_new_work=nw, options=[], best_match=None, searched=True))
         else:
             sc = [1500, 1200, 700, 300][i % 4]
-            opts = [dict(value=f"w{i}_{k}", text=f"Николай Некрасов — Произведение {i}{' (вариант ' + str(k) + ')' if k else ''}",
+            opts = [dict(value=f"w{i}_{k}", text=f"Николай Некрасов. «Произведение {i}{' (вариант ' + str(k) + ')' if k else ''}»{' , поэма' if i % 4 else ''}",
                          score=sc - k * 200, breakdown=[["author", 1000], ["title", 500], ["length", -47]]) for k in range(3)]
             results.append(dict(search_title=it["search_title"], is_new_work=nw, options=opts, best_match=opts[0], searched=True))
     log = [f"[{10 + i // 60:02d}:{i % 60:02d}] Обработка издания {i}/240: https://www.livelib.ru/book/{1000 + i}-nekrasov-sobranie-sochinenij-v-treh-tomah — найдено {i % 30} произведений"
@@ -98,10 +98,11 @@ def _fill_report():
         rows.append(dict(result=k, source="" if k in ("extra", "deleted", "delete_failed") else f"Николай Гумилёв. «Стихотворение {i}» («Созидающий башню сорвется...»), стихотворение, стр. {i}-{i + 1}",
                          title=f"Стихотворение {i} («Созидающий башню сорвется...»)", author="Николай Гумилёв", previous="Стихотворение" if k == "created" else "",
                          url="" if k in ("text", "separator", "text_fallback") else f"https://www.livelib.ru/work/{1000 + i}", pages=f"{i}-{i + 1}",
-                         old_pages="1-2" if k == "pages" else "", note=warn.get(k, ""), attention=k in warn))
+                         old_pages="1-2" if k == "pages" else "", note=warn.get(k, ""), attention=k in warn, form="пьеса" if i % 3 else "",
+                         form_status="added" if k == "linked" and i % 3 else "", form_missing=k in ("linked", "kept") and i % 3 == 0))
     counts = {k: 3 for k in kinds}
     return dict(status="attention", book_url="https://www.livelib.ru/book/1002971761-pisma", book_title="Полное собрание сочинений в десяти томах. Том 8. Письма",
-                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
+                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
 
 
 def _scenarios():

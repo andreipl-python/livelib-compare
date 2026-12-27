@@ -461,6 +461,9 @@ function llcWorkFormsSorted(){
    перерисовки, и «всем» у формы выглядела мёртвой, а клик по языку потом
    показывал оба размножения разом (инцидент 22.12.2026) */
 window.llcBumpFormFreq=llcBumpFormFreq;
+window.llcWorkFormsSorted=llcWorkFormsSorted;
+window.WORK_FORMS=WORK_FORMS;
+window.WORK_LANGS=WORK_LANGS;
 /* размножение переводчика ВНИЗ по списку (22.12.2026): в книге обычно один
    переводчик, но их бывает несколько — тогда они идут смежными участками,
    и распространение только вниз не затирает переводчика верхних строк.
