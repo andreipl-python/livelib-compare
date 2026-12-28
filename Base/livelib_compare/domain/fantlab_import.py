@@ -74,6 +74,14 @@ _INDEX_TAIL_RE = re.compile(r"\s+\d+(?:[-–—][\dа-яa-zё]+)?\.?$")
 # что у вставленного текста (RE_INCIPIT_PAREN): поиск по основному
 # названию, полное — запасным запросом
 _INCIPIT_TAIL_RE = re.compile(r"^(.+?)\s*\(«[^»]+»\)\s*$")
+# любой хвост в скобках — не только инципит в кавычках (29.12.2026,
+# edition199176): «Портрет мужчины (Картина в Лувре работы неизвестного
+# художника)» — скобки с АЛЬТЕРНАТИВНЫМ названием. AND-матчинг LiveLib
+# требует все слова запроса, поэтому полное название не находило даже
+# точную карточку «Портрет мужчины» — ни варианта, ни похожего. Поиск по
+# основному названию, полное (слово в слово как у вставленного текста) —
+# запасной первый запрос: если карточка на сайте полная, она точнее
+_PAREN_TAIL_RE = re.compile(r"^(.+?)\s*\(([^()]+)\)\s*$")
 
 
 def _search_fields(title):
@@ -83,6 +91,12 @@ def _search_fields(title):
         main = m.group(1).strip().rstrip(",;.").strip()
         if len(main) >= 2:
             return main, main, title
+    m = _PAREN_TAIL_RE.match(title or "")
+    if m:
+        main = m.group(1).strip().rstrip(",;.").strip()
+        sub = m.group(2).strip()
+        if len(main) >= 2 and len(sub) >= 3:
+            return main, main, (main + " " + sub).strip()
     return title, title, ""
 
 

@@ -171,3 +171,45 @@ class TestAcademicEditionPattern:
     def test_single_page_still_works(self):
         it = convert_items([self._work("А", "x", "x (стихотворение), стр. 539")])[0]
         assert it["pages"] == "539"
+
+
+class TestParenTailSearchFields:
+    """Хвост в скобках — не только инципит в кавычках (29.12.2026).
+
+    Инцидент edition199176: «Портрет мужчины (Картина в Лувре работы
+    неизвестного художника)» — скобки с альтернативным названием, а не с
+    первой строкой. AND-матчинг LiveLib требует все слова запроса, поэтому
+    полное название не находило даже точную карточку «Портрет мужчины» —
+    ни одного варианта. Поиск должен идти по основному названию, а полное —
+    запасным запросом.
+    """
+
+    def _convert(self, title):
+        items = convert_items([{
+            "kind": "work", "author": "Николай Гумилёв", "title": title,
+            "work_type": "стихотворение", "translators": [], "pages": "",
+        }])
+        assert len(items) == 1
+        return items[0]
+
+    def test_alternative_title_in_parens_stripped_for_search(self):
+        item = self._convert("Портрет мужчины (Картина в Лувре работы неизвестного художника)")
+        assert item["search_title"] == "Портрет мужчины"
+        assert item["score_title"] == "Портрет мужчины"
+        # полное название — запасной первый запрос каскада
+        assert "Картина в Лувре" in item["search_alt"]
+
+    def test_quoted_incipit_still_uses_full_title_as_alt(self):
+        item = self._convert("Императору («Призрак какой-то неведомой силы...»)")
+        assert item["search_title"] == "Императору"
+        assert item["search_alt"] == "Императору («Призрак какой-то неведомой силы...»)"
+
+    def test_plain_title_without_parens_unchanged(self):
+        item = self._convert("Основатели")
+        assert item["search_title"] == "Основатели"
+        assert item["search_alt"] == ""
+
+    def test_short_paren_tail_ignored(self):
+        # скобки из 1–2 букв — не название, а помета; не трогаем
+        item = self._convert("Произведение (2)")
+        assert item["search_title"] == "Произведение (2)"
