@@ -137,6 +137,12 @@ def _resolve_impl(payload, items):
     _suggest_original_langs(converted)
     title = payload.get("book_title", "").strip()
     authors = payload.get("book_authors") or []
+    # год издания с fantlab (28.12.2026, edition72645): одноимённые издания
+    # разных лет неотличимы по названию+автору — год единственный различитель.
+    # Идёт в скоринг кандидатов, у которых удалось дочитать страницу книги
+    import re as _rey
+    _ym = _rey.search(r"\d{4}", str((payload.get("edition") or {}).get("year") or ""))
+    fl_year = _ym.group() if _ym else ""
 
     # Каскад запросов: полный заголовок fantlab часто слишком специфичен
     # для /find/ («Собрание сочинений в двенадцати томах. Том 11-12» — 0 хитов).
@@ -356,6 +362,78 @@ def _resolve_impl(payload, items):
     log_info("импорт fantlab: кандидатов %d, isbn-хит %s"
              % (len(candidates), "есть" if isbn_hit else "нет"))
 
+    # дочитка года и ISBN карточек кандидатов (28.12.2026, edition72645):
+    # в выдаче /find/books ни года, ни ISBN нет, а без них одноимённые
+    # издания разных лет неотличимы, и архивариусу нечем свериться на
+    # экране выбора. Каскад как у поиска: сначала дешёвый HTTP (на машинах
+    # без блокировки ddos-guard он работает), затем — за непрочитанными —
+    # браузер, которому одному ddos-guard доверяет страницы книг (на машине
+    # пользователя /book/ отдаёт 403 даже с cookies профиля — TLS
+    # fingerprint requests не проходит). Best-effort: любой сбой оставляет
+    # кандидата без года — это ноль в скоринге, не штраф. Найденной по
+    # ISBN книге дочитка не нужна — она уже точная
+    if isbn_hit is None and candidates:
+        import re as _re2
+
+        def _parse_details(cand, html_text):
+            m = _re2.search(r"Год издания:\s*(?:<[^>]+>\s*)*(\d{4})", html_text)
+            if m:
+                cand["year"] = m.group(1)
+            m = _re2.search(r"ISBN:\s*(?:<[^>]+>\s*)*<span>([^<]+)</span>", html_text)
+            if m:
+                cand["isbn"] = m.group(1).strip()
+
+        def _fetch_details(sess, cand):
+            try:
+                resp = sess.get(cand["url"], timeout=20, headers={
+                    "X-Requested-With": None,
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                })
+                if resp.status_code == 200:
+                    _parse_details(cand, resp.text)
+            except Exception:
+                pass
+
+        todo = candidates[:5]
+        if http_session is not None:
+            import concurrent.futures as _cf
+            with _cf.ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(lambda c: _fetch_details(http_session, c), todo))
+        missing = [c for c in todo if not c.get("year")]
+        if missing:
+            log_info("импорт fantlab: HTTP не дочитал карточки (%d шт) — за годами в браузер"
+                     % len(missing))
+            _set_progress("Уточняю годы изданий через браузер")
+            browser_sess = None
+            try:
+                from livelib_compare.infrastructure.work_search_http import (
+                    BrowserSearchSession,
+                )
+
+                class _LogShim2:
+                    def put(self, item, *a, **kw):
+                        log_info("импорт fantlab [browser]: %s" % item)
+
+                browser_sess = BrowserSearchSession(_LogShim2())
+                for cand in missing:
+                    try:
+                        resp = browser_sess.get(cand["url"], timeout=30)
+                        if resp.status_code == 200:
+                            _parse_details(cand, resp.text)
+                    except Exception:
+                        pass
+            except Exception as exc:
+                log_info("импорт fantlab: браузерная дочитка не поднялась (%s)" % exc)
+            finally:
+                try:
+                    if browser_sess is not None:
+                        browser_sess.close()
+                except Exception:
+                    pass
+        got = sum(1 for c in todo if c.get("year"))
+        log_info("импорт fantlab: годы кандидатов дочитаны %d из %d (ищем %s)"
+                 % (got, len(todo), fl_year or "—"))
+
     pending = {
         "source": payload.get("source", "fantlab"),
         "source_url": payload.get("source_url", ""),
@@ -376,7 +454,27 @@ def _resolve_impl(payload, items):
     # сборник 1997 года с ISBN 5-7880-0686-4 молча сопоставился с изданием
     # 2006 года (ISBN 985-02-0874-0), которое нашлось по названию. Без
     # ISBN-хита — экран выбора: похожие издания + создание новой книги.
-    if isbn_hit is None:
+    # Автопринятие по названию+году (28.12.2026, edition72645): запрет
+    # 23.12.2026 существовал потому, что название+автор не различают издания —
+    # а с дочитанным годом различают. Условия все разом: лучший кандидат
+    # уверенный (>=60), его год совпал с fantlab точно, и отрыв от второго
+    # кандидата заметный — нет второго издания с тем же годом. Любое
+    # непокрытое сомнение — по-прежнему экран выбора
+    year_hit = None
+    if isbn_hit is None and fl_year and candidates:
+        from livelib_compare.domain.book_matcher import score_candidate as _sc
+        scored = sorted(
+            ((c, _sc(title, authors, c, fl_year)) for c in candidates),
+            key=lambda x: x[1], reverse=True)
+        best_c, best_s = scored[0]
+        second_s = scored[1][1] if len(scored) > 1 else -999
+        if (best_s >= 60 and (best_c.get("year") or "") == fl_year
+                and best_s - second_s >= 25):
+            year_hit = (best_c, best_s)
+            log_info("импорт fantlab: автопринятие по названию+году %s — %s (score %s, второй %s)"
+                     % (fl_year, best_c["url"], best_s, second_s))
+
+    if isbn_hit is None and year_hit is None:
         if valid_isbns and candidates and not query_errors and all(
                 c.get("_by_isbn") for c in candidates):
             # карточки по ISBN есть, но какая из них — решает архивариус
@@ -387,10 +485,13 @@ def _resolve_impl(payload, items):
             reason = "isbn_invalid"
         else:
             reason = "no_isbn"
-        # лучший по матчеру — первым в списке похожих: подсказка, не решение
-        best, _score = pick_book(title, authors, candidates)
-        if best is not None:
-            candidates = [best] + [c for c in candidates if c["url"] != best["url"]]
+        # лучший по матчеру — первым в списке похожих: подсказка, не решение;
+        # список сортируется по убыванию оценки целиком (28.12.2026): правильное
+        # издание с точным названием+годом вверху, посторонние книги того же
+        # автора (одна фамилия — единственное совпадение) тонут внизу
+        from livelib_compare.domain.book_matcher import score_candidate
+        candidates.sort(
+            key=lambda c: score_candidate(title, authors, c, fl_year), reverse=True)
         # ноль найденного при упавших запросах — это не «книги нет», а
         # «поиск заблокирован»: показать честное предупреждение вместо
         # уверенного предложения создать дубликат существующей книги
@@ -406,8 +507,12 @@ def _resolve_impl(payload, items):
         save_pending(pending)
         return
 
-    hit, score = isbn_hit, 1000
-    pending["match_method"] = "isbn"
+    if isbn_hit is not None:
+        hit, score = isbn_hit, 1000
+        pending["match_method"] = "isbn"
+    else:
+        hit, score = year_hit
+        pending["match_method"] = "title_year"
 
     # НЕ запускаем поиск автоматически (24.12.2026 — решение архивариуса):
     # сначала предпросмотр — сверка ссылки на книгу и ручная разметка
@@ -424,6 +529,9 @@ def _resolve_impl(payload, items):
         # предпросмотра вместо длинного URL
         "book_hit_title": ((hit.get("author") or "") + " — " if hit.get("author") else "")
                           + (hit.get("title") or ""),
+        # написание автора на LiveLib — уведомление при расхождении с fantlab
+        # (28.12.2026: «Рей Бредбери» против «Рэй Брэдбери»)
+        "book_hit_author": hit.get("author") or "",
         "book_match_score": score,
     })
     save_pending(pending)

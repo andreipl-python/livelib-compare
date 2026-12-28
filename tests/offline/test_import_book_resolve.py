@@ -38,17 +38,28 @@ def env(monkeypatch):
         def close(self):
             pass
 
+        def get(self, url, timeout=None, headers=None):
+            # дочитка страниц книг (28.12.2026): год/ISBN карточек
+            state.setdefault("browser_gets", []).append(url)
+            html = state.get("book_pages", {}).get(url, "")
+            return type("R", (), {"status_code": 200 if html else 403,
+                                  "text": html, "url": url})()
+
     def fake_find(query, session=None, max_results=10):
         # блокировка ddos-guard бьёт только HTTP — браузерную сессию
         # (fake или настоящую) она не касается
         in_browser = isinstance(session, FakeBrowserSession)
+        state.setdefault("queries", []).append((query, in_browser))
         if query in state["errors"] and not in_browser:
             return {"hits": [], "error": "http_404"}
         if query in state["isbn_index"]:
-            return {"hits": [state["isbn_index"][query]], "error": None}
+            return {"hits": [dict(state["isbn_index"][query])], "error": None}
         if query[:1].isdigit():
             return {"hits": [], "error": None}
-        return {"hits": [TITLE_HIT], "error": None}
+        # копии обязательны (28.12.2026): дочитка пишет year/isbn прямо в
+        # словарь кандидата — разделяемый TITLE_HIT протекал загрязнением
+        # между тестами (год 1997 прошлого теста «подтверждал» следующий)
+        return {"hits": [dict(TITLE_HIT)], "error": None}
 
     class _Tasks:
         def launch_search(self, url, items):
@@ -171,10 +182,16 @@ def test_blocked_everywhere_sets_search_blocked_flag(env):
     assert not saved["candidates"]
 
 
-def test_working_http_never_opens_browser(env):
-    """Штатный путь: HTTP отвечает — браузерная эскалация не нужна."""
+def test_working_http_never_searches_via_browser(env):
+    """Штатный путь: HTTP отвечает — ПОИСК в браузер не переезжает.
+
+    Инвариант 23.12.2026 переформулирован 28.12.2026: браузер теперь может
+    подниматься за дочиткой годов/ISBN карточек кандидатов (запрошенное
+    сопоставление по году — на машине с ddos-guard страницы книг по HTTP
+    недоступны в принципе), но поисковые запросы по нему не идут.
+    """
     _run(_payload(""))
-    assert env["browser_used"] is False
+    assert not any(in_browser for _, in_browser in env.get("queries", []))
 
 
 def test_ratelimit_isbn_escalates_to_browser_and_hits(env):
@@ -528,3 +545,58 @@ def test_volume_number_picks_right_tome_among_isbn_hits(env, monkeypatch):
     payload["book_title"] = "Сочинения. Том пятый"
     _run(payload)
     assert env["saved"]["book_url"] == tom5["url"]
+
+
+def _book_page(year="", isbn=""):
+    parts = []
+    if isbn:
+        parts.append('<p class="bc-info__txt">ISBN: <span>%s</span></p>' % isbn)
+    if year:
+        parts.append('<p class="bc-info__txt">Год издания: %s</p>' % year)
+    return "".join(parts)
+
+
+def test_exact_title_and_year_auto_resolves(env):
+    """Автопринятие по названию+году (28.12.2026, edition72645): год —
+    недостающий различитель изданий из запрета 23.12.2026; раз он подтверждён
+    точно и отрыв от остальных велик, экран выбора — пустая формальность."""
+    payload = _payload("")
+    payload["edition"] = {"year": "1997"}
+    env["book_pages"] = {TITLE_HIT["url"]: _book_page(year="1997", isbn="5-7880-0686-4")}
+    _run(payload)
+    saved = env["saved"]
+    assert saved["status"] == "book_resolved"
+    assert saved["match_method"] == "title_year"
+    assert saved["book_url"] == TITLE_HIT["url"]
+
+
+def test_year_mismatch_stays_choice_screen(env):
+    """Тот же инцидент 23.12.2026, теперь разрешённый правильно: издание
+    другого года НЕ принимается, даже при точном названии и авторе."""
+    payload = _payload("")
+    payload["edition"] = {"year": "1997"}
+    env["book_pages"] = {TITLE_HIT["url"]: _book_page(year="2006")}
+    _run(payload)
+    assert env["saved"]["status"] == "book_not_found"
+
+
+def test_unknown_candidate_year_stays_choice_screen(env):
+    """Год кандидата не дочитался — «не смогли проверить» не считается
+    совпадением: выбор остаётся за архивариусом."""
+    payload = _payload("")
+    payload["edition"] = {"year": "1997"}
+    env["book_pages"] = {TITLE_HIT["url"]: _book_page()}
+    _run(payload)
+    assert env["saved"]["status"] == "book_not_found"
+
+
+def test_candidate_year_and_isbn_saved_for_display(env):
+    """Дочитанные год и ISBN доезжают до экрана выбора — архивариус
+    сверяет издание, не открывая каждую карточку."""
+    payload = _payload("")
+    payload["edition"] = {"year": "1997"}
+    env["book_pages"] = {TITLE_HIT["url"]: _book_page(year="2006", isbn="985-02-0874-0")}
+    _run(payload)
+    cand = env["saved"]["candidates"][0]
+    assert cand["year"] == "2006"
+    assert cand["isbn"] == "985-02-0874-0"

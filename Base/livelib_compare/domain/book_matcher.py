@@ -56,7 +56,7 @@ def _volume(title):
     return _ORDINALS.get(v) or _ROMAN.get(v)
 
 
-def score_candidate(book_title, book_authors, cand):
+def score_candidate(book_title, book_authors, cand, want_year=""):
     """Числовая оценка кандидата; <60 — недостаточно уверенно для автовыбора."""
     want_title = _norm(book_title)
     got_title = _norm(cand.get("title", ""))
@@ -83,14 +83,23 @@ def score_candidate(book_title, book_authors, cand):
     want_vol, got_vol = _volume(book_title), _volume(cand.get("title", ""))
     if want_vol is not None and got_vol is not None:
         score += 30 if want_vol == got_vol else -100
+    # год издания (28.12.2026, edition72645): у fantlab он есть почти всегда,
+    # у кандидата — если дочиталась страница книги. Совпадение подтверждает
+    # издание, расхождение — почти наверняка ДРУГОЕ издание того же
+    # произведения (одноимённые сборники разных лет неотличимы по
+    # названию+автору — инцидент 23.12.2026). Без года у кандидата — ноль:
+    # не добыт ≠ не совпал
+    got_year = (cand.get("year") or "").strip()
+    if want_year and got_year:
+        score += 25 if got_year == str(want_year).strip() else -40
     return score
 
 
-def pick_book(book_title, book_authors, candidates, threshold=60):
+def pick_book(book_title, book_authors, candidates, threshold=60, want_year=""):
     """Лучший кандидат при уверенном счёте, иначе (None, candidates)."""
     best, best_score = None, -1
     for cand in candidates:
-        s = score_candidate(book_title, book_authors, cand)
+        s = score_candidate(book_title, book_authors, cand, want_year)
         if s > best_score:
             best, best_score = cand, s
     if best is not None and best_score >= threshold:

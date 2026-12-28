@@ -67,6 +67,27 @@ window.LLC = window.LLC || {};
             || (typeof currentEvtSource !== 'undefined' && currentEvtSource);
     }
 
+    // уведомление о написании автора на LiveLib при выбранной книге
+    // (28.12.2026, edition72645): fantlab «Рей Бредбери», LiveLib «Рэй
+    // Брэдбери» — это тот же человек, но правки авторов произведений стоит
+    // делать в написании LiveLib, иначе сверка будет ездить зря или плодить
+    // edition-строки. Любое расхождение строк — повод показать, даже
+    // полное: другое написание может означать и не ту книгу
+    function authorSpellingNotice(pending, llAuthor) {
+        llAuthor = (llAuthor || '').trim();
+        if (!llAuthor) return null;
+        var norm = function (x) { return (x || '').replace(/\s+/g, ' ').trim(); };
+        var fl = norm((pending.book_authors || []).join(', '));
+        if (norm(llAuthor) === fl) return null;
+        var d = document.createElement('div');
+        d.className = 'llc-author-spelling-note';
+        d.style.cssText = 'margin:0 0 8px;padding:6px 12px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);border-radius:8px;font-size:12.5px;line-height:1.5';
+        d.innerHTML = 'На LiveLib автор записан: <b>' + escHtml(llAuthor) + '</b>'
+            + (fl ? ' (на fantlab: ' + escHtml(fl) + ')' : '')
+            + ' — в этом написании правьте авторов произведений';
+        return d;
+    }
+
     function acceptImport(pending) {
         // запоминаем импорт целиком: на экране премодерации кнопка «не та
         // книга» открывает создание новой книги с этими же данными
@@ -82,6 +103,11 @@ window.LLC = window.LLC || {};
         contentNormalizedItems = items;
         var urlInput = document.getElementById('content-url-input');
         if (urlInput && pending.book_url) urlInput.value = pending.book_url;
+        // новый импорт — новый книжный контекст (28.12.2026): при
+        // неразрешённой книге поле очищается, иначе ссылка от ПРЕДЫДУЩЕГО
+        // импорта/ручного ввода оставалась в поле, кнопка «Найти совпадения»
+        // была активна и поиск ушёл бы по чужой книге
+        if (urlInput && !pending.book_url) urlInput.value = '';
 
         showScreen('screen-input');
         switchMode('content');
@@ -100,7 +126,8 @@ window.LLC = window.LLC || {};
             rbox.className = 'llc-candidates-box';
             rbox.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
             rbox.title = 'Сверьте книгу по ссылке и разметьте служебные строки как «текст» — они не пойдут в поиск. Не та книга — «← К списку» и другая ссылка, или создайте новую';
-            rbox.innerHTML = '<span style="color:var(--text-dim)">По ISBN:</span>'
+            rbox.innerHTML = '<span style="color:var(--text-dim)">'
+                + (pending.match_method === 'title_year' ? 'По названию и году:' : 'По ISBN:') + '</span>'
                 + '<a href="' + escHtml(pending.book_url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
                 + escHtml(pending.book_hit_title || pending.book_url) + ' ↗</a>';
             var rcreate = swapBookButton(function () {
@@ -112,6 +139,8 @@ window.LLC = window.LLC || {};
             rbox.appendChild(rcreate);
             var ranchor = document.getElementById('content-step-preview');
             if (ranchor) ranchor.parentNode.insertBefore(rbox, ranchor);
+            var rnote = authorSpellingNotice(pending, pending.book_hit_author || '');
+            if (rnote) rbox.parentNode.insertBefore(rnote, rbox.nextSibling);
             return;
         }
 
@@ -168,8 +197,10 @@ window.LLC = window.LLC || {};
                 ? 'Карточки LiveLib с этим ISBN — откройте ↗, сверьте и кликните по нужной:'
                 : 'Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:') + '</div>';
             cands.forEach(function (c) {
-                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" style="color:var(--accent,#7aa2f7)">'
+                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" data-author="' + escHtml(c.author || '') + '" style="color:var(--accent,#7aa2f7)">'
                     + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'
+                    + (c.year ? ' <span style="color:var(--text-dim);font-size:12px">' + escHtml(c.year) + '</span>' : '')
+                    + (c.isbn ? ' <span style="color:var(--text-dim);font-size:11px" title="ISBN карточки LiveLib — сверьте с ISBN издания на fantlab">ISBN ' + escHtml(c.isbn) + '</span>' : '')
                     + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
             });
             box.innerHTML = html;
@@ -183,6 +214,7 @@ window.LLC = window.LLC || {};
                 e.preventDefault();
                 var inp = document.getElementById('content-url-input');
                 if (inp) inp.value = a.dataset.url;
+                if (typeof updateSearchBtnState === 'function') updateSearchBtnState();
                 var sel = document.createElement('div');
                 sel.className = 'llc-candidates-box';
                 sel.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
@@ -195,12 +227,15 @@ window.LLC = window.LLC || {};
                         preview: true,
                         extra: {
                             label: 'К списку похожих',
-                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); setCreateBtnVisible(true); },
+                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); setCreateBtnVisible(true); Array.prototype.forEach.call(document.querySelectorAll('.llc-author-spelling-note'), function (n) { n.remove(); }); if (typeof updateSearchBtnState === 'function') updateSearchBtnState(); },
                         },
                         onLink: function (url) { relinkRow(sel, url, 'Вручную:'); },
                     });
                 }));
                 box.replaceWith(sel);
+                Array.prototype.forEach.call(document.querySelectorAll('.llc-author-spelling-note'), function (n) { n.remove(); });
+                var cnote = authorSpellingNotice(pending, a.dataset.author || '');
+                if (cnote) sel.parentNode.insertBefore(cnote, sel.nextSibling);
                 // издание выбрано — большая кнопка создания лишняя (24.12.2026):
                 // создание доступно через иконку смены в строке выбора
                 setCreateBtnVisible(false);
@@ -326,6 +361,7 @@ window.LLC = window.LLC || {};
             premodBookUrl = '';
             var inp = document.getElementById('content-url-input');
             if (inp) inp.value = url;
+            if (typeof updateSearchBtnState === 'function') updateSearchBtnState();
             if (opts.onLink) { opts.onLink(url); return; }
             // предмодерация показывает результаты старой книги — уводим
             // архивариуса в терминал нового поиска по вставленной ссылке;
