@@ -97,7 +97,7 @@ def _item(**over):
         [{"title": FULL, "search_title": "Юдифь", "author": AUTHOR, **over}],
         [{"best_match": {"value": "555", "text": "x"}, "searched": True,
           "rename": {"from": "Юдифь", "to": FULL},
-          "check_cards": [{"title": "Какой мудрейшею", "value": "7"}, {"title": "x", "value": "bad"}]}],
+          "check_cards": [{"title": "Какой мудрейшею", "value": "7", "kind": "line"}, {"title": "x", "value": "bad", "kind": "line"}]}],
     )[0]
 
 
@@ -134,3 +134,40 @@ def test_report_counts_titles_and_lists_cards():
     assert payload["titles_changed"] == 1 and payload["check_cards"] == 1
     assert payload["rows"][0]["title_changed"] is True
     assert payload["rows"][0]["check_cards"][0]["url"].endswith("/work/7")
+
+
+def test_other_first_line_card_is_renamed_once():
+    # та же карточка у двух строк меняется один раз; «только название» — на вид
+    card = {"title": "Какой мудрейшею", "value": "7", "kind": "line", "to": FULL}
+    bare = {"title": "Юдифь", "value": "8", "kind": "name", "to": FULL}
+    item = enrich_items_with_premod(
+        [{"title": FULL, "search_title": "Юдифь", "author": AUTHOR}],
+        [{"best_match": {"value": "555", "text": "x"}, "check_cards": [card, bare]}],
+    )[0]
+    assert [c["to"] for c in item["_check_cards"]] == [FULL, ""]
+    rep = FillReport("fill", [item, dict(item)])
+    assert rep.other_renames() == []  # до строк дело не дошло
+    rep.done(0, "kept", work_id="555")
+    rep.done(1, "kept", work_id="556")
+
+    calls = []
+
+    class Editor:
+        def update_work_card(self, work_id, **kw):
+            calls.append((work_id, kw["rename"]))
+            return {"status": "saved", "title_status": "replaced"}
+
+    import threading
+    content_workflows._rename_other_cards(Editor(), rep, queue.Queue(), threading.Event())
+    assert calls == [("7", FULL)]
+    payload = rep.build()
+    assert payload["titles_changed"] == 1
+    assert "изменено на" in payload["rows"][0]["check_cards"][0]["result"]
+
+
+def test_other_card_failure_is_visible():
+    rep, _row = _report(_item(check=True))
+    card = {"title": "x", "value": "7", "kind": "line", "to": FULL, "result": ""}
+    text = rep.other_renamed(0, card, {"status": "failed", "title_status": "failed", "detail": "закрыта"})
+    assert text == "название не изменено: закрыта"
+    assert rep.build()["rows"][0]["attention"] is True

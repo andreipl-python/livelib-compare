@@ -177,7 +177,7 @@ function renderPremodResults(){
         const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
         const weakChip=nWeak?`<button type="button" class="chip chip-warn" data-action="premod-jump-doubtful" title="К следующей строке, требующей проверки" style="cursor:pointer">${nWeak} сомнительно ↓</button>`:'';
         sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
-            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('ok',premodSearchResults.filter((r,i)=>premodRename(i)).length,'с дополнением названия')+chip('warn',premodSearchResults.filter((r,i)=>premodCheckCards(i).length).length,'проверить карточки')+chip('muted',nSvc,'служебных')+'</div>';
+            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('ok',premodRenameCount(),'дополнить название')+chip('warn',premodSearchResults.filter((r,i)=>premodCheckCards(i).length).length,'проверить карточки')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
@@ -352,15 +352,24 @@ function premodFormToAdd(i){
 }
 /* Стихотворение (28.12.2026): в источнике «Юдифь («Какой мудрейшею...»)», а
    карточка на сайте — одно название или одна первая строка. Название
-   дополняется в карточке; остальные карточки с одной первой строкой — на вид.
+   дополняется в карточке. Остальные карточки этого стихотворения — на вид;
+   записанную одной первой строкой тоже можно дополнить.
    cards приходят из поиска, решение зависит от выбранного варианта */
+LLC.poemCardKinds={line:'только первая строка',name:'только название',full:'такое же полное название'};
 function premodPoem(i){
     const r=premodSearchResults[i],p=r&&r.poem;
     if(!p||r.is_separator||r.is_text)return null;
     const best=r.is_new_work?null:r.best_match;
     const me=best&&p.cards.find(c=>c.value===String(best.value));
     const others=p.cards.filter(c=>c!==me);
-    const out={title:p.title,check:others.filter(c=>c.kind==='line'),from:'',why:''};
+    const chosen=r._otherRename||{};
+    const check=others.filter(c=>c.kind!=='namesake').map(c=>{
+        // короткое начало («Я не...») бывает у разных стихотворений, а новое
+        // произведение создаётся сразу с полным названием
+        const sure=!r.is_new_work&&c.title.split(/\s+/).length>=3;
+        return {...c,on:c.kind==='line'&&(chosen[c.value]==null?sure:chosen[c.value])};
+    });
+    const out={title:p.title,check,from:'',why:''};
     if(me&&(me.kind==='name'||me.kind==='line')){
         out.from=me.title;
         if(others.some(c=>c.kind==='full'))out.why='карточка с полным названием уже есть';
@@ -377,14 +386,21 @@ function premodRename(i){
 }
 function premodCheckCards(i){
     const p=premodPoem(i);
-    return p?p.check.map(c=>({value:c.value,title:c.title})):[];
+    return p?p.check.map(c=>({value:c.value,title:c.title,kind:c.kind,to:c.on?p.title:''})):[];
+}
+/* сколько карточек получат полное название, считая отдельные */
+function premodRenameCount(){
+    return premodSearchResults.reduce((n,r,i)=>n+(premodRename(i)?1:0)+premodCheckCards(i).filter(c=>c.to).length,0);
 }
 function premodPoemHtml(i){
     const p=premodPoem(i);
     if(!p)return '';
     let h='';
     if(p.from)h+=`<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${p.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">Дополнить название: ${escHtml(p.from)} → <b>${escHtml(p.title)}</b>${p.why?`<span class="pm-poem-why">${escHtml(p.why)}</span>`:''}</span></label>`;
-    p.check.forEach(c=>{h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span title="Эта карточка не изменится. Проверьте её на LiveLib">&#9888; Есть карточка только с первой строкой: <a href="https://www.livelib.ru/work/${encodeURIComponent(c.value)}" target="_blank">${escHtml(c.title)} &#8599;</a></span></div>`});
+    p.check.forEach(c=>{
+        h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span title="Отдельная карточка того же автора. Проверьте её на LiveLib">&#9888; Есть ещё карточка, ${LLC.poemCardKinds[c.kind]}: <a href="https://www.livelib.ru/work/${encodeURIComponent(c.value)}" target="_blank">${escHtml(c.title)} &#8599;</a></span></div>`;
+        if(c.kind==='line')h+=`<label class="pm-poem pm-poem-sub" data-action="noop"><input type="checkbox" data-action-change="premod-set-other-rename" data-arg="${i}" data-arg2="${escHtml(c.value)}"${c.on?' checked':''}><span title="Название изменится в этой отдельной карточке на LiveLib">Дополнить название и ей: <b>${escHtml(p.title)}</b></span></label>`;
+    });
     return h;
 }
 /* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
@@ -711,6 +727,7 @@ function _doResearch(indices){
             premodSearchResults[idx].searched=true;
             premodSearchResults[idx].poem=val.poem||null;
             premodSearchResults[idx]._rename=null;
+            premodSearchResults[idx]._otherRename=null;
             premodChangedRows.delete(idx);
         }
         renderPremodResults();
@@ -753,7 +770,7 @@ function confirmPremodFill(){
     const noForm=premodSearchResults.filter(premodFormMissing).length;
     const addForm=premodSearchResults.filter((r,i)=>premodFormToAdd(i)).length;
     if(addForm)text+=`\nФорма будет добавлена в карточки произведений на LiveLib: ${addForm}.`;
-    const renames=premodSearchResults.filter((r,i)=>premodRename(i)).length;
+    const renames=premodRenameCount();
     if(renames)text+=`
 Название будет дополнено первой строкой: ${renames}.`;
     if(noForm>addForm)text+=`\nБез формы останутся: ${noForm-addForm}.`;
@@ -774,6 +791,11 @@ LLC.bindings.register('premod-edit-translator',(e,el)=>premodEditTranslator(pars
 LLC.bindings.register('premod-apply-translator-down',(e,el)=>{
     e.stopPropagation();
     applyTranslatorDown(contentNormalizedItems,premodSearchResults,parseInt(el.dataset.arg,10),renderPremodResults);
+});
+LLC.bindings.register('premod-set-other-rename',(e,el)=>{
+    const r=premodSearchResults[parseInt(el.dataset.arg,10)];
+    r._otherRename={...r._otherRename,[el.dataset.arg2]:el.checked};
+    renderPremodResults();
 });
 LLC.bindings.register('premod-set-rename',(e,el)=>{premodSearchResults[parseInt(el.dataset.arg,10)]._rename=el.checked;renderPremodResults()});
 LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));

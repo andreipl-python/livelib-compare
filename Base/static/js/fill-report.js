@@ -80,7 +80,7 @@
             + (r.author_changed ? '<span class="fr-badge fr-r-form_added">автор изменён</span>' : '')
             + (r.translator_changed ? '<span class="fr-badge fr-r-form_added">переводчик изменён</span>' : '')
             + (r.title_changed ? '<span class="fr-badge fr-r-title_changed">название дополнено</span>' : '')
-            + (r.check_cards || []).map(c => `<div class="fr-sub"><span class="fr-badge fr-r-check_cards">проверить карточку</span> только первая строка: ${link(c.url, c.title + ' ↗')}</div>`).join('')
+            + (r.check_cards || []).map(c => `<div class="fr-sub"><span class="fr-badge fr-r-check_cards">проверить карточку</span> ${escHtml(LLC.poemCardKinds[c.kind])}: ${link(c.url, c.title + ' ↗')}${c.result ? ' — ' + escHtml(c.result) : ''}</div>`).join('')
             + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">форма не указана</span>' : '');
         const prev = r.previous ? `<div class="fr-sub">было текстом: ${escHtml(r.previous)}</div>` : '';
         const absent = ['failed', 'not_done', 'dry_run', 'skipped'].includes(r.result);

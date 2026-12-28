@@ -12,7 +12,7 @@ from typing import Any, List, Optional
 
 from config import RE_AUTHOR_URL, RE_BOOK_URL
 from livelib_compare.domain.normalization import WORK_FORM_LABELS
-from livelib_compare.domain.poem_titles import split_poem_title
+from livelib_compare.domain.poem_titles import CARD_KINDS, LINE, split_poem_title
 
 
 class ValidationError(Exception):
@@ -177,11 +177,18 @@ def enrich_items_with_premod(items, premod_results):
                         fi["_rename"] = {
                             "from": str(rename.get("from") or ""), "to": str(rename["to"]).strip(),
                         }
-                # карточки «только первая строка» — на вид архивариусу
+                # другие карточки этого стихотворения — на вид архивариусу;
+                # to — новое название, если он решил его дополнить
                 fi["_check_cards"] = [
-                    {"title": str(c.get("title") or ""), "value": str(c["value"])}
+                    {
+                        "title": str(c.get("title") or ""), "value": str(c["value"]),
+                        "kind": c["kind"],
+                        "to": str(c.get("to") or "").strip()
+                        if c["kind"] == LINE and split_poem_title(c.get("to")) else "",
+                    }
                     for c in pr.get("check_cards") or []
                     if isinstance(c, dict) and str(c.get("value") or "").isdigit()
+                    and c.get("kind") in CARD_KINDS
                 ]
                 if pr.get("rejected") and not pr.get("best_match"):
                     fi["_premod_rejected"] = True

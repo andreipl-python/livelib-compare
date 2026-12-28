@@ -657,7 +657,7 @@
         .seg button.s-text[aria-pressed="true"]{background:#7a7f8f}
         .seg button.s-new[aria-pressed="true"]{background:#27ae60}
         /* селекты формы/языка нового произведения под строкой автора */
-        .pm-poem{display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:11.5px;line-height:1.4;color:var(--text)}label.pm-poem{cursor:pointer}.pm-poem input{margin:2px 0 0;flex:none}.pm-poem-why{display:block;color:var(--yellow)}.pm-poem-check{color:var(--yellow)}.pm-poem a{color:inherit;text-decoration:underline}
+        .pm-poem{display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:11.5px;line-height:1.4;color:var(--text)}label.pm-poem{cursor:pointer}.pm-poem-sub{margin-top:2px;padding-left:16px}.pm-poem input{margin:2px 0 0;flex:none}.pm-poem-why{display:block;color:var(--yellow)}.pm-poem-check{color:var(--yellow)}.pm-poem a{color:inherit;text-decoration:underline}
         .nw-fields{display:flex;gap:6px;margin-top:4px}
         .pm-langs{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center;font-size:11px;color:var(--text-dim)}.pm-langs span{grid-column:1/-1}.pm-langs .nw-select{grid-column:1}.pm-langs .nw-all{grid-column:2;grid-row:2}
         .pm-form{align-items:center;max-width:340px}.pm-form-label{font-size:11px;color:var(--yellow);white-space:nowrap}
