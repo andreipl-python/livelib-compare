@@ -207,3 +207,43 @@ def test_initials_not_treated_as_first_name():
     author_parts = [pts for c, pts, _n in result["breakdown"] if c == "author"]
     assert author_parts == [1000], "инициалы не должны давать конфликт имён"
     assert result["score"] >= 1000
+
+def test_same_person_spelling_transliteration_e_e():
+    # э/е в имени — один человек: fantlab «Рей», LiveLib «Рэй» (28.12.2026).
+    # До свёртки first_name_conflict считал их разными и точное произведение
+    # уходило в −2000 «нет совпадения по автору»
+    from livelib_compare.domain.scoring import score_content_option_detailed
+
+    r = score_content_option_detailed(
+        'Рэй Брэдбери. «Будет ласковый дождь», Л. Жданов , рассказ',
+        "Будет ласковый дождь", "Бредбери", "Лев Жданов",
+        full_author="Рей Бредбери", search_alt="",
+    )
+    assert r["score"] >= 1000, r["breakdown"]
+    parts = {n: v for n, v, _ in r["breakdown"] if v}
+    assert parts.get("author") == 1000
+
+
+def test_same_person_spelling_different_first_name_still_conflict():
+    # свёртка э/е не склеивает разных людей: Дмитрий Брэдбери — не Рэй
+    from livelib_compare.domain.scoring import score_content_option_detailed
+
+    r = score_content_option_detailed(
+        'Рэй Брэдбери. «Будет ласковый дождь», Л. Жданов , рассказ',
+        "Будет ласковый дождь", "Брэдбери", "",
+        full_author="Дмитрий Брэдбери", search_alt="",
+    )
+    assert r["score"] < 0
+
+
+def test_same_person_spelling_pairs():
+    from livelib_compare.domain.scoring import same_person_spelling
+
+    assert same_person_spelling("Л. Жданов", "Лев Жданов") is True
+    assert same_person_spelling("Лев Жданов", "Л. Жданов") is True
+    assert same_person_spelling("Л. Жданов", "Лев Жданова") is True
+    assert same_person_spelling("Н. Галь", "Лев Жданов") is False
+    assert same_person_spelling("Нора Галь", "Лев Жданов") is False
+    assert same_person_spelling("Л. Жданов", "Натан Жданов") is False
+    assert same_person_spelling("", "Лев Жданов") is False
+

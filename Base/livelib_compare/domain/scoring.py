@@ -166,8 +166,13 @@ def fuzzy_surname_match(surname, text):
     # i против «Баравікова» на сайте — strict-фильтр отклонял верный вариант)
     from livelib_compare.domain.normalization import fold_homoglyph_words
 
-    surname = fold_homoglyph_words(surname).replace("ё", "е")
-    text = fold_homoglyph_words(text).replace("ё", "е")
+    # э↔е вдобавок к ё↔е (28.12.2026, edition72645): транслитерация
+    # заимствованных фамилий варьируется — fantlab «Бредбери», LiveLib
+    # «Брэдбери»; без свёртки strict-автор отклонял точное произведение
+    # (−2000), как и в book_matcher неделей раньше. Свёртка только в
+    # фамильном матчинге — э в исконных фамилиях не встречается
+    surname = fold_homoglyph_words(surname).replace("ё", "е").replace("э", "е")
+    text = fold_homoglyph_words(text).replace("ё", "е").replace("э", "е")
 
     # Very short surnames (2 chars, e.g. "По") — exact word match only
     if len(surname) == 2:
@@ -223,10 +228,14 @@ def author_in_book_list(item_author, page_authors):
 
 def _fold_name(word):
     """Свертка имени для сравнения: ё↔е и белорусско-русская орфография —
-    Іван/Иван один человек, у→ў не различаем (22.12.2026)."""
+    Іван/Иван один человек, у→ў не различаем (22.12.2026). э↔е тоже
+    (28.12.2026): транслитерация имён варьируется — fantlab «Рей», LiveLib
+    «Рэй» Брэдбери; иначе first_name_conflict отклонял того же человека
+    как «другого» (−2000 точному произведению)."""
     return (
         word.lower()
         .replace("ё", "е")
+        .replace("э", "е")
         .replace("і", "и")
         .replace("ў", "у")
         .replace("ь", "")
@@ -250,6 +259,26 @@ def _first_real_name(tokens):
             continue
         return stripped
     return ""
+
+
+def same_person_spelling(a, b):
+    """Одно и то же лицо в двух написаниях — для сверки переводчика (28.12.2026).
+
+    «Л. Жданов» и «Лев Жданов» — один человек с разной полнотой записи,
+    «Н. Галь» и «Лев Жданов» — разные люди, и поле переводчика переписывать
+    НЕЛЬЗЯ (инцидент с «Земляничным окошком»: на LiveLib существуют оба
+    варианта перевода как отдельные произведения). Фамилии — fuzzy как в
+    скоринге, имена — по контракту first_name_conflict: явный конфликт
+    полных имён означает разных людей, инициал или отсутствие имени не
+    мешает.
+    """
+    a, b = (a or "").strip(), (b or "").strip()
+    if not a or not b:
+        return False
+    sa, sb = a.split()[-1], b.split()[-1]
+    if not (fuzzy_surname_match(sa, sb) or fuzzy_surname_match(sb, sa)):
+        return False
+    return first_name_conflict(a, b) is not True
 
 
 def first_name_conflict(expected_full, candidate_author_part):

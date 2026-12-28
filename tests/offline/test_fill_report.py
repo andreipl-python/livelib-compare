@@ -502,3 +502,100 @@ def test_card_targets_keeps_author_check_when_site_author_unknown():
     targets = rep.card_targets([dict(r) for r in rep._existing])
     assert len(targets) == 1
     assert targets[0]["force_author"] is True
+
+def _report_with_translator(translator, touched=True):
+    """FillReport со связанной строкой-переводом: архивариус задал написание
+    переводчика вручную (или нет — touched=False)."""
+    item = _item(
+        "Окошко", translator=translator, _premod_value="555",
+        **({"_translator_touched": True} if touched else {}),
+    )
+    rep = FillReport("fill", [item])
+    site_row = _row("1", "Окошко", "555")
+    rep.set_existing([site_row])
+    rep.match(0, site_row)
+    rep.done(0, "kept", work_id="555")
+    return rep
+
+
+def test_card_targets_translator_manual_sets_force():
+    # ручное написание переводчика заказывает сверку в карточке (28.12.2026)
+    rep = _report_with_translator("Лев Жданов")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_translator"] is True
+    assert targets[0]["translator"] == "Лев Жданов"
+
+
+def test_card_targets_translator_untouched_no_force():
+    # переводчик из источника без ручной правки — не повод переписывать сайт:
+    # единообразие наводится только по явному решению архивариуса
+    rep = _report_with_translator("Лев Жданов", touched=False)
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert targets[0]["force_translator"] is False
+
+
+def test_card_targets_manual_translator_resaves_saved_card():
+    # карточка уже сохранялась для этой книги, но ручной переводчик —
+    # повод зайти снова: сверка случилась позже первого прогона
+    rep = _report_with_translator("Лев Жданов")
+    targets = rep.card_targets([dict(r) for r in rep._existing], saved_before={"555"})
+    assert len(targets) == 1
+    assert targets[0]["force_translator"] is True
+
+
+def test_card_done_translator_replaced_counted_and_flagged():
+    rep = _report_with_translator("Лев Жданов")
+    rep.card_done(0, {
+        "status": "saved", "original": "Английский", "form_status": "",
+        "form": "", "changes": [], "translator_status": "replaced",
+        "translator_old": "Л. Жданов",
+    })
+    assert rep.translators_changed == 1
+    assert rep._rows[0]["translator_changed"] is True
+    payload = rep.build()
+    assert payload["translators_changed"] == 1
+    row = payload["rows"][0]
+    assert row["translator_changed"] is True
+
+
+def test_card_done_translator_conflict_is_attention():
+    # на сайте другой человек — поле не трогаем, строка требует внимания:
+    # это признак привязки не к тому варианту перевода
+    rep = _report_with_translator("Лев Жданов")
+    rep.card_done(0, {
+        "status": "saved", "original": "", "form_status": "", "form": "",
+        "changes": [], "translator_status": "conflict", "translator_old": "Н. Галь",
+    })
+    assert rep.translators_changed == 0
+    payload = rep.build()
+    row = payload["rows"][0]
+    assert row["attention"] is True
+    assert "Н. Галь" in row["note"]
+    assert "не изменён" in row["note"]
+
+
+def test_card_done_translator_multi_is_attention():
+    rep = _report_with_translator("Лев Жданов")
+    rep.card_done(0, {
+        "status": "saved", "original": "", "form_status": "", "form": "",
+        "changes": [], "translator_status": "multi",
+        "translator_old": "Л. Жданов, Н. Галь",
+    })
+    payload = rep.build()
+    assert payload["rows"][0]["attention"] is True
+    assert "несколько" in payload["rows"][0]["note"]
+
+
+def test_card_done_author_replaced_marks_row_flag():
+    # флаг строки для пина «Автор изменён» в отчёте: раньше пин фильтровал
+    # по чужому тегу form_added и не показывал ничего (28.12.2026)
+    rep = _report_with_linked("Николай Гумилёв", "Н.С. Гумилев")
+    rep.card_done(0, {
+        "status": "saved", "original": "", "form_status": "", "form": "",
+        "changes": [], "author_status": "replaced", "author_old": "Н.С. Гумилев",
+    })
+    payload = rep.build()
+    assert payload["rows"][0]["author_changed"] is True
+    assert payload["authors_changed"] == 1
+

@@ -76,6 +76,8 @@
         const about = [r.author, r.form_status === 'added' ? '' : r.form].filter(Boolean).join(' · ');
         const author = (about ? `<div class="fr-sub">${escHtml(about)}</div>` : '')
             + (r.form_status === 'added' ? `<span class="fr-badge fr-r-form_added">форма добавлена: ${escHtml(r.form)}</span>` : '')
+            + (r.author_changed ? '<span class="fr-badge fr-r-form_added">автор изменён</span>' : '')
+            + (r.translator_changed ? '<span class="fr-badge fr-r-form_added">переводчик изменён</span>' : '')
             + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">форма не указана</span>' : '');
         const prev = r.previous ? `<div class="fr-sub">было текстом: ${escHtml(r.previous)}</div>` : '';
         const absent = ['failed', 'not_done', 'dry_run', 'skipped'].includes(r.result);
@@ -83,7 +85,7 @@
             : link(r.url, name, r.url && 'Открыть произведение на LiveLib') + author + prev;
         const pages = r.old_pages && r.old_pages !== r.pages
             ? `<s>${escHtml(r.old_pages)}</s> ${escHtml(r.pages)}` : escHtml(r.pages);
-        return `<tr class="${r.attention ? 'fr-attention' : ''}" data-result="${escHtml(r.result)}" data-tags="${r.attention ? 'attention ' : ''}${r.form_status === 'added' ? 'form_added ' : ''}${r.form_missing ? 'form_missing' : ''}">`
+        return `<tr class="${r.attention ? 'fr-attention' : ''}" data-result="${escHtml(r.result)}" data-tags="${r.attention ? 'attention ' : ''}${r.form_status === 'added' ? 'form_added ' : ''}${r.form_missing ? 'form_missing ' : ''}${r.author_changed ? 'author_changed ' : ''}${r.translator_changed ? 'translator_changed ' : ''}">`
             + `<td class="fr-num">${n}</td>`
             + `<td>${r.source ? escHtml(r.source) : '<span class="fr-sub">нет в источнике</span>'}</td>`
             + `<td class="${r.result === 'deleted' ? 'fr-gone' : ''}">${site}</td>`
@@ -111,7 +113,8 @@
                 if (counts[k]) h += chip(k, RESULTS[k].label + ': ' + counts[k]);
             });
             if (rep.forms_added) h += chip('form_added', 'Форма добавлена: ' + rep.forms_added);
-            if (rep.authors_changed) h += chip('form_added', 'Автор изменён: ' + rep.authors_changed);
+            if (rep.authors_changed) h += chip('author_changed', 'Автор изменён: ' + rep.authors_changed);
+            if (rep.translators_changed) h += chip('translator_changed', 'Переводчик изменён: ' + rep.translators_changed);
             if (rep.forms_missing) h += chip('form_missing', 'Без формы: ' + rep.forms_missing);
             h += '</div>';
         }

@@ -548,6 +548,9 @@ function premodSaveTranslator(idx,val){
     const ci=contentNormalizedItems[idx];
     if(val!==(ci.translator||'')){
         ci.translator=val;
+        // как у автора: ручное написание сверяется с карточкой произведения
+        // при заполнении и чинит написание на сайте (28.12.2026)
+        ci._translator_touched=true;
         premodChangedRows.add(idx);
     }
     renderPremodResults();

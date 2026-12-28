@@ -954,7 +954,7 @@ class ContentEditor:
     def update_work_card(
         self, work_id, lang="", translated=False, original="", genre_id="",
         force_lang=False, force_original=False, author="", force_author=False,
-        dry_run=False,
+        translator="", force_translator=False, dry_run=False,
     ):
         """Пересохраняет карточку произведения с языком и языком оригинала.
 
@@ -974,7 +974,8 @@ class ContentEditor:
         Возвращает dict: status (saved|dry_run|failed), detail, lang, original —
         подписи языков, form_status (""|added|exists), form — подпись формы,
         changes — что в языках стоит отметить в отчёте, author_status
-        (""|same|replaced|created|multi|dry_run|failed), author_old.
+        (""|same|replaced|created|multi|dry_run|failed), author_old,
+        translator_status (""|same|replaced|conflict|multi), translator_old.
         Работает в отдельной вкладке, страница содержания остаётся на месте.
         """
         url = f"https://www.livelib.ru/work/edit/{work_id}"
@@ -992,7 +993,8 @@ class ContentEditor:
         alert = []
         result = {"status": "failed", "detail": "", "lang": "", "original": "",
                   "form_status": "", "form": "", "changes": [],
-                  "author_status": "", "author_old": ""}
+                  "author_status": "", "author_old": "",
+                  "translator_status": "", "translator_old": ""}
         page = self.ctx.new_page()
 
         def _on_dialog(dialog):
@@ -1017,6 +1019,35 @@ class ContentEditor:
             if not action.rstrip("/").endswith(f"/work/save/{work_id}"):
                 result["detail"] = "открылась форма другого произведения"
                 return result
+            # сверка переводчика (28.12.2026): ручное написание архивариуса
+            # против поля «Переводчики» карточки. Переписывается ТОЛЬКО
+            # написание того же человека — «Л. Жданов» → «Лев Жданов»; другой
+            # человек (или несколько переводчиков) не трогается: на LiveLib
+            # разные переводы одного произведения существуют отдельными
+            # карточками, и перезапись чужого имени портила бы данные
+            # (инцидент с «Земляничным окошком» — варианты Н. Галь и
+            # Л. Жданова живут как два разных произведения)
+            tr_write = ""
+            if force_translator and translator.strip():
+                from livelib_compare.domain.scoring import same_person_spelling
+
+                want_tr = " ".join(translator.split())
+                cur_tr = " ".join(before["translators"].split())
+                if cur_tr == want_tr:
+                    result["translator_status"] = "same"
+                elif not cur_tr:
+                    tr_write = want_tr
+                    result["translator_status"] = "replaced"
+                elif "," in cur_tr or ";" in cur_tr:
+                    result["translator_status"] = "multi"
+                    result["translator_old"] = cur_tr
+                elif same_person_spelling(cur_tr, want_tr):
+                    tr_write = want_tr
+                    result["translator_status"] = "replaced"
+                    result["translator_old"] = cur_tr
+                else:
+                    result["translator_status"] = "conflict"
+                    result["translator_old"] = cur_tr
             wanted = {"lang": (force_lang and lang) or before["lang"][0] or lang}
             wanted["original"] = (
                 (force_original and original) or before["original"][0] or original
@@ -1036,6 +1067,8 @@ class ContentEditor:
                     page.select_option(
                         f"#edit-form select[name='work[{names[key]}]']", value=value
                     )
+            if tr_write:
+                page.fill("#edit-form input[name='work[translators]']", tr_write)
             if dry_run:
                 _describe(page.evaluate(read_js, names))
                 result["status"] = "dry_run"
@@ -1046,11 +1079,15 @@ class ContentEditor:
                 result["detail"] = (alert or [f"сайт ответил ошибкой {nav.value.status}"])[-1][:150]
                 return result
             after = before
-            if any(value != before[key][0] for key, value in wanted.items()):
+            tr_changed = tr_write and tr_write != " ".join(before["translators"].split())
+            if tr_changed or any(value != before[key][0] for key, value in wanted.items()):
                 # новые значения подтверждаются повторным чтением: сайт мог
                 # отказать молча
                 after = _open()
                 if any(after[key][0] != value for key, value in wanted.items()):
+                    result["detail"] = "сайт не сохранил изменения"
+                    return result
+                if tr_changed and " ".join(after["translators"].split()) != tr_write:
                     result["detail"] = "сайт не сохранил изменения"
                     return result
             if "genre" in wanted:
@@ -1062,13 +1099,32 @@ class ContentEditor:
                     result["changes"].append(
                         f"{name} изменён: {before[key][1].strip()} → {result[key]}"
                     )
+            if tr_write:
+                old_tr = " ".join(before["translators"].split())
+                result["changes"].append(
+                    f"переводчик изменён: {old_tr or '—'} → {tr_write}"
+                )
             if original and before["original"][0] == wanted["original"] != original:
                 result["changes"].append(
                     f"язык оригинала на LiveLib оставлен прежним: {result['original']}"
                 )
             result["status"] = "saved"
         except Exception as e:
-            result["detail"] = (alert[-1] if alert else str(e))[:150]
+            detail = alert[-1] if alert else str(e)
+            if not alert and "edit-form" in detail:
+                # у части произведений редактирование запрещено модерацией
+                # выше архивариуса: страница правки открывается без формы,
+                # и ожидание поля языка уходит в таймаут. Архивариусу нужна
+                # причина, а не служебный текст playwright (28.12.2026)
+                try:
+                    if not page.evaluate("() => !!document.querySelector('#edit-form')"):
+                        detail = (
+                            "редактирование этого произведения запрещено "
+                            "модерацией сайта — изменить нельзя"
+                        )
+                except Exception:
+                    pass
+            result["detail"] = detail[:150]
         # авторская связка — отдельная страница, и сбой языка не должен её
         # отменять: замена автора пробуется всегда, когда заказана
         if force_author and author.strip():

@@ -266,7 +266,12 @@ function savePagesEdit(idx,val){
     renderContentPreview();
 }
 function saveTranslatorEdit(idx,val){
-    contentNormalizedItems[idx].translator=val.trim();
+    const it=contentNormalizedItems[idx];
+    val=val.trim();
+    if(val!==(it.translator||'')){
+        it.translator=val;
+        it._translator_touched=true;
+    }
     renderContentPreview();
 }
 function removeContentItem(idx){

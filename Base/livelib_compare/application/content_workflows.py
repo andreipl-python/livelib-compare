@@ -120,13 +120,16 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
                     original=t["original"], genre_id=t["genre_id"],
                     force_lang=t["force_lang"], force_original=t["force_original"],
                     author=t.get("author", ""), force_author=t.get("force_author", False),
+                    translator=t.get("translator", ""),
+                    force_translator=t.get("force_translator", False),
                     dry_run=dry_run,
                 )
             except Exception as e:
                 outcome = {"status": "failed", "detail": str(e)[:150]}
             failures = failures + 1 if outcome["status"] == "failed" else 0
         outcome = {"form_status": "", "form": "", "lang": "", "original": "",
-                   "changes": [], **outcome}
+                   "changes": [], "translator_status": "", "translator_old": "",
+                   **outcome}
         report.card_done(t["idx"], outcome)
         if outcome["status"] == "failed":
             log_queue.put(f"[{n}/{len(targets)}] [!] {t['title'][:60]}: {outcome['detail']}")
@@ -150,6 +153,19 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
             author = "; [!] автор не изменён: у произведения другие авторы"
         elif ar_status == "failed":
             author = f"; [!] автор не изменён: {outcome.get('author_detail', 'ошибка')[:80]}"
+        tr_status = outcome.get("translator_status", "")
+        if tr_status == "replaced":
+            author += (
+                f"; переводчик изменён: {outcome.get('translator_old') or '—'}"
+                f" → {t.get('translator', '')}"
+            )
+        elif tr_status == "conflict":
+            author += (
+                f"; [!] переводчик на сайте другой:"
+                f" {outcome.get('translator_old') or '—'} — не изменён"
+            )
+        elif tr_status == "multi":
+            author += "; [!] переводчик не изменён: на сайте их несколько"
         log_queue.put(
             f"[{n}/{len(targets)}] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
             f"{t['title'][:60]} — язык: {outcome['lang'] or '—'}, "
@@ -160,6 +176,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
     log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
         log_queue.put(f"[+] Автор изменён у {report.authors_changed} произведений")
+    if report.translators_changed:
+        log_queue.put(f"[+] Переводчик изменён у {report.translators_changed} произведений")
 
 
 def _report_created(report, idx, editor, dry_run):

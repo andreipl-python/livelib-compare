@@ -477,7 +477,7 @@ window.applyTranslatorDown=function(items,mirror,idx,rerender){
     // несут флага is_work вовсе (произведение там — тип по умолчанию), и
     // проверка по is_work молча пропускала ВСЕ строки — кнопка была глухой
     // на живых данных при зелёном зонде на фикстурах (инцидент 22.12.2026)
-    const hit=(it)=>{const t=it&&typeOf0(it);if(t==='work'||t==='new')it.translator=val};
+    const hit=(it)=>{const t=it&&typeOf0(it);if(t==='work'||t==='new'){it.translator=val;it._translator_touched=true}};
     for(let j=idx;j<items.length;j++){
         hit(items[j]);
         if(mirror&&mirror.length===items.length)hit(mirror[j]);

@@ -53,6 +53,7 @@ class FillReport:
         self.error = ""
         # пересохранение карточек произведений (язык, форма)
         self.authors_changed = 0
+        self.translators_changed = 0
         self.cards_saved = 0
         self.cards_total = 0
         self.originals_missing = 0
@@ -106,6 +107,8 @@ class FillReport:
             "_original_manual": bool(item.get("_orig_touched")),
             "_author": (item.get("author") or "").strip(),
             "_author_manual": bool(item.get("_author_touched")),
+            "_translator": (item.get("translator") or "").strip(),
+            "_translator_manual": bool(item.get("_translator_touched")),
         }
 
     # ── ход выполнения ──
@@ -193,7 +196,15 @@ class FillReport:
             # мусор, который надо вычистить в том же прогоне
             if result == "created" and row["_author_manual"]:
                 need_author = True
-            manual = row["_lang_manual"] or row["_original_manual"] or need_author
+            # сверка переводчика — по тому же принципу, что и автора
+            # (28.12.2026): ручное написание архивариуса против того, что
+            # стоит в карточке произведения. Сравнивать заранее не с чем —
+            # значение сайта читается в самой форме правки
+            need_translator = bool(row["_translator_manual"]) and bool(row["_translator"])
+            manual = (
+                row["_lang_manual"] or row["_original_manual"]
+                or need_author or need_translator
+            )
             if (
                 result in ("kept", "pages") and work_id in saved_before
                 and not genre_id and not manual
@@ -207,6 +218,7 @@ class FillReport:
                 "original": row["_original"],
                 "force_lang": row["_lang_manual"], "force_original": row["_original_manual"],
                 "author": row["_author"], "force_author": need_author,
+                "translator": row["_translator"], "force_translator": need_translator,
             })
         self.cards_total = len(targets)
         return targets
@@ -219,12 +231,30 @@ class FillReport:
         author_status = outcome.get("author_status", "")
         if author_status == "replaced":
             self.authors_changed += 1
+            row["author_changed"] = True
         elif author_status in ("not_found", "multi", "failed"):
             detail = outcome.get("author_detail") or {
                 "not_found": "авторская запись не найдена в каталоге",
                 "multi": "у произведения другие авторы — проверьте вручную",
             }.get(author_status, "")
             self.note(idx, f"автор не изменён: {detail}", attention=True)
+        tr_status = outcome.get("translator_status", "")
+        if tr_status == "replaced":
+            self.translators_changed += 1
+            row["translator_changed"] = True
+        elif tr_status == "conflict":
+            self.note(
+                idx,
+                f"переводчик на сайте другой: {outcome.get('translator_old') or '—'}"
+                " — не изменён, проверьте привязку",
+                attention=True,
+            )
+        elif tr_status == "multi":
+            self.note(
+                idx,
+                "переводчик не изменён: на сайте указано несколько переводчиков",
+                attention=True,
+            )
         if outcome["status"] == "saved":
             self.cards_saved += 1
             if not outcome["original"]:
@@ -441,6 +471,7 @@ class FillReport:
             "forms_added": sum(1 for row in rows if row["form_status"] == "added") if active else 0,
             "forms_missing": sum(1 for row in rows if row["form_missing"]) if active else 0,
             "authors_changed": self.authors_changed,
+            "translators_changed": self.translators_changed,
             "cards_saved": self.cards_saved,
             "cards_total": self.cards_total,
             "originals_missing": self.originals_missing,
