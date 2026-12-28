@@ -81,7 +81,7 @@ function updateSearchBtnState(){
     const url=(document.getElementById('content-url-input')||{}).value||'';
     const ok=url.trim().includes('livelib.ru/book/');
     btn.disabled=!ok;
-    btn.title=ok?'':'Сначала укажите ссылку на книгу LiveLib — вернитесь «← К списку» или дождитесь результата импорта';
+    btn.title=ok?'':'Сначала укажите ссылку на книгу LiveLib — над списком или на шаге «← К списку»';
 }
 
 function renderContentPreview(){

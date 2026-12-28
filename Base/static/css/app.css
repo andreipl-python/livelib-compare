@@ -687,6 +687,7 @@
         .ib-busy svg{animation:ibSpin 1s linear infinite}
         @keyframes ibSpin{to{transform:rotate(360deg)}}
         /* затемнение «импорт с fantlab идёт» на время поиска книги */
+        .llc-book-link-row{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px}.llc-book-link-row label{white-space:nowrap;color:var(--text-dim)}.llc-book-link-row input{flex:1;min-width:0;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px}.llc-book-link-row .btn{width:auto;padding:7px 16px;font-size:13px}
         .llc-import-progress-card{display:flex;align-items:center;gap:16px;max-width:520px;padding:22px 26px}
         .llc-import-spinner{flex:none;width:28px;height:28px;border:3px solid var(--surface3);border-top-color:var(--accent);border-radius:50%;animation:ibSpin .9s linear infinite}
         .llc-import-title{font-size:15px;font-weight:600;margin-bottom:4px}

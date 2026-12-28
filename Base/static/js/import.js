@@ -161,6 +161,7 @@ window.LLC = window.LLC || {};
         document.getElementById('content-widgets').style.display = 'none';
         document.getElementById('content-step-preview').style.display = '';
         renderContentPreview();
+        clearImportArtifacts(); // до записи причины: иначе стирает и её
         var err = document.getElementById('error-msg');
         if (err) {
             // причина — без строгого совпадения ISBN книга автоматически не
@@ -173,8 +174,8 @@ window.LLC = window.LLC || {};
             }[pending.not_found_reason] || 'книга не нашлась на LiveLib';
             err.textContent = 'Импорт с fantlab: «' + (pending.book_title || '') + '» — ' + why
                 + (pending.not_found_reason === 'isbn_ambiguous'
-                    ? '. Выберите нужную ниже или создайте новую книгу.'
-                    : '. Выберите издание среди похожих (если оно там есть) или создайте новую книгу.');
+                    ? '. Выберите нужную, вставьте ссылку на книгу или создайте новую.'
+                    : ((pending.candidates || []).length ? '. Выберите издание среди похожих, вставьте' : '. Вставьте') + ' ссылку на книгу или создайте новую.');
             if (pending.search_blocked) {
                 // поисковые запросы упали (ddos-guard/VPN) — ноль похожих здесь
                 // ничего не доказывает: книга может существовать (23.12.2026)
@@ -185,7 +186,49 @@ window.LLC = window.LLC || {};
             }
             err.dataset.importOwned = '1';
         }
-        clearImportArtifacts();
+
+        // книга выбрана вручную (24.12.2026): варианты не удаляются, а
+        // прячутся — подставленная ссылка видна явно, рядом кнопка смены
+        var step = document.getElementById('content-step-preview');
+        var choices = [];
+        function setBookUrl(url) {
+            var inp = document.getElementById('content-url-input');
+            if (inp) inp.value = url;
+            // импорт знает выбранную книгу: без этого поиск сбрасывал контекст
+            // и на проверке совпадений пропадала кнопка смены книги
+            pending.book_url = url;
+            if (typeof updateSearchBtnState === 'function') updateSearchBtnState();
+        }
+        function dropAuthorNotes() {
+            Array.prototype.forEach.call(document.querySelectorAll('.llc-author-spelling-note'), function (n) { n.remove(); });
+        }
+        function chooseBook(url, text, label, author) {
+            setBookUrl(url);
+            var sel = bookRow(url, text, label);
+            sel.title = 'Ссылка подставлена — сверьте издание по ↗ и нажмите «Найти совпадения»';
+            sel.appendChild(swapBookButton(function () {
+                openUnlinkBookDialog(pending, {
+                    preview: true,
+                    extra: {
+                        label: cands.length ? 'К списку похожих' : 'Убрать ссылку',
+                        run: function () {
+                            setBookUrl('');
+                            sel.remove();
+                            dropAuthorNotes();
+                            choices.forEach(function (el) { el.style.display = ''; });
+                            if (err) err.style.display = '';
+                        },
+                    },
+                    onLink: function (newUrl) { setBookUrl(newUrl); dropAuthorNotes(); relinkRow(sel, newUrl, 'Вручную:'); },
+                });
+            }));
+            choices.forEach(function (el) { el.style.display = 'none'; });
+            if (err) err.style.display = 'none';
+            step.parentNode.insertBefore(sel, step);
+            dropAuthorNotes();
+            var note = authorSpellingNotice(pending, author);
+            if (note) step.parentNode.insertBefore(note, step);
+        }
 
         // похожие издания из выдачи — вдруг Архивариус узнает нужное вручную
         var cands = pending.candidates || [];
@@ -204,45 +247,30 @@ window.LLC = window.LLC || {};
                     + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
             });
             box.innerHTML = html;
-            // клик по кандидату НЕ убирает список безвозвратно (24.12.2026):
-            // подставленная ссылка показывается явно, рядом кнопка смены —
-            // иначе после клика на экране оставалась только «Создать книгу»,
-            // и было непонятно, что вообще выбрано
             box.addEventListener('click', function (e) {
                 var a = e.target.closest('.llc-cand');
                 if (!a) return;
                 e.preventDefault();
-                var inp = document.getElementById('content-url-input');
-                if (inp) inp.value = a.dataset.url;
-                if (typeof updateSearchBtnState === 'function') updateSearchBtnState();
-                var sel = document.createElement('div');
-                sel.className = 'llc-candidates-box';
-                sel.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
-                sel.title = 'Ссылка подставлена — сверьте издание по ↗ и нажмите «Найти совпадения»';
-                sel.innerHTML = '<span style="color:var(--text-dim)">Выбрано:</span>'
-                    + '<a href="' + escHtml(a.dataset.url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
-                    + escHtml(a.textContent) + ' ↗</a>';
-                sel.appendChild(swapBookButton(function () {
-                    openUnlinkBookDialog(pending, {
-                        preview: true,
-                        extra: {
-                            label: 'К списку похожих',
-                            run: function () { if (inp) inp.value = ''; sel.replaceWith(box); setCreateBtnVisible(true); Array.prototype.forEach.call(document.querySelectorAll('.llc-author-spelling-note'), function (n) { n.remove(); }); if (typeof updateSearchBtnState === 'function') updateSearchBtnState(); },
-                        },
-                        onLink: function (url) { relinkRow(sel, url, 'Вручную:'); },
-                    });
-                }));
-                box.replaceWith(sel);
-                Array.prototype.forEach.call(document.querySelectorAll('.llc-author-spelling-note'), function (n) { n.remove(); });
-                var cnote = authorSpellingNotice(pending, a.dataset.author || '');
-                if (cnote) sel.parentNode.insertBefore(cnote, sel.nextSibling);
-                // издание выбрано — большая кнопка создания лишняя (24.12.2026):
-                // создание доступно через иконку смены в строке выбора
-                setCreateBtnVisible(false);
+                chooseBook(a.dataset.url, a.textContent, 'Выбрано:', a.dataset.author || '');
             });
-            var anchor = document.getElementById('content-step-preview');
-            if (anchor) anchor.parentNode.insertBefore(box, anchor);
+            step.parentNode.insertBefore(box, step);
+            choices.push(box);
         }
+
+        // своя ссылка: книга есть на LiveLib, но поиск её не нашёл
+        var linkRow = document.createElement('form');
+        linkRow.className = 'llc-book-link-row';
+        linkRow.innerHTML = '<label for="llc-book-link">Книга есть на LiveLib? Вставьте ссылку:</label>'
+            + '<input type="text" id="llc-book-link" autocomplete="off" placeholder="https://www.livelib.ru/book/...">'
+            + '<button type="submit" class="btn">Подставить</button>';
+        linkRow.onsubmit = function (e) {
+            e.preventDefault();
+            var url = normalizeBookUrl(document.getElementById('llc-book-link').value);
+            if (!url) { showToast(BOOK_URL_HINT); return; }
+            chooseBook(url, url, 'Вручную:', '');
+        };
+        step.parentNode.insertBefore(linkRow, step);
+        choices.push(linkRow);
 
         // пайплайн создания: кнопка с предпросмотром всех полей (FANTLAB_INTEGRATION §2)
         var createBtn = document.createElement('button');
@@ -250,8 +278,8 @@ window.LLC = window.LLC || {};
         createBtn.style.cssText = 'margin:4px 0 12px;padding:8px 18px';
         createBtn.textContent = 'Создать книгу на LiveLib…';
         createBtn.onclick = function () { openCreateBookDialog(pending); };
-        var anchor2 = document.getElementById('content-step-preview');
-        if (anchor2) anchor2.parentNode.insertBefore(createBtn, anchor2);
+        step.parentNode.insertBefore(createBtn, step);
+        choices.push(createBtn);
         showToast('Импорт с fantlab: книга не найдена на LiveLib');
     }
 
@@ -279,9 +307,23 @@ window.LLC = window.LLC || {};
         return b;
     }
 
-    function setCreateBtnVisible(on) {
-        Array.prototype.forEach.call(document.querySelectorAll('.llc-create-book-btn'),
-            function (b) { b.style.display = on ? '' : 'none'; });
+    var BOOK_URL_HINT = 'Нужна ссылка на книгу вида https://www.livelib.ru/book/1234567890-...';
+
+    // ссылка из адресной строки: без https, без www, с хвостом ?… и #…
+    function normalizeBookUrl(text) {
+        var m = /^(?:https?:\/\/)?(?:www\.|m\.)?livelib\.ru\/book\/(\d+[^\s\/?#]*)/i.exec((text || '').trim());
+        return m ? 'https://www.livelib.ru/book/' + m[1] : '';
+    }
+
+    // однострочная плашка выбранной книги
+    function bookRow(url, text, label) {
+        var d = document.createElement('div');
+        d.className = 'llc-candidates-box';
+        d.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;font-size:13px;white-space:nowrap;overflow:hidden';
+        d.innerHTML = '<span style="color:var(--text-dim)">' + escHtml(label) + '</span>'
+            + '<a href="' + escHtml(url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
+            + escHtml(text) + ' ↗</a>';
+        return d;
     }
 
     // подмена ссылки в однострочной плашке: машинный выбор отменён
@@ -352,11 +394,8 @@ window.LLC = window.LLC || {};
             if (inp) inp.focus();
         };
         document.getElementById('ul-launch').onclick = function () {
-            var url = (document.getElementById('ul-url').value || '').trim();
-            if (!/^https?:\/\/www\.livelib\.ru\/book\/\d+/.test(url)) {
-                showToast('Нужна ссылка вида https://www.livelib.ru/book/1234567890-...');
-                return;
-            }
+            var url = normalizeBookUrl(document.getElementById('ul-url').value);
+            if (!url) { showToast(BOOK_URL_HINT); return; }
             close();
             premodBookUrl = '';
             var inp = document.getElementById('content-url-input');
@@ -464,6 +503,7 @@ window.LLC = window.LLC || {};
                 link.textContent = 'Книга создана на LiveLib — открыть ↗';
                 btn.parentNode.replaceChild(link, btn);
             });
+            Array.prototype.forEach.call(document.querySelectorAll('.llc-book-link-row'), function (el) { el.remove(); });
             var urlInput = document.getElementById('content-url-input');
             if (urlInput) urlInput.value = data.book_url;
             // предпросмотр вместо автопоиска (24.12.2026): та же точка
@@ -483,9 +523,10 @@ window.LLC = window.LLC || {};
     // и возврате к новому запросу — иначе вводят в заблуждение (23.12.2026)
     function clearImportArtifacts() {
         Array.prototype.forEach.call(
-            document.querySelectorAll('.llc-candidates-box,.llc-create-book-btn,.llc-created-book-link'),
+            document.querySelectorAll('.llc-candidates-box,.llc-create-book-btn,.llc-created-book-link,.llc-book-link-row,.llc-author-spelling-note'),
             function (el) { el.remove(); });
         var err = document.getElementById('error-msg');
+        if (err) err.style.display = '';
         if (err && err.dataset.importOwned) { err.textContent = ''; delete err.dataset.importOwned; }
     }
     window.__llcClearImportArtifacts = clearImportArtifacts;
@@ -493,7 +534,7 @@ window.LLC = window.LLC || {};
     // книгу и иконка смены уже в шапке), при возврате — исходное состояние
     window.__llcShowImportArtifacts = function (on) {
         Array.prototype.forEach.call(
-            document.querySelectorAll('.llc-candidates-box,.llc-created-book-link,.llc-create-book-btn'),
+            document.querySelectorAll('.llc-candidates-box,.llc-created-book-link,.llc-create-book-btn,.llc-book-link-row,.llc-author-spelling-note'),
             function (el) {
                 if (!on) {
                     if (el.dataset.llcHidden) return;
