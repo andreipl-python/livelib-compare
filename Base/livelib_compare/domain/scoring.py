@@ -58,6 +58,28 @@ def extract_incipit(text):
     return _normalize_for_compare(m.group(1))
 
 
+_FIRSTLINE_TITLE_RE = re.compile(r"««([^»]+?)»»")
+
+
+def extract_firstline_incipit(text):
+    """Первая строка стихотворения, когда она — само название.
+
+    Стихотворение без собственного названия LiveLib именует первой строкой
+    в кавычках с многоточием, и в выдаче это даёт вложенные кавычки:
+    ««Я всю жизнь отдаю для великой борьбы...»». Скобочного начала у такого
+    кандидата нет, но первая строка — тот же инципит, оформленный иначе
+    (28.12.2026: «Борьба («Борьба одна...»)» привязывалась к чужому «Я всю
+    жизнь отдаю для великой борьбы...» с высокой уверенностью).
+    """
+    m = _FIRSTLINE_TITLE_RE.search(text or "")
+    if not m:
+        return ""
+    inner = m.group(1).strip()
+    if not re.search(r"(\.\.\.|…)\s*$", inner):
+        return ""
+    return _normalize_for_compare(inner)
+
+
 def _incipit_compatible(a, b):
     """Совместимость начал: одно может быть усечением другого — fantlab и
     LiveLib обрезают первую строку на разной длине. Совсем короткие начала
@@ -323,8 +345,8 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     # совпадение не срабатывало, и верный вариант с началом ПРОИГРЫВАЛ голому
     # (24.12.2026, edition263719). Решение о тождестве принимает сравнение
     # самих начал ниже
-    cand_incipit = extract_incipit(txt)
-    if cand_incipit:
+    cand_incipit = extract_incipit(txt) or extract_firstline_incipit(txt)
+    if extract_incipit(txt):
         txt = _INCIPIT_STRIP_RE.sub("", txt, count=1)
         t = txt.lower().replace("ё", "е")
         t = t.replace("…", "...").replace("‥", "..")
@@ -440,11 +462,23 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
     # «Выбор («Созидающий башню сорвется...»)» и «Выбор («И разворошенное
     # море...»)» — разные стихотворения Гумилёва, но скорились одинаково,
     # и в «сомнительные» попадал первый попавшийся в выдаче)
-    exp_incipit = extract_incipit(search_alt)
+    exp_incipit = extract_incipit(search_alt) or extract_incipit(s_title)
     if exp_incipit and cand_incipit:
         if _incipit_compatible(exp_incipit, cand_incipit):
             s += 300
             breakdown.append(("incipit", 300, "начало совпало — то же произведение"))
+            # начало идентифицирует стихотворение сильнее названия: стих без
+            # собственного названия на сайте именуется первой строкой, и
+            # название архивариуса в нём искать бессмысленно — штраф «не
+            # совпало» противоречит уже подтверждённому тождеству
+            for idx, (comp, pts, note) in enumerate(breakdown):
+                if comp == "title" and pts == -500:
+                    s -= pts
+                    breakdown[idx] = (
+                        "title", 0,
+                        "штраф снят: произведение подтверждено началом",
+                    )
+                    break
         else:
             s -= 3000
             breakdown.append(("incipit", -3000, "другое начало — одноимённое, но другое произведение"))

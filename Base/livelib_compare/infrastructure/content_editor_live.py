@@ -1435,6 +1435,7 @@ class ContentEditor:
                     detailed = score_content_option_detailed(
                         txt, score_title, filter_author, translator,
                         strict_author=strict_author, full_author=full_author,
+                        search_alt=search_alt,
                     )
                     sc = detailed["score"]
                     ol.append({

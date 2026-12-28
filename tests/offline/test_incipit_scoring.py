@@ -162,3 +162,56 @@ def test_cascade_wrong_incipit_only_not_suggested():
         Queue(), strict_author=True, full_author="Н.С. Гумилев",
     )
     assert best is None or best["value"] != "w-wrong"
+
+
+# --- название-по-первой-строке у кандидата (28.12.2026) ---
+#
+# Стихотворение без собственного названия на LiveLib именуется первой строкой
+# в кавычках с многоточием: ««Я всю жизнь отдаю для великой борьбы...»».
+# Скобочного начала у такого кандидата нет, и инципитная проверка молчала:
+# «Борьба («Борьба одна...»)» привязывалась к чужому «Я всю жизнь отдаю...»
+# с высокой уверенностью (author 1000 + слова 150), а «Ночью» — к «Перед
+# ночью северной...». Первая строка в кавычках — тот же инципит, просто
+# оформленный иначе: несовместимость — такое же отклонение -3000.
+
+from livelib_compare.domain.scoring import extract_firstline_incipit
+
+ALT_BORBA = "Борьба («Борьба одна: и там, где по холмам...»)"
+T_BORBA_WRONG = "Николай Гумилёв. ««Я всю жизнь отдаю для великой борьбы...»» , стихотворение"
+T_BORBA_RIGHT = "Николай Гумилёв. ««Борьба одна: и там, где по холмам...»» , стихотворение"
+T_BORBA_NAMED = "Николай Гумилёв. «Борьба», стихотворение"
+
+
+def _score_borba(txt):
+    return score_content_option(
+        txt, "Борьба", "Гумилёв", full_author="Николай Гумилев", search_alt=ALT_BORBA
+    )
+
+
+def test_extract_firstline_incipit():
+    assert extract_firstline_incipit(T_BORBA_WRONG) == "я всю жизнь отдаю для великой борьбы"
+    assert extract_firstline_incipit(T_BORBA_NAMED) == ""
+    assert extract_firstline_incipit("Николай Гумилёв. «Выбор», стихотворение") == ""
+
+
+def test_firstline_wrong_rejected():
+    assert _score_borba(T_BORBA_WRONG) < 0
+
+
+def test_firstline_right_accepted_high():
+    assert _score_borba(T_BORBA_RIGHT) >= 1000
+
+
+def test_firstline_named_bare_still_high():
+    # у кандидата с настоящим названием первой строки не видно — нейтрально,
+    # без штрафа: одноимённое может оказаться и тем, и другим
+    assert _score_borba(T_BORBA_NAMED) >= 1000
+
+
+def test_nochyu_firstline_wrong_rejected():
+    alt = "Ночью («Скоро полночь, свеча догорела...»)"
+    txt = "Николай Гумилёв. ««Перед ночью северной, короткой...»» , стихотворение"
+    sc = score_content_option(
+        txt, "Ночью", "Гумилёв", full_author="Николай Гумилев", search_alt=alt
+    )
+    assert sc < 0
