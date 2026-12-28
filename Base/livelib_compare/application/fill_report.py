@@ -12,7 +12,7 @@
 import re
 import time
 
-from livelib_compare.domain.matching import normalize_author_name
+from livelib_compare.domain.matching import normalize_author_exact
 from livelib_compare.domain.normalization import WORK_FORM_LABELS, guess_work_lang
 from livelib_compare.infrastructure.content_editor_live import (
     _normalize_title_for_match,
@@ -175,14 +175,24 @@ class FillReport:
             if work_id in seen:
                 continue
             # сверка автора пропускается, когда отображаемое на сайте
-            # написание уже совпадает с заданным (е/ё не различаем):
-            # заходить на страницу авторов незачем — видимый результат
-            # и так достигнут, а проверка стоит открытия лишней страницы
+            # написание ПОСИМВОЛЬНО совпадает с заданным. е/ё различаем
+            # (решение 28.12.2026): е/ё-эквивалентность пропускала мусор —
+            # сервер при создании/привязке с не-каноническим написанием
+            # порождает edition-строку с точной буквой пользователя, и
+            # без захода на страницу авторов этот мусор не виден и не
+            # чистится. Цена — лишний заход, когда канон с ё, а ввод без:
+            # зашли, подтвердили чистоту, вышли
             site_author = str((matches.get(i) or row["_matched"] or {}).get("author") or "")
             need_author = bool(row["_author_manual"]) and (
                 not site_author
-                or normalize_author_name(site_author) != normalize_author_name(row["_author"])
+                or normalize_author_exact(site_author) != normalize_author_exact(row["_author"])
             )
+            # свежесозданное произведение — сверка всегда: сервер создаёт
+            # edition-переопределение с точным написанием ввода, поэтому
+            # посимвольное совпадение здесь ложное — оно как раз и есть
+            # мусор, который надо вычистить в том же прогоне
+            if result == "created" and row["_author_manual"]:
+                need_author = True
             manual = row["_lang_manual"] or row["_original_manual"] or need_author
             if (
                 result in ("kept", "pages") and work_id in saved_before

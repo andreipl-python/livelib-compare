@@ -858,16 +858,27 @@ class ContentEditor:
                 except Exception:
                     pass
                 def read_found_id():
+                    # два прохода: сначала точное посимвольное совпадение,
+                    # затем е/ё-нечувствительное. В каталоге бывают дубликаты
+                    # записей с разницей только в е/ё (мусор от прошлых
+                    # серверных связок) — заданное написание пользователя
+                    # точнее указывает нужную запись (28.12.2026)
                     return page.evaluate(
                         r"""want => {
-                            const norm = x => x.trim().replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
-                            const key = norm(want);
-                            for (const a of document.querySelectorAll("[id^=author-name-found-]")) {
+                            const exact = x => x.trim().replace(/\s+/g, " ").toLowerCase();
+                            const fold = x => exact(x).replace(/ё/g, "е");
+                            const rows = [...document.querySelectorAll("[id^=author-name-found-]")].map(a => {
                                 const id = a.id.replace("author-name-found-", "");
                                 const real = document.getElementById("real-name-found-" + id);
-                                const names = [norm(a.textContent)];
-                                if (real) names.push(norm(real.value));
-                                if (names.includes(key)) return id;
+                                const names = [a.textContent];
+                                if (real) names.push(real.value);
+                                return {id, names};
+                            });
+                            for (const key of [exact(want), fold(want)]) {
+                                const norm = key === exact(want) ? exact : fold;
+                                for (const r of rows) {
+                                    if (r.names.some(n => norm(n) === key)) return r.id;
+                                }
                             }
                             return "";
                         }""",

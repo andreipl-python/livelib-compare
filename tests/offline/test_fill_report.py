@@ -458,17 +458,39 @@ def _report_with_linked(author_flag, site_author):
 
 
 def test_card_targets_skips_author_check_when_spelling_matches():
-    # на сайте «Николай Гумилёв», архивариус написал «Николай Гумилев» —
-    # е/ё не различаем, сверка не нужна: ни захода на setauthors, ни force
-    rep = _report_with_linked("Николай Гумилев", "Николай Гумилёв")
+    # на сайте «Николай Гумилёв» и архивариус написал «Николай Гумилёв» —
+    # посимвольное совпадение, сверка не нужна: ни захода, ни force
+    rep = _report_with_linked("Николай Гумилёв", "Николай Гумилёв")
     targets = rep.card_targets([dict(r) for r in rep._existing])
     assert len(targets) == 1
     assert targets[0]["force_author"] is False
 
 
+def test_card_targets_yo_difference_triggers_author_check():
+    # на сайте мусорное «Николай Гумилев» (без ё), архивариус поставил
+    # «Николай Гумилёв» — е/ё различаем (решение 28.12.2026): это верный
+    # признак edition-строки с не-каноническим написанием, сверка нужна
+    rep = _report_with_linked("Николай Гумилёв", "Николай Гумилев")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_author"] is True
+
+
 def test_card_targets_keeps_author_check_when_spelling_differs():
     # на сайте «Н.С. Гумилев» — сверка нужна и будет выполнена
     rep = _report_with_linked("Николай Гумилёв", "Н.С. Гумилев")
+    targets = rep.card_targets([dict(r) for r in rep._existing])
+    assert len(targets) == 1
+    assert targets[0]["force_author"] is True
+
+
+def test_card_targets_created_always_checks_author():
+    # созданное в этом прогоне произведение сверяется всегда: сервер создаёт
+    # edition-переопределение с точным написанием ввода, и посимвольное
+    # совпадение отображаемого — ложное, это и есть мусор для чистки
+    rep = _report_with_linked("Николай Гумилёв", "Николай Гумилёв")
+    rep._rows[0]["result"] = "created"
+    rep._rows[0]["work_id"] = ""
     targets = rep.card_targets([dict(r) for r in rep._existing])
     assert len(targets) == 1
     assert targets[0]["force_author"] is True

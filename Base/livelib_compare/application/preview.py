@@ -7,7 +7,7 @@ execution и упаковывает его в человеко-читаемый 
 """
 
 from ..domain.content import MergeActionType
-from ..domain.matching import effective_work_id, normalize_author_name, normalize_title_for_match
+from ..domain.matching import effective_work_id, normalize_author_exact, normalize_title_for_match
 from ..domain.normalization import WORK_FORM_LABELS
 from ..domain.work_langs import WORK_LANG_LABELS
 from ..domain.policies import plan_smart_merge, plan_update
@@ -123,11 +123,21 @@ def _author_check(item, row):
     # сделанного до смены типа строки)
     if item.flags.get("is_text") or item.flags.get("is_separator"):
         return ""
+    # новое произведение создаётся сразу с заданным написанием автора —
+    # показывать бейдж сверки нечего: автор и так виден в описании строки
+    # (замечание архивариуса 28.12.2026). Сама посточистка edition-мусора,
+    # который сервер создаёт при несовпадении написания с каноном, идёт
+    # в фазе карточек и в превью отдельно не анонсируется
+    if item.flags.get("is_new_work"):
+        return ""
     want = (item.flags.get("author") or "").strip()
     if not want:
         return ""
     if row is not None and row.work_id and row.author:
-        if normalize_author_name(row.author) == normalize_author_name(want):
+        # пропуск — только посимвольное совпадение (е/ё различаем!):
+        # мусорная edition-строка отображает написание с точной буквой
+        # пользователя, и е/ё-эквивалентность пропускала мусор
+        if normalize_author_exact(row.author) == normalize_author_exact(want):
             return ""
     return want
 

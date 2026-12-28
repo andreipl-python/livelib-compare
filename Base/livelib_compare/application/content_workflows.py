@@ -704,7 +704,7 @@ def _smart_merge_content(
                     editor.ensure_add_popup()
                     try:
                         if editor.add_as_text(
-                            search_title, pages=item_pages, author=item_author
+                            search_title, pages=item_pages
                         ):
                             added_text += 1
                             report.text_done(_pos, True, _force_text_reason(item))
@@ -780,7 +780,7 @@ def _smart_merge_content(
                             )
                             try:
                                 added = editor.add_as_text(
-                                    search_title, pages=item_pages, author=item_author
+                                    search_title, pages=item_pages
                                 )
                                 report.text_done(_pos, added, _not_saved_reason(ok))
                                 added_text += 1
@@ -798,7 +798,7 @@ def _smart_merge_content(
                         editor.ensure_add_popup()
                         try:
                             added = editor.add_as_text(
-                                search_title, pages=item_pages, author=item_author
+                                search_title, pages=item_pages
                             )
                             report.text_done(_pos, added, "произведение не нашлось в окне добавления — привяжите вручную")
                             added_text += 1
@@ -843,7 +843,7 @@ def _smart_merge_content(
                             # duplicate or not found — add as text, в том же popup
                             try:
                                 added = editor.add_as_text(
-                                    search_title, pages=item_pages, author=item_author
+                                    search_title, pages=item_pages
                                 )
                                 report.text_done(_pos, added, _not_saved_reason(ok))
                                 added_text += 1
@@ -860,7 +860,7 @@ def _smart_merge_content(
                         editor.ensure_add_popup()
                         try:
                             added = editor.add_as_text(
-                                search_title, pages=item_pages, author=item_author
+                                search_title, pages=item_pages
                             )
                             report.text_done(_pos, added, "совпадений на LiveLib не найдено")
                             added_text += 1
@@ -895,6 +895,16 @@ def _smart_merge_content(
             norm_t = _normalize_title_for_match(cr["title"])
             if norm_t and norm_t not in current_title_map:
                 current_title_map[norm_t] = cr["content_id"]
+            # «Ночью («Скоро полночь...»)» на сайте — это пункт «Ночью»:
+            # скобочное начало — уточнение, а не часть названия. Без этого
+            # снятия свежесозданные строки с коротким названием и началом
+            # не находились и оставались в конце содержания (инцидент
+            # 28.12.2026: «К***» и «Ночью» уехали за алфавитный указатель)
+            bare = re.sub(r"\s*\(«[^»]+»\)", "", cr["title"])
+            if bare != cr["title"]:
+                norm_b = _normalize_title_for_match(bare)
+                if norm_b and norm_b not in current_title_map:
+                    current_title_map[norm_b] = cr["content_id"]
 
         current_cids_set = {cr["content_id"] for cr in current_rows}
         desired_cids = []
@@ -1354,7 +1364,7 @@ def run_content_filler(
                     editor.ensure_add_popup()
                     try:
                         if editor.add_as_text(
-                            search_title, pages=item_pages, author=item_author
+                            search_title, pages=item_pages
                         ):
                             added_text += 1
                             report.text_done(idx - 1, True, _force_text_reason(item))
@@ -1460,7 +1470,7 @@ def run_content_filler(
                         try:
                             editor.ensure_add_popup()
                             if editor.add_as_text(
-                                search_title, pages=item_pages, author=item_author
+                                search_title, pages=item_pages
                             ):
                                 added_text += 1
                                 report.text_done(idx - 1, True, text_reason)
@@ -1532,7 +1542,7 @@ def run_content_filler(
                         try:
                             editor.ensure_add_popup()
                             if editor.add_as_text(
-                                search_title, pages=item_pages, author=item_author
+                                search_title, pages=item_pages
                             ):
                                 added_text += 1
                                 report.text_done(idx - 1, True, text_reason)
@@ -2540,7 +2550,7 @@ def run_update_content(
                 if is_text or force_text:
                     try:
                         added = editor.add_as_text(
-                            search_title, pages=item_pages, author=item_author
+                            search_title, pages=item_pages
                         )
                         report.text_done(final_pos, added, _force_text_reason(item))
                         added_text += 1
@@ -2655,7 +2665,7 @@ def run_update_content(
                 if not found_work and not item_skipped:
                     try:
                         added = editor.add_as_text(
-                            search_title, pages=item_pages, author=item_author
+                            search_title, pages=item_pages
                         )
                         report.text_done(final_pos, added, text_reason)
                         added_text += 1
@@ -2700,6 +2710,12 @@ def run_update_content(
                 norm_t = cr["title"].strip().strip("-").strip().lower()
                 if norm_t:
                     current_title_map[norm_t] = cr["content_id"]
+                # как и в fill: скобочное начало на сайте — не часть названия
+                bare = re.sub(r"\s*\(«[^»]+»\)", "", cr["title"])
+                if bare != cr["title"]:
+                    norm_b = bare.strip().strip("-").strip().lower()
+                    if norm_b and norm_b not in current_title_map:
+                        current_title_map[norm_b] = cr["content_id"]
 
             for action, item, matched_er in final_actions:
                 if action == "keep" and matched_er:

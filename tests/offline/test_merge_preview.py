@@ -129,13 +129,15 @@ def test_convert_action_preview_via_premod_value():
 
 
 def test_author_check_skipped_when_site_spelling_matches():
-    """Сверка автора не планируется, когда отображаемое на сайте написание
-    совпадает с ручным (е/ё не различаем) — кейс 27.12.2026: 12 лишних
-    сверок из 14 на томе, где архивариус размножил «Гумилев» без ё."""
+    """Сверка автора не планируется при посимвольном совпадении отображаемого
+    на сайте написания с ручным. е/ё различаем (решение 28.12.2026):
+    е/ё-эквивалентность пропускала мусорные edition-строки — отображаемое
+    «Николай Гумилев» при заданном «Николай Гумилёв» это верный признак
+    мусора, и сверка нужна."""
     from livelib_compare.application.preview import build_fill_badge_rows
 
     def item_a(title, **kw):
-        d = {"search_title": title, "title": title, "author": "Николай Гумилев",
+        d = {"search_title": title, "title": title, "author": "Николай Гумилёв",
              "_author_touched": True}
         d.update(kw)
         return d
@@ -157,7 +159,33 @@ def test_author_check_skipped_when_site_spelling_matches():
     checks = {r["source_title"]: r["author_check"] for r in br}
     assert checks["Игра"] == ""
     assert checks["Гондла"] == ""
-    assert checks["Обед в Бежецке"] == "Николай Гумилев"
+    assert checks["Обед в Бежецке"] == "Николай Гумилёв"
+
+
+def test_author_check_yo_difference_not_skipped():
+    """Отображаемое «Николай Гумилев» (без ё) при заданном «Николай Гумилёв» —
+    посимвольное расхождение, сверка планируется: это верный признак мусорной
+    edition-строки, которую надо вычистить (кейс 28.12.2026)."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    rows = [{"content_id": "1", "title": "Игра", "work_id": "10", "pages": "",
+             "author": "Николай Гумилев", "is_section": False, "position": 1}]
+    items = [{"search_title": "Игра", "title": "Игра", "author": "Николай Гумилёв",
+              "_author_touched": True, "_premod_value": "10"}]
+    br = build_fill_badge_rows(plan_smart_merge(items, rows))
+    assert br[0]["author_check"] == "Николай Гумилёв"
+
+
+def test_author_check_absent_for_new_work():
+    """У строки создания нового произведения бейджа сверки нет: автор
+    записывается при создании как задано, сверять нечего (замечание
+    архивариуса 28.12.2026)."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    items = [{"search_title": "Новое стихотворение", "title": "Новое стихотворение",
+              "author": "Николай Гумилёв", "_author_touched": True, "is_new_work": True}]
+    br = build_fill_badge_rows(plan_smart_merge(items, []))
+    assert br[0]["author_check"] == ""
 
 
 def test_author_check_absent_without_manual_flag():
