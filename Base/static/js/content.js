@@ -72,6 +72,18 @@ function normalizeContent(){
         err.textContent='Ошибка подключения';
     });
 }
+// кнопка «Найти совпадения» активна только при выбранной книге:
+// без ссылки поиск бессмыслен, а ошибка уходила в невидимый на этом шаге
+// #error-msg — казалось, что кнопка «не работает» (замечание 28.12.2026)
+function updateSearchBtnState(){
+    const btn=document.getElementById('btn-start-search');
+    if(!btn)return;
+    const url=(document.getElementById('content-url-input')||{}).value||'';
+    const ok=url.trim().includes('livelib.ru/book/');
+    btn.disabled=!ok;
+    btn.title=ok?'':'Сначала укажите ссылку на книгу LiveLib — вернитесь «← К списку» или дождитесь результата импорта';
+}
+
 function renderContentPreview(){
     const tbl=document.getElementById('content-preview-table');
     const D=LLC.ui.dt;
@@ -108,6 +120,7 @@ function renderContentPreview(){
     tbl.innerHTML=html;
     document.getElementById('content-preview-count').textContent=contentNormalizedItems.length;
     initContentDragDrop();
+    updateSearchBtnState();
 }
 function changeContentType(idx,type){
     contentNormalizedItems[idx].is_separator=(type==='sep');
@@ -397,3 +410,9 @@ LLC.bindings.register('remove-content-item',(e,el)=>removeContentItem(parseInt(e
         targets.forEach(t=>obs.observe(t,{attributes:true,attributeFilter:['style']}));
     });
 })();
+
+// состояние кнопки следит за правками ссылки: пользователь может вернуться
+// «← К списку», очистить или вставить другую ссылку и снова пройти вперёд
+document.addEventListener('input',e=>{
+    if(e.target&&e.target.id==='content-url-input')updateSearchBtnState();
+});
