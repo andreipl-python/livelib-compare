@@ -208,7 +208,7 @@ def _resolve_impl(payload, items):
         """
         errors = [0]
 
-        def _search(query, max_results=10):
+        def _search(query, max_results=20):
             if errors[0]:
                 # после блокировки остальные запросы этой сессии бесполезны
                 # и лишь продлевают rate-limit LiveLib — сразу к следующему

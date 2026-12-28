@@ -68,10 +68,16 @@ def blockage_kind(resp):
     return None
 
 
-def find_books_verbose(query, session=None, max_results=10):
+def find_books_verbose(query, session=None, max_results=20):
     """Издания по запросу с различением «пусто» и «поиск недоступен».
 
     Возвращает {"hits": [{url, author, title}], "error": None | str}.
+    # LiveLib отдаёт до 20 карточек одной страницей, постраничной
+    # навигации у /find/books нет (?page=N возвращает ту же первую
+    # страницу — проверено 29.12.2026). Лимит по умолчанию 20, а не 10:
+    # инцидент 29.12.2026 (edition199176) — точное издание «Стихи» 1988
+    # стояло 16-м в выдаче и обрезалось лимитом 10, контур показал
+    # экран выбора без единственного правильного варианта.
     error — "network" при сетевом сбое, "http_<код>" при не-200 ответе,
     "ratelimit"/"ddos-guard" при странице блокировки со статусом 200
     (ddos-guard/ratelimit LiveLib отвечает 404 — инцидент 23.12.2026:
@@ -119,6 +125,6 @@ def find_books_verbose(query, session=None, max_results=10):
     return {"hits": out, "error": None}
 
 
-def find_books(query, session=None, max_results=10):
+def find_books(query, session=None, max_results=20):
     """Издания по запросу: [{url, author, title}]. Пусто при любой сетевой ошибке."""
     return find_books_verbose(query, session=session, max_results=max_results)["hits"]
