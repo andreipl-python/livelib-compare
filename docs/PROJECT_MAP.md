@@ -462,6 +462,7 @@ Runtime paths:
 | Избранного/истории/темы | `static/js/favorites.js` (`toggleFavorite`/`showFavsScreen`/`renderFavCards`), theme в `static/js/settings.js` | browser `localStorage` keys `llc-favs`, `llc-history`, `llc-theme`; backend не участвует |
 | Нормализации пользовательского списка | `normalize_content_list()` в `Base/text_processing.py` | очистка roman prefixes/pages/dot leaders/genre/translator/incipit/search_alt; Arabic numbering `1.` не удаляется; separators автоматически не распознаются |
 | Scoring вариантов произведений | `score_content_option()` в `Base/text_processing.py` | author scoring + caller threshold, title score, translator penalty, length penalty; docstring обещает strict translator reject, но реализация только штрафует |
+| Названия стихотворений с первой строкой | `Base/livelib_compare/domain/poem_titles.py` | вид карточки относительно «Название («Первая строка...»)»; поиск — `_poem_check()` в `content_workflows.py`, запись названия — `ContentEditor.update_work_card(rename=...)` |
 | Fuzzy matching существующих строк | `Base/livelib_compare/domain/matching.py` | confidence-ranked global matching (LLC-036/051): exact сильнее fuzzy независимо от порядка rows, work_id участвует; legacy pass-order quirks устранены осознанно |
 | Login LiveLib | `ContentEditor._login()` | persistent profile, cookies/session, captcha/manual intervention, credentials from settings |
 | Открытия edit page/popup | `ContentEditor.open_edit_page()`, `close_popup()`, `_wait_page_ready()` | хрупкие DOM selectors, AJAX waits, overlays |

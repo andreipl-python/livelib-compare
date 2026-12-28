@@ -78,6 +78,12 @@ def _fixtures():
             opts = [dict(value=f"w{i}_{k}", text=f"Николай Некрасов. «Произведение {i}{' (вариант ' + str(k) + ')' if k else ''}»{' , поэма' if i % 4 else ''}",
                          score=sc - k * 200, breakdown=[["author", 1000], ["title", 500], ["length", -47]]) for k in range(3)]
             results.append(dict(search_title=it["search_title"], is_new_work=nw, options=opts, best_match=opts[0], searched=True))
+    # стихотворения: дополнение названия, сомнительный тёзка, карточка с первой строкой
+    full = "Юдифь («Какой мудрейшею из мудрых пифий...»)"
+    for i, cards in ((1, [("name", "Юдифь", "101")]), (2, [("name", "Сон", "102"), ("namesake", "Сон («Другое начало...»)", "9")]),
+                     (4, [("full", "Сон («Застонал я...»)", "104"), ("line", "Застонал я от сна дурного", "1002509823")])):
+        results[i]["best_match"] = {**results[i]["best_match"], "value": cards[0][2], "text": f"Николай Гумилёв. «{cards[0][1]}» , стихотворение"}
+        results[i]["poem"] = dict(title=full, complete=True, cards=[dict(kind=k, title=t, value=v) for k, t, v in cards])
     log = [f"[{10 + i // 60:02d}:{i % 60:02d}] Обработка издания {i}/240: https://www.livelib.ru/book/{1000 + i}-nekrasov-sobranie-sochinenij-v-treh-tomah — найдено {i % 30} произведений"
            for i in range(240)]
     history = [dict(url=f"https://www.livelib.ru/book/{i}/editions", mode=["editions", "books", "viz"][i % 3], count=10 + i,
@@ -128,6 +134,8 @@ def _merge_preview():
              item("Новая пьеса", is_new_work=True, work_form="7", work_lang="ru"), item("Указатель", is_text=True),
              item("Улыбка", translator="Лев Жданов", _translator_touched=True, _premod_value="23", _premod_text="Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"),
              item("Земляничное окошко", translator="Лев Жданов", _translator_touched=True, _premod_value="24", _premod_text="Рэй Брэдбери. «Земляничное окошко», Н. Галь , рассказ"),
+             item("Юдифь", _premod_value="25", _premod_text="Николай Гумилёв. «Юдифь» , стихотворение", _rename={"from": "Юдифь", "to": "Юдифь («Какой мудрейшею из мудрых пифий...»)"}),
+             item("Сон", _premod_value="26", _premod_text="Николай Гумилёв. «Сон («Застонал я от сна дурного...»)» , стихотворение", _check_cards=[{"title": "Застонал я от сна дурного", "value": "1002509823"}]),
              item("ПРИЛОЖЕНИЯ", is_separator=True)]
     return dict(existing_count=len(rows), badge_rows=build_fill_badge_rows(plan_smart_merge(items, rows)))
 

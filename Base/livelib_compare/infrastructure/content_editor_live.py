@@ -1056,7 +1056,8 @@ class ContentEditor:
     def update_work_card(
         self, work_id, lang="", translated=False, original="", genre_id="",
         force_lang=False, force_original=False, author="", force_author=False,
-        translator="", check_translator=False, translator_manual=False, dry_run=False,
+        translator="", check_translator=False, translator_manual=False, rename="",
+        dry_run=False,
     ):
         """Пересохраняет карточку произведения с языком и языком оригинала.
 
@@ -1078,7 +1079,8 @@ class ContentEditor:
         changes — что в языках стоит отметить в отчёте, author_status
         (""|same|cleaned|replaced|not_found|multi|dry_run|failed), author_old,
         translator_status (""|same|replaced|conflict|multi|dry_run|failed),
-        translator_old, forbidden — правка карточки запрещена сайтом.
+        translator_old, title_status (""|same|replaced|conflict|dry_run|failed),
+        title_old, forbidden — правка карточки запрещена сайтом.
         Работает в отдельной вкладке, страница содержания остаётся на месте.
         """
         url = f"https://www.livelib.ru/work/edit/{work_id}"
@@ -1091,6 +1093,8 @@ class ContentEditor:
             }
             const t = document.querySelector("#edit-form input[name='work[translators]']");
             out.translators = t ? t.value.trim() : '';
+            const title = document.querySelector("#edit-form input[name='work[name]']");
+            out.title = title ? title.value.trim() : '';
             return out;
         }"""
         alert = []
@@ -1100,7 +1104,8 @@ class ContentEditor:
                   # failed, пока сохранение не подтверждено: иначе сбой карточки
                   # попадал в журнал и счётчик как состоявшаяся замена
                   "translator_status": "failed" if translator_manual and translator.strip() else "",
-                  "translator_old": "", "forbidden": False}
+                  "translator_old": "", "forbidden": False,
+                  "title_status": "failed" if rename else "", "title_old": ""}
         page = self.ctx.new_page()
 
         def _on_dialog(dialog):
@@ -1150,6 +1155,22 @@ class ContentEditor:
                     tr_write = " ".join(translator.split())
                 else:
                     result["translator_status"] = decision
+            title_write = ""
+            if rename:
+                from livelib_compare.domain.poem_titles import (
+                    LINE, NAME, classify_card, split_poem_title,
+                )
+
+                # решение принималось по выдаче поиска: перед записью название
+                # сверяется с тем, что стоит в карточке сейчас
+                if before["title"] == rename:
+                    result["title_status"] = "same"
+                elif classify_card(before["title"], *split_poem_title(rename)) in (NAME, LINE):
+                    title_write = rename
+                    result["title_old"] = before["title"]
+                else:
+                    result["title_status"] = "conflict"
+                    result["title_old"] = before["title"]
             wanted = {"lang": (force_lang and lang) or before["lang"][0] or lang}
             wanted["original"] = (
                 (force_original and original) or before["original"][0] or original
@@ -1173,6 +1194,8 @@ class ContentEditor:
                         )
                 if tr_write:
                     page.fill("#edit-form input[name='work[translators]']", tr_write)
+                if title_write:
+                    page.fill("#edit-form input[name='work[name]']", title_write)
 
             _fill()
             if dry_run:
@@ -1180,6 +1203,8 @@ class ContentEditor:
                 result["status"] = "dry_run"
                 if tr_write:
                     result["translator_status"] = "dry_run"
+                if title_write:
+                    result["title_status"] = "dry_run"
                 return result
             # сайт иногда не отвечает на сохранение (28.12.2026: «451°» висела
             # 56 секунд). Повтор безопасен: форма отправляется с теми же
@@ -1211,14 +1236,16 @@ class ContentEditor:
                 return result
             after = before
             tr_changed = tr_write and tr_write != " ".join(before["translators"].split())
-            if tr_changed or any(value != before[key][0] for key, value in wanted.items()):
+            if tr_changed or title_write or any(value != before[key][0] for key, value in wanted.items()):
                 # новые значения подтверждаются повторным чтением: сайт мог
                 # отказать молча
                 after = _open()
                 if any(after[key][0] != value for key, value in wanted.items()):
                     result["detail"] = "сайт не сохранил изменения"
                     return result
-                if tr_changed and " ".join(after["translators"].split()) != tr_write:
+                if (tr_changed and " ".join(after["translators"].split()) != tr_write) or (
+                    title_write and " ".join(after["title"].split()) != " ".join(title_write.split())
+                ):
                     result["detail"] = "сайт не сохранил изменения"
                     return result
             if "genre" in wanted:
@@ -1230,6 +1257,9 @@ class ContentEditor:
                     result["changes"].append(
                         f"{name} изменён: {before[key][1].strip()} → {result[key]}"
                     )
+            if title_write:
+                result["title_status"] = "replaced"
+                result["changes"].append(f"название изменено: {before['title']} → {title_write}")
             if tr_write:
                 result["translator_status"] = "replaced"
                 old_tr = " ".join(before["translators"].split())

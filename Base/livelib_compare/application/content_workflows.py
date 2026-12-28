@@ -59,6 +59,11 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
         # отметка возвращается и после отмены, и после сбоя: стояла — стоит
         report.content_check = editor.restore_content_check()
         result_holder["fill_report"] = report.build(site_rows, cancel_event.is_set())
+        cards = report.check_cards()
+        if cards:
+            log_queue.put(f"[!] Карточки только с первой строкой, проверьте: {len(cards)}")
+            for source, card in cards:
+                log_queue.put(f"    {source[:60]}: «{card['title'].strip('«»')}» {card['url']}")
     except Exception as e:
         log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
     log_queue.put("__DONE__")
@@ -103,12 +108,24 @@ def _people_outcome(target, outcome):
         parts.append(f"[!] переводчик не изменён: на сайте их несколько — {old}")
     elif status == "failed":
         parts.append("[!] переводчик не изменён: карточка не сохранилась")
+    status, old = outcome.get("title_status", ""), outcome.get("title_old") or "—"
+    if status == "replaced":
+        parts.append(f"название изменено: {old} → {target['rename']}")
+    elif status == "conflict":
+        parts.append(f"[!] название не изменено: на сайте уже другое — {old}")
+    elif status == "failed":
+        parts.append("[!] название не изменено: карточка не сохранилась")
     return "".join(f"; {part}" for part in parts)
 
 
 def _log_people_checks(badge_rows, log_queue):
     """Какие сверки автора и переводчика предстоят — в журнал построения плана."""
     authors = sum(1 for r in badge_rows if r.get("author_check"))
+    renames = [r["rename"] for r in badge_rows if r.get("rename")]
+    if renames:
+        log_queue.put(f"[*] Дополнится название при заполнении: {len(renames)}")
+        for rename in renames:
+            log_queue.put(f"    {rename['from']} → {rename['to']}")
     checks = [(r, r["translator_check"]) for r in badge_rows if r.get("translator_check")]
     if authors:
         log_queue.put(f"[*] Сверка автора при заполнении: {authors}")
@@ -168,6 +185,7 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
                     translator=t.get("translator", ""),
                     check_translator=t.get("check_translator", False),
                     translator_manual=t.get("translator_manual", False),
+                    rename=t.get("rename", ""),
                     dry_run=dry_run,
                 )
             except Exception as e:
@@ -202,6 +220,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
     log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
         log_queue.put(f"[+] Автор изменён у {report.authors_changed} произведений")
+    if report.titles_changed:
+        log_queue.put(f"[+] Название дополнено у {report.titles_changed} произведений")
     if report.translators_changed:
         log_queue.put(f"[+] Переводчик изменён у {report.translators_changed} произведений")
 
@@ -1854,9 +1874,11 @@ def run_content_search(
                 full_author = item_author or (
                     page_authors[0] if len(page_authors) == 1 else ""
                 )
-                options_list, best = clearance.run_with_retry(
-                    lambda sess: _search_item_cascade(
-                        sess, searchwork, search_title, score_title,
+                options_list, best, poem = clearance.run_with_retry(
+                    lambda sess: _search_item(
+                        sess, searchwork,
+                        item.get("title", "") if isinstance(item, dict) else "",
+                        search_title, score_title,
                         filter_author, item_translator, search_alt, work_id,
                         log_queue, strict_author=bool(item_author),
                         full_author=full_author,
@@ -1870,6 +1892,7 @@ def run_content_search(
                         "is_new_work": is_new_work,
                         "options": options_list[:5],
                         "best_match": best,
+                        "poem": poem,
                         "searched": True,
                         "warnings": row_warnings,
                     }
@@ -2063,6 +2086,81 @@ def _search_item_cascade(
         if len(clearance) == len(query_errors):
             raise clearance[-1]
     return first_options, None
+
+
+# сколько карточек одного названия просматривать: дальше — «решает архивариус»
+_POEM_OPTIONS = 40
+
+
+def _poem_check(
+    session, searchwork, title, options, best, filter_author, full_author, log_queue,
+):
+    """Карточки стихотворения «Название («Первая строка...»)» на LiveLib.
+
+    Возвращает (best, poem). poem: title — полное название, cards — карточки
+    этого стихотворения и его тёзок, complete — все ли карточки с этим
+    названием просмотрены. None — строка не такого вида или сверка сорвалась.
+    Если обычный поиск ничего уверенного не нашёл, а карточка с одной первой
+    строкой есть, лучшим вариантом становится она.
+    """
+    import time
+
+    from livelib_compare.domain.poem_titles import (
+        LINE, NAME, first_line_query, full_poem_title, poem_cards, split_poem_title,
+    )
+    from livelib_compare.infrastructure.content_editor_live import _clean_search_query
+
+    parts = split_poem_title(title)
+    if not parts or not filter_author:
+        return best, None
+    name, line = parts
+    found, complete = list(options), True
+
+    def _query(text):
+        time.sleep(1.0)
+        query = _clean_search_query(f"{filter_author} {text}")
+        log_queue.put(f"  [debug] query='{query}' (сверка первой строки)")
+        return searchwork(query, session, max_options=_POEM_OPTIONS, log_queue=log_queue)
+
+    try:
+        extra, _total = _query(first_line_query(line))
+        found += extra
+        cards = poem_cards(found, name, line, filter_author, full_author)
+        if best is None or best.get("suggested"):
+            by_line = next((c for c in cards if c["kind"] == LINE), None)
+            if by_line:
+                text = next(o["text"] for o in found if str(o["value"]) == by_line["value"])
+                best = {"value": by_line["value"], "text": text, "score": 1300}
+        kind = next((c["kind"] for c in cards if best and c["value"] == str(best["value"])), "")
+        if kind in (NAME, LINE):
+            # дополнять можно, только если карточка с этим названием одна
+            extra, total = _query(name)
+            found += extra
+            complete = max(total or 0, len(extra)) <= len(extra) < _POEM_OPTIONS
+            cards = poem_cards(found, name, line, filter_author, full_author)
+    except Exception as e:
+        log_queue.put(f"  [!] Сверка первой строки не удалась: {e}")
+        return best, None
+    return best, {"title": full_poem_title(name, line), "cards": cards, "complete": complete}
+
+
+def _search_item(
+    session, searchwork, title, search_title, score_title, filter_author,
+    item_translator, search_alt, work_id, log_queue, strict_author, full_author,
+):
+    """Каскад поиска и сверка первой строки: (options, best, poem)."""
+    options, best = _search_item_cascade(
+        session, searchwork, search_title, score_title, filter_author,
+        item_translator, search_alt, work_id, log_queue,
+        strict_author=strict_author, full_author=full_author,
+    )
+    best, poem = _poem_check(
+        session, searchwork, title, options, best, filter_author, full_author, log_queue
+    )
+    # на экран уходят первые пять вариантов — выбранный обязан быть среди них
+    if best and all(str(o["value"]) != str(best["value"]) for o in options[:5]):
+        options = [best] + [o for o in options if str(o["value"]) != str(best["value"])]
+    return options, best, poem
 
 
 def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fresh_book=False):
@@ -3039,11 +3137,17 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
 
             try:
                 filter_author = _filter_author(item_author)
-                options_list, best = clearance.run_with_retry(
-                    lambda sess: _search_item_cascade(
-                        sess, searchwork, search_title, score_title,
-                        filter_author, item_translator, "", "",
+                # начало стихотворения и полное имя — как в основном поиске:
+                # иначе перепоиск после правки автора терял различие тёзок
+                full_author = item_author or (
+                    page_authors[0] if len(page_authors) == 1 else ""
+                )
+                options_list, best, poem = clearance.run_with_retry(
+                    lambda sess: _search_item(
+                        sess, searchwork, item.get("title", ""), search_title, score_title,
+                        filter_author, item_translator, item.get("search_alt", ""), "",
                         log_queue, strict_author=bool(item_author),
+                        full_author=full_author,
                     )
                 )
                 log_info(
@@ -3053,6 +3157,7 @@ def run_research_items(book_url, items, log_queue, result_holder, cancel_event):
                 results[str(idx)] = {
                     "options": options_list[:5],
                     "best_match": best,
+                    "poem": poem,
                 }
 
             except Exception as e:

@@ -83,7 +83,7 @@ function _fmNewWork(r) {
 }
 
 function _fmChanges(r) {
-    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check
+    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check || !!r.rename
         || ['update', 'unknown'].includes(_fmTranslator(r).status);
 }
 
@@ -93,7 +93,8 @@ function _fmTranslator(r) {
 
 // строка требует взгляда: сомнительное сопоставление или другой переводчик на сайте
 function _fmNeedsCheck(r) {
-    return (FILL_MERGE_OUTCOMES[r.outcome] || {}).cls === 'check' || ['conflict', 'multi'].includes(_fmTranslator(r).status);
+    return (FILL_MERGE_OUTCOMES[r.outcome] || {}).cls === 'check' || ['conflict', 'multi'].includes(_fmTranslator(r).status)
+        || !!(r.check_cards || []).length;
 }
 
 function _fmTranslatorHtml(r) {
@@ -107,6 +108,12 @@ function _fmTranslatorHtml(r) {
         + (t.site ? _fmEsc(t.site) + ' → ' : '') + _fmEsc(t.want) + '</span>';
 }
 
+// дополнение названия стихотворения и карточки, записанные одной первой строкой
+function _fmPoemHtml(r) {
+    return (r.rename ? '<div class="fr-sub"><span class="fr-badge fr-r-title_changed" title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">название</span> ' + _fmEsc(r.rename.from) + ' → ' + _fmEsc(r.rename.to) + '</div>' : '')
+        + (r.check_cards || []).map(c => '<div class="fr-sub"><span class="fr-badge fr-r-check">проверить карточку</span> только первая строка: <a href="https://www.livelib.ru/work/' + encodeURIComponent(c.value) + '" target="_blank">' + _fmEsc(c.title) + ' ↗</a></div>').join('');
+}
+
 function _fmRowHtml(r) {
     const o = FILL_MERGE_OUTCOMES[r.outcome] || FILL_MERGE_OUTCOMES.keep;
     const pages = p => p ? '<div class="fr-sub">стр. ' + _fmEsc(p) + '</div>' : '';
@@ -118,7 +125,7 @@ function _fmRowHtml(r) {
         : '<span class="fr-sub">нет</span>';
     const note = o.text(r);
     const d = FILL_MERGE_DECISIONS[r.outcome];
-    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (_fmNeedsCheck(r) ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '') + (_fmTranslator(r).status ? ' translator' : '');
+    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (_fmNeedsCheck(r) ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '') + (_fmTranslator(r).status ? ' translator' : '') + (r.rename ? ' title' : '') + ((r.check_cards || []).length ? ' cards' : '');
     return '<tr data-tags="' + tags + '"><td class="fr-num">' + (r.src_index !== null ? r.src_index + 1 : '') + '</td>'
         + '<td>' + (r.kind === 'extra' ? '<span class="fr-sub">нет</span>' : _fmEsc(r.source_title) + pages(r.source_pages)) + '</td>'
         + '<td>' + site + '</td>'
@@ -126,6 +133,7 @@ function _fmRowHtml(r) {
         + (r.add_form ? ' <span class="fr-badge fr-r-form_added" title="Форма будет записана в карточку произведения на LiveLib">+ форма: ' + _fmEsc(r.add_form) + '</span>' : '')
         + (r.author_check ? ' <span class="fr-badge fr-r-form_added" title="Написание автора сверится с карточкой произведения на LiveLib; при расхождении лишние строки авторов будут удалены, а заданная запись останется одна «для всей связки»">автор: ' + _fmEsc(r.author_check) + '</span>' : '')
         + _fmTranslatorHtml(r)
+        + _fmPoemHtml(r)
         + (note ? '<div class="fr-sub">' + _fmEsc(note) + '</div>' : '')
         + (d ? '<label class="fm-check"><input type="checkbox" class="fm-dec" data-outcome="' + r.outcome + '" data-kind="' + d.kind + '" data-cid="' + _fmEsc(r.content_id) + '"' + (d.checked ? ' checked' : '') + '> ' + d.label + '</label>' : '')
         + '</td></tr>';
@@ -163,7 +171,8 @@ function showFillMergeOverlay() {
         const o = FILL_MERGE_OUTCOMES[k];
         if (o.cls !== 'check') html += chip(k, o.cls, o.label, count(r => r.outcome === k));
     });
-    html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + chip('translator', 'translator_changed', 'Сверка переводчика', translators) + '</div>';
+    html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + chip('translator', 'translator_changed', 'Сверка переводчика', translators)
+        + chip('title', 'title_changed', 'Дополнится название', count(r => r.rename)) + chip('cards', 'check', 'Проверить карточки', count(r => (r.check_cards || []).length)) + '</div>';
 
     html += '<div class="fm-scroll"><table class="fr-table"><thead><tr><th>№</th><th>В вашем списке</th><th>Сейчас на сайте</th><th>Что произойдёт</th></tr></thead><tbody>'
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'

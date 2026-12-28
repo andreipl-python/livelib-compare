@@ -150,7 +150,7 @@
         .fr-chip,.fr-badge{border-radius:6px;padding:3px 9px;font-size:12px;border:1px solid var(--border);background:var(--surface3);color:var(--text-dim)}
         .fr-chip{cursor:pointer;font-family:inherit}.fr-chip[aria-pressed="true"]{box-shadow:0 0 0 2px var(--accent)}
         .fr-badge{display:inline-block;padding:1px 7px;font-size:11px}
-        .fr-r-linked{--c:#22c55e}.fr-r-created{--c:#a78bfa}.fr-r-pages{--c:#60a5fa}.fr-r-text{--c:#22d3ee}.fr-r-separator{--c:#d6a77a}.fr-r-kept{--c:#9aa3b8}.fr-r-text_fallback{--c:#fb923c}.fr-r-skipped{--c:#eab308}.fr-r-dry_run{--c:#2dd4bf}.fr-r-extra{--c:#f472b6}.fr-r-deleted{--c:#f87171}.fr-r-delete_failed{--c:#e11d48}.fr-r-not_done{--c:#c084a0}.fr-r-failed{--c:#ef4444}.fr-r-attention{--c:#ff6b4a}.fr-r-form_added{--c:#a3e635}.fr-r-form_missing{--c:#fbbf24}.fr-r-author_changed{--c:#a3e635}.fr-r-translator_changed{--c:#4ade80}
+        .fr-r-linked{--c:#22c55e}.fr-r-created{--c:#a78bfa}.fr-r-pages{--c:#60a5fa}.fr-r-text{--c:#22d3ee}.fr-r-separator{--c:#d6a77a}.fr-r-kept{--c:#9aa3b8}.fr-r-text_fallback{--c:#fb923c}.fr-r-skipped{--c:#eab308}.fr-r-dry_run{--c:#2dd4bf}.fr-r-extra{--c:#f472b6}.fr-r-deleted{--c:#f87171}.fr-r-delete_failed{--c:#e11d48}.fr-r-not_done{--c:#c084a0}.fr-r-failed{--c:#ef4444}.fr-r-attention{--c:#ff6b4a}.fr-r-form_added{--c:#a3e635}.fr-r-form_missing{--c:#fbbf24}.fr-r-author_changed{--c:#a3e635}.fr-r-translator_changed{--c:#4ade80}.fr-r-title_changed{--c:#38bdf8}.fr-r-check_cards{--c:#eab308}
         .fr-chip[class*=fr-r-]:not(.fr-r-all),.fr-badge[class*=fr-r-]{color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);border-color:color-mix(in srgb,var(--c) 45%,transparent)}
         [data-theme="light"] .fr-chip[class*=fr-r-]:not(.fr-r-all),[data-theme="light"] .fr-badge[class*=fr-r-]{color:color-mix(in srgb,var(--c) 55%,#000)}
         .fr-r-add{--c:#22c55e}.fr-r-replace{--c:#f43f5e}.fr-r-check{--c:#eab308}
@@ -657,6 +657,7 @@
         .seg button.s-text[aria-pressed="true"]{background:#7a7f8f}
         .seg button.s-new[aria-pressed="true"]{background:#27ae60}
         /* селекты формы/языка нового произведения под строкой автора */
+        .pm-poem{display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:11.5px;line-height:1.4;color:var(--text)}label.pm-poem{cursor:pointer}.pm-poem input{margin:2px 0 0;flex:none}.pm-poem-why{display:block;color:var(--yellow)}.pm-poem-check{color:var(--yellow)}.pm-poem a{color:inherit;text-decoration:underline}
         .nw-fields{display:flex;gap:6px;margin-top:4px}
         .pm-langs{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center;font-size:11px;color:var(--text-dim)}.pm-langs span{grid-column:1/-1}.pm-langs .nw-select{grid-column:1}.pm-langs .nw-all{grid-column:2;grid-row:2}
         .pm-form{align-items:center;max-width:340px}.pm-form-label{font-size:11px;color:var(--yellow);white-space:nowrap}

@@ -183,7 +183,7 @@ def test_no_browser_in_premoderation_search():
     assert "init_browser" not in src
     assert "BrowserSession" not in src
     # unified boundary — HTTP-каскад
-    assert "_search_item_cascade" in src
+    assert "_search_item(" in src
     assert "searchwork" in src
 
 

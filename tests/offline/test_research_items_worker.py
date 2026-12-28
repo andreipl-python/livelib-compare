@@ -121,5 +121,5 @@ def test_error_in_one_item_does_not_stop_others(fake_http):
     holder, _ = _run(
         [{"idx": 0, "search_title": "FAIL"}, {"idx": 1, "search_title": "OK"}]
     )
-    assert holder["research_results"]["0"] == {"options": [], "best_match": None}
+    assert holder["research_results"]["0"] == {"options": [], "best_match": None, "poem": None}
     assert holder["research_results"]["1"]["best_match"] is not None

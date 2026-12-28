@@ -177,7 +177,7 @@ function renderPremodResults(){
         const chip=(cls,count,label)=>count?`<span class="chip chip-${cls}">${count} ${label}</span>`:'';
         const weakChip=nWeak?`<button type="button" class="chip chip-warn" data-action="premod-jump-doubtful" title="К следующей строке, требующей проверки" style="cursor:pointer">${nWeak} сомнительно ↓</button>`:'';
         sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
-            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('muted',nSvc,'служебных')+'</div>';
+            +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('ok',premodSearchResults.filter((r,i)=>premodRename(i)).length,'с дополнением названия')+chip('warn',premodSearchResults.filter((r,i)=>premodCheckCards(i).length).length,'проверить карточки')+chip('muted',nSvc,'служебных')+'</div>';
     }
     const changedCount=premodChangedRows.size;
     const batchBtn=document.getElementById('premod-batch-btn');
@@ -207,7 +207,7 @@ function renderPremodResults(){
             // решение архивариуса создать произведение при найденном совпадении —
             // осознанный риск дубля: предупреждаем, но не блокируем (выбор пользователя)
             result=`<div class="pm-best"><span class="pm-state pm-none">Создастся новое — но похожее есть на сайте:</span></div>`
-                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))}</div>`;
+                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))}</div>`+premodPoemHtml(i);
         }
         else if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
         else if(r.best_match&&r.options&&r.options.length){
@@ -350,6 +350,43 @@ function premodApplyForm(from){
 function premodFormToAdd(i){
     return premodFormMissing(premodSearchResults[i])?String((contentNormalizedItems[i]||{}).work_form||''):'';
 }
+/* Стихотворение (28.12.2026): в источнике «Юдифь («Какой мудрейшею...»)», а
+   карточка на сайте — одно название или одна первая строка. Название
+   дополняется в карточке; остальные карточки с одной первой строкой — на вид.
+   cards приходят из поиска, решение зависит от выбранного варианта */
+function premodPoem(i){
+    const r=premodSearchResults[i],p=r&&r.poem;
+    if(!p||r.is_separator||r.is_text)return null;
+    const best=r.is_new_work?null:r.best_match;
+    const me=best&&p.cards.find(c=>c.value===String(best.value));
+    const others=p.cards.filter(c=>c!==me);
+    const out={title:p.title,check:others.filter(c=>c.kind==='line'),from:'',why:''};
+    if(me&&(me.kind==='name'||me.kind==='line')){
+        out.from=me.title;
+        if(others.some(c=>c.kind==='full'))out.why='карточка с полным названием уже есть';
+        else if(others.some(c=>c.kind==='name'||c.kind==='namesake')||!p.complete)out.why='у автора несколько карточек с таким названием — проверьте, та ли это';
+        else if(premodIsDoubtful(r))out.why='совпадение не подтверждено';
+    }
+    // выбор архивариуса сильнее; сомнительное само не включается
+    out.on=!!out.from&&(r._rename==null?!out.why:r._rename);
+    return out;
+}
+function premodRename(i){
+    const p=premodPoem(i);
+    return p&&p.on?{from:p.from,to:p.title}:null;
+}
+function premodCheckCards(i){
+    const p=premodPoem(i);
+    return p?p.check.map(c=>({value:c.value,title:c.title})):[];
+}
+function premodPoemHtml(i){
+    const p=premodPoem(i);
+    if(!p)return '';
+    let h='';
+    if(p.from)h+=`<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${p.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">Дополнить название: ${escHtml(p.from)} → <b>${escHtml(p.title)}</b>${p.why?`<span class="pm-poem-why">${escHtml(p.why)}</span>`:''}</span></label>`;
+    p.check.forEach(c=>{h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span title="Эта карточка не изменится. Проверьте её на LiveLib">&#9888; Есть карточка только с первой строкой: <a href="https://www.livelib.ru/work/${encodeURIComponent(c.value)}" target="_blank">${escHtml(c.title)} &#8599;</a></span></div>`});
+    return h;
+}
 /* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
 function premodBestHtml(i){
     const r=premodSearchResults[i];
@@ -376,7 +413,7 @@ function premodBestHtml(i){
     if(r.options&&r.options.length>1)h+=`<button class="pm-opts-ico" data-action="premod-toggle-options" data-arg="${i}" title="Отвергнутые скорингом варианты (${r.options.length-1}) — показать для проверки" aria-label="Отвергнутые скорингом варианты (${r.options.length-1})">${LLC.ui.dt.icons.list}</button>`;
     // ручной выбор из отвергнутых вариантов обратим: возврат к «не найдено»
     if(r._manualPick)h+=`<button class="link-btn" data-action="premod-reset-pick" data-arg="${i}" title="Сбросить выбор — строка снова будет записана текстом">отменить выбор</button>`;
-    return h+'</div>'+premodFormHtml(i);
+    return h+'</div>'+premodFormHtml(i)+premodPoemHtml(i);
 }
 function initPremodDragDrop(){
     const tbody=document.querySelector('#premod-table tbody');
@@ -415,7 +452,9 @@ function premodChangeOption(idx,optIdx){
         r._confirmed=true;
         // запоминаем ручное происхождение выбора — для ссылки «отменить выбор»
         r._manualPick=!had;
-        if(!had){
+        // прежнее решение о названии относилось к другой карточке
+        r._rename=null;
+        if(!had||r.poem){
             // переход «не найдено → выбрано вручную»: меняется вся ячейка результата
             renderPremodResults();
             return;
@@ -644,7 +683,10 @@ function _doResearch(indices){
             search_title:premodSearchResults[i].search_title,
             score_title:ci.score_title||premodSearchResults[i].search_title,
             author:ci.author||'',
-            translator:ci.translator||''
+            translator:ci.translator||'',
+            title:ci.title||'',
+            // начало стихотворения, если строку не переписали вручную
+            search_alt:ci.search_alt&&ci.search_alt===ci.title?ci.search_alt:''
         };
     });
     // Mark rows as searching
@@ -667,6 +709,8 @@ function _doResearch(indices){
             premodSearchResults[idx].options=val.options||[];
             premodSearchResults[idx].best_match=val.best_match||null;
             premodSearchResults[idx].searched=true;
+            premodSearchResults[idx].poem=val.poem||null;
+            premodSearchResults[idx]._rename=null;
             premodChangedRows.delete(idx);
         }
         renderPremodResults();
@@ -709,6 +753,9 @@ function confirmPremodFill(){
     const noForm=premodSearchResults.filter(premodFormMissing).length;
     const addForm=premodSearchResults.filter((r,i)=>premodFormToAdd(i)).length;
     if(addForm)text+=`\nФорма будет добавлена в карточки произведений на LiveLib: ${addForm}.`;
+    const renames=premodSearchResults.filter((r,i)=>premodRename(i)).length;
+    if(renames)text+=`
+Название будет дополнено первой строкой: ${renames}.`;
     if(noForm>addForm)text+=`\nБез формы останутся: ${noForm-addForm}.`;
     const noOrig=premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length;
     if(noOrig)text+=`\nПереводы, у которых не выбран язык оригинала: ${noOrig}. На LiveLib он останется пустым.`;
@@ -718,7 +765,7 @@ function confirmPremodFill(){
 function doPremodFill(){
     // как и прямое заполнение — через merge preview с таблицей бейджей
     startFillMergePreview(premodBookUrl,contentNormalizedItems,
-        premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i)})));
+        premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i),rename:premodRename(i),check_cards:premodCheckCards(i)})));
 }
 
 // LLC-075 bindings: делегированные обработчики динамической разметки
@@ -728,6 +775,7 @@ LLC.bindings.register('premod-apply-translator-down',(e,el)=>{
     e.stopPropagation();
     applyTranslatorDown(contentNormalizedItems,premodSearchResults,parseInt(el.dataset.arg,10),renderPremodResults);
 });
+LLC.bindings.register('premod-set-rename',(e,el)=>{premodSearchResults[parseInt(el.dataset.arg,10)]._rename=el.checked;renderPremodResults()});
 LLC.bindings.register('premod-edit-pages',(e,el)=>premodEditPages(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-edit-author',(e,el)=>premodEditAuthor(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-apply-author-down',(e,el)=>{

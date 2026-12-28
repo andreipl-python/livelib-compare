@@ -52,7 +52,7 @@ def test_premod_results_contract_llc055():
     """
     premod = read("premod.js")
     assert "startFillMergePreview(premodBookUrl,contentNormalizedItems," in premod
-    assert "premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i)}))" in premod
+    assert "premodSearchResults.map((r,i)=>({...r,add_form:premodFormToAdd(i),rename:premodRename(i),check_cards:premodCheckCards(i)}))" in premod
     fill_merge = read("fill-merge.js")
     assert "body.premod_results = premodResults" in fill_merge
 

@@ -12,6 +12,7 @@ from typing import Any, List, Optional
 
 from config import RE_AUTHOR_URL, RE_BOOK_URL
 from livelib_compare.domain.normalization import WORK_FORM_LABELS
+from livelib_compare.domain.poem_titles import split_poem_title
 
 
 class ValidationError(Exception):
@@ -171,6 +172,17 @@ def enrich_items_with_premod(items, premod_results):
                         fi["_premod_unsure"] = True
                     if str(pr.get("add_form") or "") in WORK_FORM_LABELS:
                         fi["_add_form"] = str(pr["add_form"])
+                    rename = pr.get("rename")
+                    if isinstance(rename, dict) and split_poem_title(rename.get("to")):
+                        fi["_rename"] = {
+                            "from": str(rename.get("from") or ""), "to": str(rename["to"]).strip(),
+                        }
+                # карточки «только первая строка» — на вид архивариусу
+                fi["_check_cards"] = [
+                    {"title": str(c.get("title") or ""), "value": str(c["value"])}
+                    for c in pr.get("check_cards") or []
+                    if isinstance(c, dict) and str(c.get("value") or "").isdigit()
+                ]
                 if pr.get("rejected") and not pr.get("best_match"):
                     fi["_premod_rejected"] = True
                 if pr.get("searched") and not pr.get("best_match"):
@@ -184,6 +196,7 @@ def enrich_items_with_premod(items, premod_results):
             fi.pop("_premod_text", None)
             fi.pop("_premod_unsure", None)
             fi.pop("_add_form", None)
+            fi.pop("_rename", None)
             fi.pop("_force_text", None)
         if not fi.get("_premod_value") and not fi.get("_force_text"):
             wid = fi.get("work_id", "")

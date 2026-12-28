@@ -55,6 +55,7 @@ class FillReport:
         # пересохранение карточек произведений (язык, форма)
         self.authors_changed = 0
         self.translators_changed = 0
+        self.titles_changed = 0
         self.cards_saved = 0
         self.cards_total = 0
         # «Содержание проверено»: "" — не стояла, restored — возвращена, failed
@@ -102,6 +103,12 @@ class FillReport:
             "_started": False,
             "_add_form": item.get("_add_form", ""),
             "_form_work_id": str(item.get("_premod_value") or ""),
+            # полное название стихотворения для карточки, где его не хватает
+            "_rename": (item.get("_rename") or {}).get("to", ""),
+            "check_cards": [
+                {"title": c["title"], "url": WORK_URL % c["value"]}
+                for c in item.get("_check_cards") or []
+            ],
             "_lang": item.get("work_lang") or guess_work_lang(item.get("author"), title),
             "_translated": bool((item.get("translator") or "").strip()),
             "_original": item.get("orig_lang") or "",
@@ -210,9 +217,12 @@ class FillReport:
                     and translator_decision(row["_translator_site"], row["_translator"], False) == "update"
                 )
             )
+            # название дополняется только тому произведению, чью карточку
+            # архивариус видел при проверке
+            rename = row["_rename"] if work_id == row["_form_work_id"] else ""
             manual = (
                 row["_lang_manual"] or row["_original_manual"]
-                or need_author or need_translator
+                or need_author or need_translator or bool(rename)
             )
             if (
                 result in ("kept", "pages") and work_id in saved_before
@@ -228,7 +238,7 @@ class FillReport:
                 "force_lang": row["_lang_manual"], "force_original": row["_original_manual"],
                 "author": row["_author"], "force_author": need_author,
                 "translator": row["_translator"], "check_translator": bool(row["_translator"]),
-                "translator_manual": row["_translator_manual"],
+                "translator_manual": row["_translator_manual"], "rename": rename,
             })
         self.cards_total = len(targets)
         return targets
@@ -263,6 +273,15 @@ class FillReport:
                 f"{outcome.get('translator_old') or '—'}",
                 attention=True,
             )
+        title_status = outcome.get("title_status", "")
+        if title_status == "replaced":
+            self.titles_changed += 1
+            row["title_changed"] = True
+        elif title_status == "conflict":
+            self.note(
+                idx, f"название не изменено: на сайте уже другое — {outcome.get('title_old') or '—'}",
+                attention=True,
+            )
         if outcome["status"] == "saved":
             self.cards_saved += 1
             if not outcome["original"]:
@@ -273,11 +292,16 @@ class FillReport:
         elif outcome["status"] == "failed":
             what = ["язык"] + ["форма"] * bool(row["_add_form"])
             what += ["переводчик"] * (tr_status == "failed")
+            what += ["название"] * (title_status == "failed")
             verb = "не сохранены" if len(what) > 1 else "не сохранён"
             self.note(idx, f"{', '.join(what)} {verb}: {outcome['detail']}", attention=True)
         # автор правится на отдельной странице и меняется даже при сбое карточки
         for text in outcome.get("changes", ()):
             self.note(idx, text)
+
+    def check_cards(self):
+        """[(строка источника, карточка)] — записаны одной первой строкой."""
+        return [(row["source"], card) for row in self._rows for card in row["check_cards"]]
 
     def has_activity(self):
         """Дошло ли дело до строк: иначе сверять с сайтом нечего."""
@@ -483,6 +507,8 @@ class FillReport:
             "forms_missing": sum(1 for row in rows if row["form_missing"]) if active else 0,
             "authors_changed": self.authors_changed,
             "translators_changed": self.translators_changed,
+            "titles_changed": self.titles_changed,
+            "check_cards": len(self.check_cards()),
             "content_check": self.content_check,
             "cards_saved": self.cards_saved,
             "cards_total": self.cards_total,

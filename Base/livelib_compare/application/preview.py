@@ -236,6 +236,9 @@ def build_fill_badge_rows(plan):
             # на сайте написание совпадает — сверка заведомо ничего не найдёт
             "author_check": _author_check(item, row),
             "translator_check": _translator_check(item, row),
+            # на сайте может стоять другое произведение — тогда не трогаем
+            "rename": None if _is_linked_elsewhere(item, row) else item.flags.get("_rename"),
+            "check_cards": item.flags.get("_check_cards") or [],
             "title_differs": bool(row) and (
                 normalize_title_for_match(item.search_title) != normalize_title_for_match(row.title)
             ),
