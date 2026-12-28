@@ -421,7 +421,7 @@ REGISTRY = {
         key='content_edit.work_edit_form',
         description='Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением языка и формы',
         risk='high',
-        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form"}]),
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "#edit-form"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "#edit-form"}]),
     ),
     'content_edit.work_edit_save_button': SelectorEntry(
         key='content_edit.work_edit_save_button',

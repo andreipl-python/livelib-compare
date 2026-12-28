@@ -788,9 +788,14 @@ class ContentEditor:
             # «Н.С. Гумилев (Николай Гумилёв)» → display «Н.С. Гумилев»,
             # real «Николай Гумилёв»; без скобок display — весь текст
             m = re.match(r"^(.*?)\s*\(([^()]*)\)\s*$", r["name"])
-            if m and m.group(1).strip():
-                r["display"] = m.group(1).strip()
+            if m and m.group(2).strip():
+                # «(Николай Гумилёв)» — имя на языке издания пустое: такую
+                # запись сервер добавляет сам при создании произведения.
+                # Показывается каноническое имя. Без этого фамилия читалась
+                # как «гумилёв)», и каждое новое произведение получало
+                # ложное «другие авторы» (28.12.2026)
                 r["real"] = m.group(2).strip()
+                r["display"] = m.group(1).strip() or r["real"]
             else:
                 r["display"] = r["name"]
                 r["real"] = ""
@@ -808,12 +813,14 @@ class ContentEditor:
         произведение) не трогаются — эскалация `multi`. Добавление всегда
         идёт до удаления, чтобы произведение не осталось без автора.
 
-        Возвращает dict: status (same|replaced|not_found|multi|dry_run|failed),
-        old — прежние отображаемые имена через «; », detail.
+        Возвращает dict: status
+        (same|cleaned|replaced|not_found|multi|dry_run|failed), old — прежние
+        написания, отличные от заданного, через «; », detail. cleaned — видимое
+        имя уже было верным, убрана только лишняя запись.
         """
         result = {"status": "failed", "old": "", "detail": ""}
         want_key = self._norm_author_name(want)
-        want_surname = want_key.split()[-1] if want_key else ""
+        want_surname = want_key.split()[-1].replace("э", "е") if want_key else ""
 
         def is_target(row):
             # целевая строка — «для всей связки» с заданным ВИДИМЫМ написанием:
@@ -827,7 +834,8 @@ class ContentEditor:
             # 27.12.2026: фамилия по отображаемому тексту давала «гумилёв)»
             # со скобкой и ложную эскалацию multi — ничего не менялось
             base = self._norm_author_name(row["real"] or row["display"])
-            return base.split()[-1] if base else ""
+            # э/е — варианты транслитерации: «Бредбери» и «Брэдбери»
+            return base.split()[-1].replace("э", "е") if base else ""
 
         try:
             page.goto(
@@ -836,13 +844,29 @@ class ContentEditor:
             )
             page.wait_for_selector("#input-search-book", timeout=15000)
             rows = self._read_setauthors(page)
-            result["old"] = "; ".join(r["name"] for r in rows)
+            from livelib_compare.domain.matching import normalize_author_exact
+
+            exact_want = normalize_author_exact(want)
+            result["old"] = "; ".join(dict.fromkeys(
+                r["display"] for r in rows
+                if normalize_author_exact(r["display"]) != exact_want
+            ))
             if len(rows) == 1 and is_target(rows[0]):
                 result["status"] = "same"
                 return result
-            if any(row_surname(r) and row_surname(r) != want_surname for r in rows):
+            # тот же номер записи — тот же человек, как бы ни было записано имя
+            own_ids = {r["id"] for r in rows if row_surname(r) == want_surname}
+            foreign = [
+                r["display"] for r in rows
+                if row_surname(r) and row_surname(r) != want_surname
+                and not (r["id"] and r["id"] in own_ids)
+            ]
+            if foreign:
                 result["status"] = "multi"
-                result["detail"] = "у произведения авторы с другими фамилиями"
+                result["detail"] = (
+                    "на сайте указаны и другие авторы: "
+                    + ", ".join(dict.fromkeys(foreign)) + " — проверьте вручную"
+                )
                 return result
 
             if not any(is_target(r) for r in rows):
@@ -941,10 +965,9 @@ class ContentEditor:
                 page.wait_for_timeout(800)
             final = self._read_setauthors(page)
             if len(final) == 1 and is_target(final[0]):
-                result["status"] = "replaced"
+                result["status"] = "replaced" if result["old"] else "cleaned"
             elif any(is_target(r) for r in final):
-                result["status"] = "replaced"
-                result["detail"] = "целевая строка есть, но остались лишние"
+                result["detail"] = "нужная запись есть, но лишние не удалились"
             else:
                 result["detail"] = "после удаления целевая строка потеряна"
         except Exception as e:
@@ -974,8 +997,9 @@ class ContentEditor:
         Возвращает dict: status (saved|dry_run|failed), detail, lang, original —
         подписи языков, form_status (""|added|exists), form — подпись формы,
         changes — что в языках стоит отметить в отчёте, author_status
-        (""|same|replaced|created|multi|dry_run|failed), author_old,
-        translator_status (""|same|replaced|conflict|multi), translator_old.
+        (""|same|cleaned|replaced|not_found|multi|dry_run|failed), author_old,
+        translator_status (""|same|replaced|conflict|multi|dry_run|failed),
+        translator_old, forbidden — правка карточки запрещена сайтом.
         Работает в отдельной вкладке, страница содержания остаётся на месте.
         """
         url = f"https://www.livelib.ru/work/edit/{work_id}"
@@ -994,7 +1018,10 @@ class ContentEditor:
         result = {"status": "failed", "detail": "", "lang": "", "original": "",
                   "form_status": "", "form": "", "changes": [],
                   "author_status": "", "author_old": "",
-                  "translator_status": "", "translator_old": ""}
+                  # failed, пока сохранение не подтверждено: иначе сбой карточки
+                  # попадал в журнал и счётчик как состоявшаяся замена
+                  "translator_status": "failed" if force_translator and translator.strip() else "",
+                  "translator_old": "", "forbidden": False}
         page = self.ctx.new_page()
 
         def _on_dialog(dialog):
@@ -1037,13 +1064,11 @@ class ContentEditor:
                     result["translator_status"] = "same"
                 elif not cur_tr:
                     tr_write = want_tr
-                    result["translator_status"] = "replaced"
                 elif "," in cur_tr or ";" in cur_tr:
                     result["translator_status"] = "multi"
                     result["translator_old"] = cur_tr
                 elif same_person_spelling(cur_tr, want_tr):
                     tr_write = want_tr
-                    result["translator_status"] = "replaced"
                     result["translator_old"] = cur_tr
                 else:
                     result["translator_status"] = "conflict"
@@ -1072,6 +1097,8 @@ class ContentEditor:
             if dry_run:
                 _describe(page.evaluate(read_js, names))
                 result["status"] = "dry_run"
+                if tr_write:
+                    result["translator_status"] = "dry_run"
                 return result
             with page.expect_navigation(wait_until="domcontentloaded", timeout=45000) as nav:
                 page.locator("#edit-form input[type='submit']").first.click()
@@ -1094,12 +1121,13 @@ class ContentEditor:
                 result["form_status"] = "added"
                 result["form"] = after["genre"][1].strip()
             _describe(after)
-            for key, name in (("lang", "язык"), ("original", "язык оригинала")):
+            for key, name in (("lang", "язык произведения"), ("original", "язык оригинала")):
                 if before[key][0] and before[key][0] != wanted[key]:
                     result["changes"].append(
                         f"{name} изменён: {before[key][1].strip()} → {result[key]}"
                     )
             if tr_write:
+                result["translator_status"] = "replaced"
                 old_tr = " ".join(before["translators"].split())
                 result["changes"].append(
                     f"переводчик изменён: {old_tr or '—'} → {tr_write}"
@@ -1122,6 +1150,7 @@ class ContentEditor:
                             "редактирование этого произведения запрещено "
                             "модерацией сайта — изменить нельзя"
                         )
+                        result["forbidden"] = True
                 except Exception:
                     pass
             result["detail"] = detail[:150]

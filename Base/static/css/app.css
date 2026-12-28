@@ -658,7 +658,7 @@
         .seg button.s-new[aria-pressed="true"]{background:#27ae60}
         /* селекты формы/языка нового произведения под строкой автора */
         .nw-fields{display:flex;gap:6px;margin-top:4px}
-        .pm-langs{display:grid;grid-template-columns:auto 1fr auto;align-items:center;font-size:11px;color:var(--text-dim)}.pm-langs span{text-align:right}.pm-langs .nw-select{grid-column:2}.pm-langs .nw-all{grid-column:3;grid-row:1}
+        .pm-langs{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center;font-size:11px;color:var(--text-dim)}.pm-langs span{grid-column:1/-1}.pm-langs .nw-select{grid-column:1}.pm-langs .nw-all{grid-column:2;grid-row:2}
         .pm-form{align-items:center;max-width:340px}.pm-form-label{font-size:11px;color:var(--yellow);white-space:nowrap}
         .nw-create-as{font-size:10px;color:var(--text-dim);margin-top:3px;line-height:1.3;word-break:break-word}
         .nw-create-bad{color:#eab308;font-weight:600}

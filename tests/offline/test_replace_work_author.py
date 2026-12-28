@@ -228,3 +228,34 @@ def test_edition_override_is_not_foreign_author():
     r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
     assert r["status"] != "multi"
 
+
+def test_new_work_with_empty_edition_name_is_cleaned_not_multi():
+    # живая разметка нового произведения 1018956805 (28.12.2026): сервер сам
+    # добавляет запись с пустым именем на языке издания — «(Николай Гумилёв)»
+    page = FakePage([
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
+        {"id": "179873", "scope": "edition", "name": "(Николай Гумилёв)"},
+    ])
+    r = editor_no_init().replace_work_author(page, 1018956805, "Николай Гумилёв")
+    assert r["status"] == "cleaned"
+    assert r["old"] == ""
+    assert [x["scope"] for x in page.rows] == ["book"]
+
+
+def test_foreign_author_is_named_in_detail():
+    page = FakePage([
+        {"id": "179873", "scope": "book", "name": "Николай Гумилёв"},
+        {"id": "500", "scope": "book", "name": "Анна Ахматова"},
+    ])
+    r = editor_no_init().replace_work_author(page, 555, "Николай Гумилёв")
+    assert "Анна Ахматова" in r["detail"] and "Гумилёв" not in r["detail"]
+
+
+def test_transliterated_surname_is_not_foreign():
+    page = FakePage(
+        [{"id": "900", "scope": "book", "name": "Рей Бредбери"}],
+        catalog={"Рэй Брэдбери": "15152"},
+    )
+    r = editor_no_init().replace_work_author(page, 555, "Рэй Брэдбери")
+    assert r["status"] == "replaced"
+    assert r["old"] == "Рей Бредбери"

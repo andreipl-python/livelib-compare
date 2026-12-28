@@ -82,6 +82,44 @@ def _read_saved_rows(editor, log_queue):
 _CARD_FAILURES_LIMIT = 3
 
 
+def _people_outcome(target, outcome):
+    """Итог сверки автора и переводчика для строки журнала; пусто — всё совпало."""
+    parts = []
+    status = outcome.get("author_status", "")
+    if status == "replaced":
+        parts.append(f"автор изменён: {outcome.get('author_old') or '—'} → {target['author']}")
+    elif status == "cleaned":
+        parts.append("убрана лишняя запись автора")
+    elif status in ("not_found", "multi", "failed"):
+        parts.append(f"[!] автор не изменён: {outcome.get('author_detail') or 'ошибка'}")
+    status, old = outcome.get("translator_status", ""), outcome.get("translator_old") or "—"
+    if status == "replaced":
+        parts.append(f"переводчик изменён: {old} → {target['translator']}")
+    elif status == "conflict":
+        parts.append(f"[!] переводчик не изменён: на сайте другой — {old}")
+    elif status == "multi":
+        parts.append(f"[!] переводчик не изменён: на сайте их несколько — {old}")
+    elif status == "failed":
+        parts.append("[!] переводчик не изменён: карточка не сохранилась")
+    return "".join(f"; {part}" for part in parts)
+
+
+def _log_people_checks(badge_rows, log_queue):
+    """Какие сверки автора и переводчика предстоят — в журнал построения плана."""
+    authors = sum(1 for r in badge_rows if r.get("author_check"))
+    checks = [(r, r["translator_check"]) for r in badge_rows if r.get("translator_check")]
+    if authors:
+        log_queue.put(f"[*] Сверка автора при заполнении: {authors}")
+    if checks:
+        log_queue.put(f"[*] Сверка переводчика при заполнении: {len(checks)}")
+    for r, check in checks:
+        if check["status"] in ("conflict", "multi"):
+            log_queue.put(
+                f"[!] {r['source_title'][:60]}: на сайте переводчик {check['site']}, "
+                f"в списке {check['want']} — не изменится, проверьте привязку"
+            )
+
+
 def _save_work_cards(editor, report, log_queue, cancel_event):
     """Пересохраняет карточки произведений книги с языком (и формой).
 
@@ -99,8 +137,10 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
     )
     if not targets:
         return
-    log_queue.put("\n[*] Пересохраняю карточки произведений (язык, форма, автор)...")
-    log_queue.put(f"[phase:cards] Карточки произведений: язык, форма, автор — {len(targets)}")
+    log_queue.put("\n[*] Пересохраняю карточки произведений (язык, форма, автор, переводчик)...")
+    log_queue.put(
+        f"[phase:cards] Карточки произведений: язык, форма, автор, переводчик — {len(targets)}"
+    )
     failures = 0
     for n, t in enumerate(targets, 1):
         if cancel_event.is_set():
@@ -126,13 +166,19 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
                 )
             except Exception as e:
                 outcome = {"status": "failed", "detail": str(e)[:150]}
-            failures = failures + 1 if outcome["status"] == "failed" else 0
+            # запрет правки — свойство произведения, а не сбой: три таких
+            # подряд не должны останавливать остальные карточки
+            if not outcome.get("forbidden"):
+                failures = failures + 1 if outcome["status"] == "failed" else 0
         outcome = {"form_status": "", "form": "", "lang": "", "original": "",
                    "changes": [], "translator_status": "", "translator_old": "",
                    **outcome}
         report.card_done(t["idx"], outcome)
         if outcome["status"] == "failed":
-            log_queue.put(f"[{n}/{len(targets)}] [!] {t['title'][:60]}: {outcome['detail']}")
+            log_queue.put(
+                f"[{n}/{len(targets)}] [!] {t['title'][:60]}: {outcome['detail']}"
+                + _people_outcome(t, outcome)
+            )
             continue
         # без языка оригинала карточка не закончена: в следующий раз — снова
         if outcome["status"] == "saved" and outcome["original"]:
@@ -140,38 +186,12 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         form = {"added": "; форма добавлена: ", "exists": "; форма уже указана: "}.get(
             outcome["form_status"], ""
         )
-        # авторский итог — в ту же строку: замена происходит в этом же
-        # сохранении, и журнал обязан показывать её честно, а не только
-        # язык; same молчит — написание совпадало, работы не было
-        author = ""
-        ar_status = outcome.get("author_status", "")
-        if ar_status == "replaced":
-            author = f"; автор изменён: {outcome.get('author_old') or '—'} → {t['author']}"
-        elif ar_status == "not_found":
-            author = "; [!] автор не изменён: запись не найдена в каталоге"
-        elif ar_status == "multi":
-            author = "; [!] автор не изменён: у произведения другие авторы"
-        elif ar_status == "failed":
-            author = f"; [!] автор не изменён: {outcome.get('author_detail', 'ошибка')[:80]}"
-        tr_status = outcome.get("translator_status", "")
-        if tr_status == "replaced":
-            author += (
-                f"; переводчик изменён: {outcome.get('translator_old') or '—'}"
-                f" → {t.get('translator', '')}"
-            )
-        elif tr_status == "conflict":
-            author += (
-                f"; [!] переводчик на сайте другой:"
-                f" {outcome.get('translator_old') or '—'} — не изменён"
-            )
-        elif tr_status == "multi":
-            author += "; [!] переводчик не изменён: на сайте их несколько"
         log_queue.put(
             f"[{n}/{len(targets)}] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
-            f"{t['title'][:60]} — язык: {outcome['lang'] or '—'}, "
-            f"оригинал: {outcome['original'] or 'не указан (перевод)'}"
+            f"{t['title'][:60]} — язык произведения: {outcome['lang'] or '—'}, "
+            f"язык оригинала: {outcome['original'] or 'не указан (перевод)'}"
             + (form + outcome["form"] if form else "")
-            + author
+            + _people_outcome(t, outcome)
         )
     log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
@@ -2063,6 +2083,7 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fr
         preview["warnings"] = []
         result_holder["fill_preview"] = preview
         log_queue.put(f"[+] План построен без чтения сайта: {len(preview['badge_rows'])} строк")
+        _log_people_checks(preview["badge_rows"], log_queue)
         log_queue.put("__DONE__")
         return
 
@@ -2107,6 +2128,7 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fr
 
         result_holder["fill_preview"] = preview
         log_queue.put(f"[+] План построен: {len(preview['badge_rows'])} строк в предпросмотре")
+        _log_people_checks(preview["badge_rows"], log_queue)
         log_queue.put("__DONE__")
 
     except Exception as e:

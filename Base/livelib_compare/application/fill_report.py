@@ -233,10 +233,7 @@ class FillReport:
             self.authors_changed += 1
             row["author_changed"] = True
         elif author_status in ("not_found", "multi", "failed"):
-            detail = outcome.get("author_detail") or {
-                "not_found": "авторская запись не найдена в каталоге",
-                "multi": "у произведения другие авторы — проверьте вручную",
-            }.get(author_status, "")
+            detail = outcome.get("author_detail") or "причина — в журнале"
             self.note(idx, f"автор не изменён: {detail}", attention=True)
         tr_status = outcome.get("translator_status", "")
         if tr_status == "replaced":
@@ -252,7 +249,8 @@ class FillReport:
         elif tr_status == "multi":
             self.note(
                 idx,
-                "переводчик не изменён: на сайте указано несколько переводчиков",
+                "переводчик не изменён: на сайте указано несколько переводчиков — "
+                f"{outcome.get('translator_old') or '—'}",
                 attention=True,
             )
         if outcome["status"] == "saved":
@@ -260,13 +258,16 @@ class FillReport:
             if not outcome["original"]:
                 self.originals_missing += 1
                 self.note(idx, "перевод: язык оригинала не указан")
-            for text in outcome["changes"]:
-                self.note(idx, text)
         elif outcome["status"] == "dry_run":
             self.cards_total -= 1  # тестовый режим: сохранять и не собирались
         elif outcome["status"] == "failed":
-            what = "язык и форма не сохранены" if row["_add_form"] else "язык не сохранён"
-            self.note(idx, f"{what}: {outcome['detail']}", attention=True)
+            what = ["язык"] + ["форма"] * bool(row["_add_form"])
+            what += ["переводчик"] * (tr_status == "failed")
+            verb = "не сохранены" if len(what) > 1 else "не сохранён"
+            self.note(idx, f"{', '.join(what)} {verb}: {outcome['detail']}", attention=True)
+        # автор правится на отдельной странице и меняется даже при сбое карточки
+        for text in outcome.get("changes", ()):
+            self.note(idx, text)
 
     def has_activity(self):
         """Дошло ли дело до строк: иначе сверять с сайтом нечего."""

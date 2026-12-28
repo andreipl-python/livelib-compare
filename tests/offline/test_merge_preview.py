@@ -214,3 +214,39 @@ def test_author_check_absent_for_text_rows():
               "_author_touched": True, "is_text": True, "pages": "518"}]
     br = build_fill_badge_rows(plan_smart_merge(items, rows))
     assert br[0]["author_check"] == ""
+
+
+def _translator_check(text="", row_wid="10", **over):
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    rows = [{"content_id": "1", "title": "Улыбка", "work_id": row_wid, "pages": "",
+             "author": "Рэй Брэдбери", "is_section": False, "position": 1}]
+    item = {"search_title": "Улыбка", "title": "Улыбка", "translator": "Лев Жданов",
+            "_translator_touched": True, "_premod_value": "10", "_premod_text": text, **over}
+    return build_fill_badge_rows(plan_smart_merge([item], rows))[0]["translator_check"]
+
+
+@pytest.mark.parametrize("text, site, status", [
+    ("Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ", "Л. Жданов", "update"),
+    ("Рэй Брэдбери. «Улыбка», рассказ", "", "update"),
+    ("Рэй Брэдбери. «Улыбка», Н. Галь , рассказ", "Н. Галь", "conflict"),
+    ("Рэй Брэдбери. «Улыбка», Л. Жданов, Н. Галь , рассказ", "Л. Жданов, Н. Галь", "multi"),
+    ("", "", "unknown"),
+])
+def test_translator_check_statuses(text, site, status):
+    assert _translator_check(text) == {"want": "Лев Жданов", "site": site, "status": status}
+
+
+def test_translator_check_absent_when_nothing_to_check():
+    same = "Рэй Брэдбери. «Улыбка», Лев Жданов , рассказ"
+    other = "Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"
+    assert _translator_check(same) == {}
+    assert _translator_check(other, _translator_touched=False) == {}
+    assert _translator_check(other, is_new_work=True) == {}
+    assert _translator_check(other, is_text=True) == {}
+
+
+def test_translator_check_ignores_option_of_another_work():
+    # на сайте привязано другое произведение: чей там переводчик, неизвестно
+    text = "Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"
+    assert _translator_check(text, row_wid="99")["status"] == "unknown"

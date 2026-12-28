@@ -300,10 +300,11 @@ function premodLangsHtml(i){
     if(!premodIsTranslated(i))return '';
     const ci=contentNormalizedItems[i];
     const langs=WORK_LANGS.map(([v,l])=>`<option value="${v}"${v===(ci.work_lang||'ru')?' selected':''}>${l}</option>`).join('');
-    return `<div class="nw-fields pm-langs" data-action="noop" title="Язык оригинала и язык перевода запишутся в карточку произведения на LiveLib"><span class="${ci.orig_lang?'':'pm-form-label'}" style="white-space:nowrap">Перевод: с</span>`
+    return `<div class="nw-fields pm-langs" data-action="noop" title="Язык произведения и язык оригинала запишутся в карточку произведения на LiveLib">`
+        // у нового произведения его язык выбирается строкой выше, рядом с формой
+        +(premodSearchResults[i].is_new_work?'':`<span>Язык произведения</span><select class="nw-select" aria-label="Язык произведения" data-action-change="premod-set-lang" data-arg="${i}">${langs}</select>`)
+        +`<span class="${ci.orig_lang?'':'pm-form-label'}">Язык оригинала</span>`
         +`<select class="nw-select" aria-label="Язык оригинала" data-action-change="premod-set-orig" data-arg="${i}">${premodOrigOptions(ci.orig_lang||'')}</select>`
-        // у нового произведения язык выбирается рядом с формой
-        +(premodSearchResults[i].is_new_work?'':`<span>на</span><select class="nw-select" aria-label="Язык перевода" data-action-change="premod-set-lang" data-arg="${i}">${langs}</select>`)
         +`<button class="nw-all" data-action="premod-apply-langs" data-arg="${i}" title="Применить эти языки ко всем переводам ниже, включая эту строку" aria-label="Применить эти языки ко всем переводам ниже">${LLC.ui.dt.icons.applyAll}</button></div>`;
 }
 function premodSetOrig(i,el){

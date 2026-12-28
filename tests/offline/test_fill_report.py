@@ -599,3 +599,39 @@ def test_card_done_author_replaced_marks_row_flag():
     assert payload["rows"][0]["author_changed"] is True
     assert payload["authors_changed"] == 1
 
+
+def test_forbidden_cards_do_not_stop_the_rest(fill):
+    # запрет правки модерацией — норма, а не сбой: остальные карточки идут дальше
+    rows = [_row(str(i), f"Пьеса {i}", str(550 + i)) for i in range(1, 7)]
+    editor = SiteEditor(rows)
+    calls = []
+    editor.update_work_card = lambda work_id, **kw: calls.append(work_id) or {
+        "status": "failed", "detail": "запрещено", "forbidden": True,
+    }
+    fill(editor, [_item(r["title"], work_id=r["work_id"]) for r in rows])
+    assert len(calls) == 6
+
+
+def test_failed_card_keeps_author_change_and_does_not_count_translator():
+    rep = _report_with_translator("Лев Жданов")
+    rep.card_done(0, {
+        "status": "failed", "detail": "запрещено", "form_status": "", "form": "",
+        "original": "", "author_status": "replaced", "translator_status": "failed",
+        "changes": ["автор изменён: Рей Бредбери → Рэй Брэдбери"],
+    })
+    note = rep.build()["rows"][0]["note"]
+    assert rep.translators_changed == 0
+    assert "язык, переводчик не сохранены: запрещено" in note
+    assert "автор изменён: Рей Бредбери" in note
+
+
+def test_people_outcome_wording():
+    target = {"author": "Рэй Брэдбери", "translator": "Лев Жданов"}
+    text = content_workflows._people_outcome
+    assert text(target, {"author_status": "same", "translator_status": "same"}) == ""
+    assert text(target, {"author_status": "cleaned"}) == "; убрана лишняя запись автора"
+    assert text(target, {
+        "author_status": "replaced", "author_old": "Рей Бредбери",
+        "translator_status": "conflict", "translator_old": "Н. Галь",
+    }) == ("; автор изменён: Рей Бредбери → Рэй Брэдбери"
+           "; [!] переводчик не изменён: на сайте другой — Н. Галь")

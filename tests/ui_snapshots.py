@@ -125,7 +125,10 @@ def _merge_preview():
              item("Дитя Аллаха", _premod_value="21", _premod_text="Николай Гумилёв. «Дитя Аллаха», пьеса"),
              item("Красота Морни", is_new_work=True, work_form="7", work_lang="ru"), item("Заметки", is_text=True), item("Шквал"),
              item("Жизнь Будды", is_new_work=True), item("Зеленый тюльпан", _premod_value="22", _premod_text="Николай Гумилёв. «Зеленый тюльпан»", pages="307-309"),
-             item("Новая пьеса", is_new_work=True, work_form="7", work_lang="ru"), item("Указатель", is_text=True), item("ПРИЛОЖЕНИЯ", is_separator=True)]
+             item("Новая пьеса", is_new_work=True, work_form="7", work_lang="ru"), item("Указатель", is_text=True),
+             item("Улыбка", translator="Лев Жданов", _translator_touched=True, _premod_value="23", _premod_text="Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"),
+             item("Земляничное окошко", translator="Лев Жданов", _translator_touched=True, _premod_value="24", _premod_text="Рэй Брэдбери. «Земляничное окошко», Н. Галь , рассказ"),
+             item("ПРИЛОЖЕНИЯ", is_separator=True)]
     return dict(existing_count=len(rows), badge_rows=build_fill_badge_rows(plan_smart_merge(items, rows)))
 
 

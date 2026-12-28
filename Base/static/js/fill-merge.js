@@ -77,13 +77,34 @@ function _fmNewWork(r) {
     return [
         r.source_author ? 'автор ' + r.source_author : 'автор книги',
         name(WORK_FORMS, r.work_form) || 'форма не указана',
-        name(WORK_LANGS, r.work_lang),
-        r.orig_lang && 'оригинал: ' + r.orig_lang
+        'язык произведения: ' + (name(WORK_LANGS, r.work_lang) || 'не указан'),
+        r.orig_lang && 'язык оригинала: ' + r.orig_lang
     ].filter(Boolean).join(' · ');
 }
 
 function _fmChanges(r) {
-    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check;
+    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check
+        || ['update', 'unknown'].includes(_fmTranslator(r).status);
+}
+
+function _fmTranslator(r) {
+    return r.translator_check || {};
+}
+
+// строка требует взгляда: сомнительное сопоставление или другой переводчик на сайте
+function _fmNeedsCheck(r) {
+    return (FILL_MERGE_OUTCOMES[r.outcome] || {}).cls === 'check' || ['conflict', 'multi'].includes(_fmTranslator(r).status);
+}
+
+function _fmTranslatorHtml(r) {
+    const t = _fmTranslator(r);
+    if (!t.status) return '';
+    if (t.status === 'conflict' || t.status === 'multi') {
+        const text = t.status === 'multi' ? 'на сайте несколько переводчиков: ' : 'на сайте другой переводчик: ';
+        return ' <span class="fr-badge fr-r-check" title="Переводчик в карточке не изменится. Проверьте, то ли произведение выбрано: у вас указан ' + _fmEsc(t.want) + '">' + text + _fmEsc(t.site) + '</span>';
+    }
+    return ' <span class="fr-badge fr-r-translator_changed" title="Переводчик сверится с карточкой произведения на LiveLib. Изменится только написание имени того же человека">переводчик: '
+        + (t.site ? _fmEsc(t.site) + ' → ' : '') + _fmEsc(t.want) + '</span>';
 }
 
 function _fmRowHtml(r) {
@@ -97,13 +118,14 @@ function _fmRowHtml(r) {
         : '<span class="fr-sub">нет</span>';
     const note = o.text(r);
     const d = FILL_MERGE_DECISIONS[r.outcome];
-    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (o.cls === 'check' ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '');
+    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (_fmNeedsCheck(r) ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '') + (_fmTranslator(r).status ? ' translator' : '');
     return '<tr data-tags="' + tags + '"><td class="fr-num">' + (r.src_index !== null ? r.src_index + 1 : '') + '</td>'
         + '<td>' + (r.kind === 'extra' ? '<span class="fr-sub">нет</span>' : _fmEsc(r.source_title) + pages(r.source_pages)) + '</td>'
         + '<td>' + site + '</td>'
         + '<td><span class="fr-badge fr-r-' + o.cls + '">' + (r.add_form && r.outcome === 'keep' ? 'Строка без изменений' : o.label) + '</span>'
         + (r.add_form ? ' <span class="fr-badge fr-r-form_added" title="Форма будет записана в карточку произведения на LiveLib">+ форма: ' + _fmEsc(r.add_form) + '</span>' : '')
         + (r.author_check ? ' <span class="fr-badge fr-r-form_added" title="Написание автора сверится с карточкой произведения на LiveLib; при расхождении лишние строки авторов будут удалены, а заданная запись останется одна «для всей связки»">автор: ' + _fmEsc(r.author_check) + '</span>' : '')
+        + _fmTranslatorHtml(r)
         + (note ? '<div class="fr-sub">' + _fmEsc(note) + '</div>' : '')
         + (d ? '<label class="fm-check"><input type="checkbox" class="fm-dec" data-outcome="' + r.outcome + '" data-kind="' + d.kind + '" data-cid="' + _fmEsc(r.content_id) + '"' + (d.checked ? ' checked' : '') + '> ' + d.label + '</label>' : '')
         + '</td></tr>';
@@ -122,14 +144,14 @@ function showFillMergeOverlay() {
     const rows = preview.badge_rows || [];
     const count = f => rows.filter(f).length;
     const existing = preview.existing_count || 0;
-    const changes = count(_fmChanges), checks = count(r => (FILL_MERGE_OUTCOMES[r.outcome] || {}).cls === 'check');
-    const forms = count(r => r.add_form), authors = count(r => r.author_check), extra = count(r => r.outcome === 'extra'), replaced = count(r => r.outcome === 'convert_new');
+    const changes = count(_fmChanges), checks = count(_fmNeedsCheck);
+    const forms = count(r => r.add_form), authors = count(r => r.author_check), translators = count(r => _fmTranslator(r).status), extra = count(r => r.outcome === 'extra'), replaced = count(r => r.outcome === 'convert_new');
     const added = count(r => r.outcome.startsWith('add_'));
     const toggles = k => '<button class="link-btn" data-fm-all="' + k + '" data-on="1">отметить все</button><button class="link-btn" data-fm-all="' + k + '" data-on="">снять все</button>';
 
     let html = '<div class="fm-title">Что изменится в книге</div>'
         + '<div class="fm-sub">В книге на сайте уже есть содержание, пунктов: ' + existing + '. В вашем списке: ' + (rows.length - extra) + '. Ничего не меняется, пока вы не нажмёте кнопку внизу.</div>';
-    if (!changes) html += '<div class="fm-box">Строки на сайте совпадают с вашим списком — добавлять и удалять нечего. Программа проверит порядок строк и пересохранит язык в карточках произведений, а где вы правили написание автора — сверит его с карточкой и поправит.</div>';
+    if (!changes) html += '<div class="fm-box">Строки на сайте совпадают с вашим списком — добавлять и удалять нечего. Программа проверит порядок строк и пересохранит язык в карточках произведений, а где вы правили написание автора или переводчика — сверит его с карточкой и поправит.</div>';
     // инцидент 23.12.2026: 9 замен прошли незамеченными в таблице на 65 строк
     if (replaced) html += '<div class="fm-box warn">Текстовых строк, которые заменятся новыми произведениями: <b>' + replaced + '</b>. На LiveLib появятся новые карточки. Если это комментарии, указатели или примечания, снимите галочки — строки останутся текстом.' + toggles('convert_new') + '</div>';
     if (extra) html += '<div class="fm-box">Есть на сайте, но нет в вашем списке: <b>' + extra + '</b>. Они останутся, если не отметить их для удаления.' + toggles('extra') + '</div>';
@@ -141,7 +163,7 @@ function showFillMergeOverlay() {
         const o = FILL_MERGE_OUTCOMES[k];
         if (o.cls !== 'check') html += chip(k, o.cls, o.label, count(r => r.outcome === k));
     });
-    html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + '</div>';
+    html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + chip('translator', 'translator_changed', 'Сверка переводчика', translators) + '</div>';
 
     html += '<div class="fm-scroll"><table class="fr-table"><thead><tr><th>№</th><th>В вашем списке</th><th>Сейчас на сайте</th><th>Что произойдёт</th></tr></thead><tbody>'
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'
