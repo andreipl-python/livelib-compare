@@ -14,6 +14,7 @@ import time
 
 from livelib_compare.domain.matching import normalize_author_exact
 from livelib_compare.domain.normalization import WORK_FORM_LABELS, guess_work_lang
+from livelib_compare.domain.scoring import option_translator, translator_decision
 from livelib_compare.infrastructure.content_editor_live import (
     _normalize_title_for_match,
 )
@@ -56,6 +57,8 @@ class FillReport:
         self.translators_changed = 0
         self.cards_saved = 0
         self.cards_total = 0
+        # «Содержание проверено»: "" — не стояла, restored — возвращена, failed
+        self.content_check = ""
         self.originals_missing = 0
         self.moved = 0
         self.move_failed = 0
@@ -109,6 +112,8 @@ class FillReport:
             "_author_manual": bool(item.get("_author_touched")),
             "_translator": (item.get("translator") or "").strip(),
             "_translator_manual": bool(item.get("_translator_touched")),
+            # написание в карточке, каким его показал поиск: None — неизвестно
+            "_translator_site": option_translator(item.get("_premod_text")),
         }
 
     # ── ход выполнения ──
@@ -196,11 +201,15 @@ class FillReport:
             # мусор, который надо вычистить в том же прогоне
             if result == "created" and row["_author_manual"]:
                 need_author = True
-            # сверка переводчика — по тому же принципу, что и автора
-            # (28.12.2026): ручное написание архивариуса против того, что
-            # стоит в карточке произведения. Сравнивать заранее не с чем —
-            # значение сайта читается в самой форме правки
-            need_translator = bool(row["_translator_manual"]) and bool(row["_translator"])
+            # сверка переводчика (28.12.2026): окончательное решение — в форме
+            # правки, где видно значение сайта. Здесь — повод зайти в карточку
+            # снова: написание задано вручную или полнее того, что на сайте
+            need_translator = bool(row["_translator"]) and (
+                row["_translator_manual"] or (
+                    row["_translator_site"] is not None and work_id == row["_form_work_id"]
+                    and translator_decision(row["_translator_site"], row["_translator"], False) == "update"
+                )
+            )
             manual = (
                 row["_lang_manual"] or row["_original_manual"]
                 or need_author or need_translator
@@ -218,7 +227,8 @@ class FillReport:
                 "original": row["_original"],
                 "force_lang": row["_lang_manual"], "force_original": row["_original_manual"],
                 "author": row["_author"], "force_author": need_author,
-                "translator": row["_translator"], "force_translator": need_translator,
+                "translator": row["_translator"], "check_translator": bool(row["_translator"]),
+                "translator_manual": row["_translator_manual"],
             })
         self.cards_total = len(targets)
         return targets
@@ -473,6 +483,7 @@ class FillReport:
             "forms_missing": sum(1 for row in rows if row["form_missing"]) if active else 0,
             "authors_changed": self.authors_changed,
             "translators_changed": self.translators_changed,
+            "content_check": self.content_check,
             "cards_saved": self.cards_saved,
             "cards_total": self.cards_total,
             "originals_missing": self.originals_missing,

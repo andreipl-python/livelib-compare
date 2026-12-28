@@ -56,6 +56,8 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
         if report.has_activity():
             log_queue.put("[*] Сверяю результат с сайтом...")
             site_rows = _read_saved_rows(editor, log_queue)
+        # отметка возвращается и после отмены, и после сбоя: стояла — стоит
+        report.content_check = editor.restore_content_check()
         result_holder["fill_report"] = report.build(site_rows, cancel_event.is_set())
     except Exception as e:
         log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
@@ -147,6 +149,9 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
             log_queue.put("[!] Отменено")
             break
         dry_run = _new_work_test_mode()
+        # заголовок — до работы: иначе в журнале видна прошлая карточка, а
+        # задержка на текущей выглядит как зависание на ней
+        log_queue.put(f"[{n}/{len(targets)}] {t['title'][:60]}")
         if failures >= _CARD_FAILURES_LIMIT:
             outcome = {"status": "failed", "detail": "остановлено после трёх ошибок подряд"}
         elif not t["work_id"]:
@@ -161,7 +166,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
                     force_lang=t["force_lang"], force_original=t["force_original"],
                     author=t.get("author", ""), force_author=t.get("force_author", False),
                     translator=t.get("translator", ""),
-                    force_translator=t.get("force_translator", False),
+                    check_translator=t.get("check_translator", False),
+                    translator_manual=t.get("translator_manual", False),
                     dry_run=dry_run,
                 )
             except Exception as e:
@@ -176,7 +182,7 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         report.card_done(t["idx"], outcome)
         if outcome["status"] == "failed":
             log_queue.put(
-                f"[{n}/{len(targets)}] [!] {t['title'][:60]}: {outcome['detail']}"
+                f"  [!] Карточка не изменена: {outcome['detail']}"
                 + _people_outcome(t, outcome)
             )
             continue
@@ -187,8 +193,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
             outcome["form_status"], ""
         )
         log_queue.put(
-            f"[{n}/{len(targets)}] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
-            f"{t['title'][:60]} — язык произведения: {outcome['lang'] or '—'}, "
+            f"  [+] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
+            f"язык произведения: {outcome['lang'] or '—'}, "
             f"язык оригинала: {outcome['original'] or 'не указан (перевод)'}"
             + (form + outcome["form"] if form else "")
             + _people_outcome(t, outcome)
@@ -1198,7 +1204,7 @@ def run_content_filler(
             _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
-        if not editor.open_edit_page():
+        if not editor.open_edit_page() or not editor.remove_content_check():
             _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
@@ -2099,6 +2105,11 @@ def run_fill_preview(book_url, items, log_queue, result_holder, cancel_event, fr
             log_queue.put("__DONE__")
             return
 
+        if editor._content_check_state() == "on":
+            log_queue.put(
+                "[*] На книге стоит отметка «Содержание проверено» — "
+                "на время заполнения сниму и потом верну"
+            )
         if cancel_event.is_set():
             log_queue.put("[!] Отменено пользователем.")
             log_queue.put("__DONE__")
@@ -2158,6 +2169,11 @@ def run_update_preview(book_url, items, log_queue, result_holder, cancel_event):
             log_queue.put("__DONE__")
             return
 
+        if editor._content_check_state() == "on":
+            log_queue.put(
+                "[*] На книге стоит отметка «Содержание проверено» — "
+                "на время заполнения сниму и потом верну"
+            )
         if cancel_event.is_set():
             log_queue.put("[!] Отменено пользователем.")
             log_queue.put("__DONE__")
@@ -2226,7 +2242,7 @@ def run_update_content(
             _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 
-        if not editor.open_edit_page():
+        if not editor.open_edit_page() or not editor.remove_content_check():
             _finish_fill(editor, report, log_queue, result_holder, cancel_event)
             return
 

@@ -26,7 +26,7 @@ def test_registry_covers_all_inventory_keys():
     # (форма создания нового произведения, 21.12.2026)
     # +3: форма правки произведения (язык и форма, 27.12.2026)
     # +3: страница авторов произведения setauthors (замена автора, 27.12.2026)
-    assert len(keys()) == 67
+    assert len(keys()) == 68
 
 
 def test_registry_entries_match_inventory_variants_exactly():

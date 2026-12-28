@@ -47,6 +47,12 @@ class FakeEditor:
     def start(self):
         return True
 
+    def remove_content_check(self):
+        return True
+
+    def restore_content_check(self):
+        return ""
+
     def open_edit_page(self):
         return True
 

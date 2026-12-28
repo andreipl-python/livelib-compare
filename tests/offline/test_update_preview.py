@@ -25,6 +25,9 @@ class FakeEditor:
     def start(self):
         return True
 
+    def _content_check_state(self):
+        return "off"
+
     def open_edit_page(self):
         return True
 

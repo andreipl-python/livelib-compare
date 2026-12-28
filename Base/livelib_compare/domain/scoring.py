@@ -281,6 +281,43 @@ def same_person_spelling(a, b):
     return first_name_conflict(a, b) is not True
 
 
+def option_translator(text):
+    """Переводчик из варианта поиска «Автор. «Название», Л. Жданов , рассказ».
+
+    Пусто — в карточке не указан; None — строка другого вида, судить не по чему.
+    """
+    _, quote, tail = (text or "").rpartition("»")
+    if not quote or (tail.strip() and not tail.lstrip().startswith(",")):
+        return None
+    # формы пишутся со строчной буквы, имена — с прописной
+    return ", ".join(p for p in (" ".join(x.split()) for x in tail.split(",")) if p[:1].isupper())
+
+
+def _has_full_first_name(name):
+    return bool(_first_real_name(name.split()[:-1]))
+
+
+def translator_decision(site, want, manual):
+    """Что делать с полем «Переводчики»: same, update, conflict или multi.
+
+    `manual` — написание задано архивариусом: оно сильнее любого другого.
+    Написание из источника (fantlab) только раскрывает инициалы: «Н. Галь» →
+    «Нора Галь», но не наоборот, и пустое поле не заполняет — карточка может
+    описывать произведение без привязки к переводу (28.12.2026).
+    """
+    site, want = " ".join((site or "").split()), " ".join((want or "").split())
+    if not want or site == want:
+        return "same"
+    if not site:
+        return "update" if manual else "same"
+    if any(c in site + want for c in ",;"):
+        return "multi" if manual else "same"
+    if not same_person_spelling(site, want):
+        return "conflict"
+    fuller = _has_full_first_name(want) and not _has_full_first_name(site)
+    return "update" if manual or fuller else "same"
+
+
 def first_name_conflict(expected_full, candidate_author_part):
     """Конфликт имён при совпавшей фамилии — признак ДРУГОГО человека.
 

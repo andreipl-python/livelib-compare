@@ -2159,6 +2159,43 @@
           ]
         }
       ]
+    },
+    {
+      "key": "content_edit.checked_toggle",
+      "description": "Переключатель «Содержание проверено» в редакторе содержания: включённый скрывает правку, снимается на время заполнения",
+      "risk": "high",
+      "selectors": [
+        {
+          "kind": "direct",
+          "methods": [
+            "locator"
+          ],
+          "value": "a[onclick*='contents_check']"
+        },
+        {
+          "kind": "embedded_js",
+          "methods": [
+            "querySelector"
+          ],
+          "value": "a[onclick*='contents_check']"
+        }
+      ],
+      "uses": [
+        {
+          "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+          "function": "_content_check_state",
+          "lines": [
+            424
+          ]
+        },
+        {
+          "file": "Base/livelib_compare/infrastructure/content_editor_live.py",
+          "function": "_switch_content_check",
+          "lines": [
+            442
+          ]
+        }
+      ]
     }
   ],
   "known_issues": [

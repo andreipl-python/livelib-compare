@@ -65,6 +65,7 @@
         if (rep.move_failed) f.push('не удалось переставить: ' + rep.move_failed);
         if (rep.cards_total) f.push('язык сохранён: ' + rep.cards_saved + ' из ' + rep.cards_total);
         if (rep.originals_missing) f.push('переводов без языка оригинала: ' + rep.originals_missing);
+        if (rep.content_check === 'restored') f.push('отметка «Содержание проверено» возвращена');
         if (rep.site_total != null) f.push('сейчас на сайте пунктов: ' + rep.site_total);
         f.push('время: ' + duration(rep.duration_sec || 0));
         return `<div class="fr-facts">${escHtml(f.join(' · '))}</div>`;
@@ -104,6 +105,7 @@
         }
         if (HINTS[rep.status]) h += `<div class="fr-hint">${escHtml(HINTS[rep.status])}</div>`;
         if (rep.error) h += `<div class="fr-hint fr-error">${escHtml(rep.error)}</div>`;
+        if (rep.content_check === 'failed') h += '<div class="fr-hint fr-error">Отметку «Содержание проверено» вернуть не удалось — поставьте её на LiveLib вручную.</div>';
         if (rows.length) {
             h += factsHtml(rep);
             if (!rep.verified) h += '<div class="fr-hint">Сверить результат с сайтом не удалось: у созданных произведений нет ссылок, проверьте книгу вручную.</div>';

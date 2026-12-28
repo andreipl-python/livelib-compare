@@ -417,6 +417,12 @@ REGISTRY = {
         risk='medium',
         variants=_v([{"kind": "bs4", "methods": ["find_all"], "value": "td"}, {"kind": "bs4", "methods": ["find_all"], "value": "span"}, {"kind": "bs4", "methods": ["find_all"], "value": "a,href=re.compile('/book/\\\\d+')"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=author"}, {"kind": "bs4", "methods": ["find_all"], "value": "a"}, {"kind": "bs4", "methods": ["find"], "value": "span,class_=reader"}]),
     ),
+    'content_edit.checked_toggle': SelectorEntry(
+        key='content_edit.checked_toggle',
+        description='Переключатель «Содержание проверено» в редакторе содержания: включённый скрывает правку, снимается на время заполнения',
+        risk='high',
+        variants=_v([{"kind": "direct", "methods": ["locator"], "value": "a[onclick*='contents_check']"}, {"kind": "embedded_js", "methods": ["querySelector"], "value": "a[onclick*='contents_check']"}]),
+    ),
     'content_edit.work_edit_form': SelectorEntry(
         key='content_edit.work_edit_form',
         description='Форма правки произведения /work/edit/<id>: сверка номера произведения перед сохранением языка и формы',

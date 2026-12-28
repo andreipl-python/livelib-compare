@@ -68,6 +68,12 @@ class SiteEditor:
     def open_edit_page(self):
         return self.open_ok
 
+    def remove_content_check(self):
+        return True
+
+    def restore_content_check(self):
+        return ""
+
     def close(self):
         pass
 
@@ -523,7 +529,7 @@ def test_card_targets_translator_manual_sets_force():
     rep = _report_with_translator("Лев Жданов")
     targets = rep.card_targets([dict(r) for r in rep._existing])
     assert len(targets) == 1
-    assert targets[0]["force_translator"] is True
+    assert targets[0]["translator_manual"] is True
     assert targets[0]["translator"] == "Лев Жданов"
 
 
@@ -532,7 +538,8 @@ def test_card_targets_translator_untouched_no_force():
     # единообразие наводится только по явному решению архивариуса
     rep = _report_with_translator("Лев Жданов", touched=False)
     targets = rep.card_targets([dict(r) for r in rep._existing])
-    assert targets[0]["force_translator"] is False
+    assert targets[0]["translator_manual"] is False
+    assert targets[0]["check_translator"] is True
 
 
 def test_card_targets_manual_translator_resaves_saved_card():
@@ -541,7 +548,7 @@ def test_card_targets_manual_translator_resaves_saved_card():
     rep = _report_with_translator("Лев Жданов")
     targets = rep.card_targets([dict(r) for r in rep._existing], saved_before={"555"})
     assert len(targets) == 1
-    assert targets[0]["force_translator"] is True
+    assert targets[0]["translator_manual"] is True
 
 
 def test_card_done_translator_replaced_counted_and_flagged():
@@ -635,3 +642,39 @@ def test_people_outcome_wording():
         "translator_status": "conflict", "translator_old": "Н. Галь",
     }) == ("; автор изменён: Рей Бредбери → Рэй Брэдбери"
            "; [!] переводчик не изменён: на сайте другой — Н. Галь")
+
+
+def test_fuller_translator_from_source_revisits_saved_card():
+    # fantlab сам дал «Нора Галь», в карточке «Н. Галь»: правки руками не было,
+    # но карточку, сохранённую раньше, всё равно нужно открыть (28.12.2026)
+    def targets(site):
+        rep = FillReport("fill", [_item(
+            "Окошко", translator="Нора Галь", _premod_value="555",
+            _premod_text=f"Рэй Брэдбери. «Окошко», {site} , рассказ",
+        )])
+        row = _row("1", "Окошко", "555")
+        rep.set_existing([row])
+        rep.match(0, row)
+        rep.done(0, "kept", work_id="555")
+        return rep.card_targets([row], saved_before={"555"})
+
+    assert len(targets("Н. Галь")) == 1
+    assert targets("Нора Галь") == []
+
+
+def test_content_check_is_removed_before_edit_and_restored(fill):
+    editor = SiteEditor([_row("1", "Гондла", "556")])
+    calls = []
+    editor.remove_content_check = lambda: calls.append("off") or True
+    editor.restore_content_check = lambda: calls.append("on") or "restored"
+    report = fill(editor, [_item("Гондла", work_id="556")])
+    assert calls == ["off", "on"] and report["content_check"] == "restored"
+
+
+@pytest.mark.parametrize("worker", ["run_content_filler", "run_update_content"])
+def test_content_is_untouched_when_check_cannot_be_removed(fill, worker):
+    editor = SiteEditor([_row("1", "Гондла", "556")])
+    editor.remove_content_check = lambda: False
+    report = fill(editor, [_item("Новое", is_text=True)], worker=worker)
+    assert [r["title"] for r in editor.site] == ["Гондла"]
+    assert report["status"] == "not_started"

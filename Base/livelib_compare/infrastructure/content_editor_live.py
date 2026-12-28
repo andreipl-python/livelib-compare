@@ -19,6 +19,7 @@ import re
 import time
 
 from bs4 import BeautifulSoup
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
 def _clean_search_query(title):
@@ -114,6 +115,10 @@ def _word_overlap_match(norm_a, norm_b):
     return overlap / shorter >= 0.7
 
 
+class _WorkLocked(Exception):
+    """Карточка произведения закрыта для правки модератором."""
+
+
 class ContentEditor:
     """Manages a persistent browser session for content editing on LiveLib."""
 
@@ -134,6 +139,7 @@ class ContentEditor:
         # для итогового отчёта: причина отказа и тревога последнего создания
         self.last_refusal = ""
         self.last_create_alert = ""
+        self._content_check_removed = False
 
     # ── Lifecycle ──
 
@@ -186,6 +192,7 @@ class ContentEditor:
 
     def close(self):
         """Close browser and Playwright."""
+        self.restore_content_check()
         close_browser(self.pw, self.ctx)
         self.pw = None
         self.ctx = None
@@ -361,7 +368,7 @@ class ContentEditor:
         """Navigate to content editing page. Returns True if successful."""
         self.log_queue.put("[*] Перехожу к редактированию содержания...")
 
-        def _check():
+        def _add_visible():
             try:
                 return self.page.locator(
                     "a:has-text('Добавить новый пункт'), "
@@ -369,6 +376,11 @@ class ContentEditor:
                 ).first.is_visible(timeout=3000)
             except Exception:
                 return False
+
+        def _check():
+            # с отметкой «Содержание проверено» кнопка добавления скрыта,
+            # но страница та же: без этого ждали нажатия карандаша 2 минуты
+            return self._content_check_state() == "on" or _add_visible()
 
         if _check():
             self.log_queue.put("[+] Страница редактирования содержания готова")
@@ -401,6 +413,73 @@ class ContentEditor:
 
         self.log_queue.put("[!] Время ожидания истекло")
         return False
+
+    # ── Отметка «Содержание проверено» (28.12.2026) ──
+
+    def _content_check_state(self):
+        """on | off; пусто — на странице нет переключателя."""
+        try:
+            return self.page.evaluate(
+                """() => {
+                    const a = document.querySelector("a[onclick*='contents_check']");
+                    return a ? (a.classList.contains('checked') ? 'on' : 'off') : '';
+                }"""
+            )
+        except Exception:
+            return ""
+
+    def _switch_content_check(self, target):
+        """Переключает отметку и подтверждает это перечитыванием страницы."""
+        self._last_alert[0] = None
+        m = re.search(r"/book/(\d+)", self.book_url or "")
+        url = f"https://www.livelib.ru/book/{m.group(1)}/contents" if m else self.page.url
+        for _ in range(2):
+            try:
+                self.page.goto(url, timeout=30000, wait_until="domcontentloaded")
+                state = self._content_check_state()
+                if state and state != target:
+                    with self.page.expect_response("**/content/check", timeout=15000):
+                        self.page.locator("a[onclick*='contents_check']").first.evaluate(
+                            "e => e.click()"
+                        )
+                    self.page.wait_for_timeout(500)
+                    self.page.goto(url, timeout=30000, wait_until="domcontentloaded")
+                    state = self._content_check_state()
+                if state == target:
+                    self._wait_page_ready(timeout=8000)
+                    return True
+            except Exception as e:
+                self._last_alert[0] = self._last_alert[0] or str(e).splitlines()[0]
+        return False
+
+    def remove_content_check(self):
+        """Снимает отметку перед правкой. False — снять не удалось, править нельзя."""
+        if self._content_check_state() != "on":
+            return True
+        self.log_queue.put("[*] Стоит отметка «Содержание проверено» — снимаю на время правки...")
+        # запоминается до нажатия: сбой посередине тоже обязан вернуть отметку
+        self._content_check_removed = True
+        if self._switch_content_check("off"):
+            self.log_queue.put("[+] Отметка снята, верну после заполнения")
+            return True
+        self.log_queue.put(
+            "[!] Снять отметку «Содержание проверено» не удалось, содержание не менялось: "
+            f"{self._last_alert[0] or 'сайт не подтвердил'}"
+        )
+        return False
+
+    def restore_content_check(self):
+        """Возвращает снятую отметку: restored | failed; пусто — не снималась."""
+        if not self._content_check_removed or self.page is None:
+            return ""
+        self._content_check_removed = False
+        if self._switch_content_check("on"):
+            self.log_queue.put("[+] Отметка «Содержание проверено» возвращена")
+            return "restored"
+        self.log_queue.put(
+            "[!] Вернуть отметку «Содержание проверено» не удалось — поставьте её вручную"
+        )
+        return "failed"
 
     # ── Popup helpers ──
 
@@ -977,7 +1056,7 @@ class ContentEditor:
     def update_work_card(
         self, work_id, lang="", translated=False, original="", genre_id="",
         force_lang=False, force_original=False, author="", force_author=False,
-        translator="", force_translator=False, dry_run=False,
+        translator="", check_translator=False, translator_manual=False, dry_run=False,
     ):
         """Пересохраняет карточку произведения с языком и языком оригинала.
 
@@ -1020,7 +1099,7 @@ class ContentEditor:
                   "author_status": "", "author_old": "",
                   # failed, пока сохранение не подтверждено: иначе сбой карточки
                   # попадал в журнал и счётчик как состоявшаяся замена
-                  "translator_status": "failed" if force_translator and translator.strip() else "",
+                  "translator_status": "failed" if translator_manual and translator.strip() else "",
                   "translator_old": "", "forbidden": False}
         page = self.ctx.new_page()
 
@@ -1030,6 +1109,10 @@ class ContentEditor:
 
         def _open():
             page.goto(url, timeout=45000, wait_until="domcontentloaded")
+            if "/editchecked/" in page.url:
+                # проверенное произведение: сайт сам уводит на страницу, где
+                # доступны только жанры, — ждать форму незачем
+                raise _WorkLocked()
             page.locator("#edit-form select[name='work[lang_alias]']").wait_for(
                 state="attached", timeout=15000
             )
@@ -1055,24 +1138,18 @@ class ContentEditor:
             # (инцидент с «Земляничным окошком» — варианты Н. Галь и
             # Л. Жданова живут как два разных произведения)
             tr_write = ""
-            if force_translator and translator.strip():
-                from livelib_compare.domain.scoring import same_person_spelling
+            if check_translator and translator.strip():
+                from livelib_compare.domain.scoring import translator_decision
 
-                want_tr = " ".join(translator.split())
-                cur_tr = " ".join(before["translators"].split())
-                if cur_tr == want_tr:
-                    result["translator_status"] = "same"
-                elif not cur_tr:
-                    tr_write = want_tr
-                elif "," in cur_tr or ";" in cur_tr:
-                    result["translator_status"] = "multi"
-                    result["translator_old"] = cur_tr
-                elif same_person_spelling(cur_tr, want_tr):
-                    tr_write = want_tr
-                    result["translator_old"] = cur_tr
+                decision = translator_decision(
+                    before["translators"], translator, translator_manual
+                )
+                if decision != "same":
+                    result["translator_old"] = " ".join(before["translators"].split())
+                if decision == "update":
+                    tr_write = " ".join(translator.split())
                 else:
-                    result["translator_status"] = "conflict"
-                    result["translator_old"] = cur_tr
+                    result["translator_status"] = decision
             wanted = {"lang": (force_lang and lang) or before["lang"][0] or lang}
             wanted["original"] = (
                 (force_original and original) or before["original"][0] or original
@@ -1087,23 +1164,50 @@ class ContentEditor:
             if not wanted["lang"]:
                 result["detail"] = "язык произведения неизвестен"
                 return result
-            for key, value in wanted.items():
-                if value:
-                    page.select_option(
-                        f"#edit-form select[name='work[{names[key]}]']", value=value
-                    )
-            if tr_write:
-                page.fill("#edit-form input[name='work[translators]']", tr_write)
+
+            def _fill():
+                for key, value in wanted.items():
+                    if value:
+                        page.select_option(
+                            f"#edit-form select[name='work[{names[key]}]']", value=value
+                        )
+                if tr_write:
+                    page.fill("#edit-form input[name='work[translators]']", tr_write)
+
+            _fill()
             if dry_run:
                 _describe(page.evaluate(read_js, names))
                 result["status"] = "dry_run"
                 if tr_write:
                     result["translator_status"] = "dry_run"
                 return result
-            with page.expect_navigation(wait_until="domcontentloaded", timeout=45000) as nav:
-                page.locator("#edit-form input[type='submit']").first.click()
-            if alert or (nav.value and nav.value.status >= 400):
-                result["detail"] = (alert or [f"сайт ответил ошибкой {nav.value.status}"])[-1][:150]
+            # сайт иногда не отвечает на сохранение (28.12.2026: «451°» висела
+            # 56 секунд). Повтор безопасен: форма отправляется с теми же
+            # значениями. Нажатие — из самой страницы: обычный click ждёт
+            # ответа сайта и падает раньше, чем истечёт срок навигации
+            for attempt in (1, 2):
+                try:
+                    with page.expect_navigation(
+                        wait_until="domcontentloaded", timeout=20000
+                    ) as nav:
+                        page.locator("#edit-form input[type='submit']").first.evaluate(
+                            "e => e.click()"
+                        )
+                    break
+                except PlaywrightTimeoutError:
+                    if alert:
+                        break
+                    if attempt == 2:
+                        result["detail"] = "сайт не ответил на сохранение карточки (2 попытки по 20 с)"
+                        return result
+                    self.log_queue.put("  [!] Сайт не отвечает на сохранение — повторяю...")
+                    _open()
+                    _fill()
+            if alert:
+                result["detail"] = alert[-1][:150]
+                return result
+            if nav.value and nav.value.status >= 400:
+                result["detail"] = f"сайт ответил ошибкой {nav.value.status}"
                 return result
             after = before
             tr_changed = tr_write and tr_write != " ".join(before["translators"].split())
@@ -1137,6 +1241,11 @@ class ContentEditor:
                     f"язык оригинала на LiveLib оставлен прежним: {result['original']}"
                 )
             result["status"] = "saved"
+        except _WorkLocked:
+            result["detail"] = (
+                "произведение проверено модератором — сайт разрешает менять только жанры"
+            )
+            result["forbidden"] = True
         except Exception as e:
             detail = alert[-1] if alert else str(e)
             if not alert and "edit-form" in detail:

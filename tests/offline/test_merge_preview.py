@@ -241,7 +241,10 @@ def test_translator_check_absent_when_nothing_to_check():
     same = "Рэй Брэдбери. «Улыбка», Лев Жданов , рассказ"
     other = "Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"
     assert _translator_check(same) == {}
-    assert _translator_check(other, _translator_touched=False) == {}
+    # без ручной правки инициалы раскрываются, но полное имя не сокращается
+    assert _translator_check(other, _translator_touched=False)["status"] == "update"
+    assert _translator_check(same, translator="Л. Жданов", _translator_touched=False) == {}
+    assert _translator_check("", _translator_touched=False) == {}
     assert _translator_check(other, is_new_work=True) == {}
     assert _translator_check(other, is_text=True) == {}
 
@@ -250,3 +253,19 @@ def test_translator_check_ignores_option_of_another_work():
     # на сайте привязано другое произведение: чей там переводчик, неизвестно
     text = "Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"
     assert _translator_check(text, row_wid="99")["status"] == "unknown"
+
+
+@pytest.mark.parametrize("site, want, manual, expected", [
+    ("Н. Галь", "Нора Галь", False, "update"),
+    ("Нора Галь", "Н. Галь", False, "same"),
+    ("Нора Галь", "Н. Галь", True, "update"),
+    ("", "Нора Галь", False, "same"),
+    ("", "Нора Галь", True, "update"),
+    ("Л. Жданов", "Нора Галь", False, "conflict"),
+    ("Н. Галь", "Лев Жданов, Нора Галь", True, "multi"),
+    ("Н. Галь, Л. Жданов", "Нора Галь", False, "same"),
+])
+def test_translator_decision(site, want, manual, expected):
+    from livelib_compare.domain.scoring import translator_decision
+
+    assert translator_decision(site, want, manual) == expected

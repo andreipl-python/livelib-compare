@@ -9,7 +9,7 @@ execution и упаковывает его в человеко-читаемый 
 from ..domain.content import MergeActionType
 from ..domain.matching import effective_work_id, normalize_author_exact, normalize_title_for_match
 from ..domain.normalization import WORK_FORM_LABELS
-from ..domain.scoring import same_person_spelling
+from ..domain.scoring import option_translator, translator_decision
 from ..domain.work_langs import WORK_LANG_LABELS
 from ..domain.policies import plan_smart_merge, plan_update
 
@@ -143,18 +143,6 @@ def _author_check(item, row):
     return want
 
 
-def _option_translator(text):
-    """Переводчик из варианта поиска «Автор. «Название», Л. Жданов , рассказ».
-
-    Пусто — в карточке не указан; None — строка другого вида, судить не по чему.
-    """
-    _, quote, tail = (text or "").rpartition("»")
-    if not quote or (tail.strip() and not tail.lstrip().startswith(",")):
-        return None
-    # формы пишутся со строчной буквы, имена — с прописной
-    return ", ".join(p for p in (" ".join(x.split()) for x in tail.split(",")) if p[:1].isupper())
-
-
 def _translator_check(item, row):
     """Сверка переводчика для предпросмотра: {} либо want, site, status.
 
@@ -164,20 +152,20 @@ def _translator_check(item, row):
     """
     flags = item.flags
     want = " ".join((flags.get("translator") or "").split())
-    if not want or not flags.get("_translator_touched") or item.is_separator or any(
+    if not want or item.is_separator or any(
         flags.get(k) for k in ("is_text", "_force_text", "is_new_work")
     ):
         return {}
     # вариант из поиска описывает выбранное произведение, а не то, что на сайте
-    site = None if _is_linked_elsewhere(item, row) else _option_translator(flags.get("_premod_text"))
-    if site == want:
-        return {}
+    site = None if _is_linked_elsewhere(item, row) else option_translator(flags.get("_premod_text"))
+    manual = bool(flags.get("_translator_touched"))
     if site is None:
-        status = "unknown"
-    elif "," in site:
-        status = "multi"
+        # без ручного написания ехать в карточку вслепую незачем
+        status = "unknown" if manual else "same"
     else:
-        status = "update" if not site or same_person_spelling(site, want) else "conflict"
+        status = translator_decision(site, want, manual)
+    if status == "same":
+        return {}
     return {"want": want, "site": site or "", "status": status}
 
 
