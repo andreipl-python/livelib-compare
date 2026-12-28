@@ -67,7 +67,6 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
                 log_queue.put(
                     f"    {source[:60]}: {CARD_KINDS[card['kind']]} — "
                     f"«{card['title'].strip('«»')}» {card['url']}"
-                    + (f" ({card['result']})" if card["result"] else "")
                 )
     except Exception as e:
         log_queue.put(f"[!] Итоговый отчёт не собран: {e}")
@@ -127,10 +126,6 @@ def _log_people_checks(badge_rows, log_queue):
     """Какие сверки автора и переводчика предстоят — в журнал построения плана."""
     authors = sum(1 for r in badge_rows if r.get("author_check"))
     renames = [r["rename"] for r in badge_rows if r.get("rename")]
-    renames += [
-        {"from": c["title"], "to": c["to"]}
-        for r in badge_rows for c in r.get("check_cards") or [] if c["to"]
-    ]
     if renames:
         log_queue.put(f"[*] Дополнится название при заполнении: {len(renames)}")
         for rename in renames:
@@ -146,30 +141,6 @@ def _log_people_checks(badge_rows, log_queue):
                 f"[!] {r['source_title'][:60]}: на сайте переводчик {check['site']}, "
                 f"в списке {check['want']} — не изменится, проверьте привязку"
             )
-
-
-def _rename_other_cards(editor, report, log_queue, cancel_event):
-    """Дополняет названия карточек, которых нет в книге: то же стихотворение,
-    записанное на LiveLib отдельно одной первой строкой."""
-    cards = report.other_renames()
-    if not cards or cancel_event.is_set():
-        return
-    log_queue.put(f"\n[*] Дополняю названия отдельных карточек: {len(cards)}")
-    failures = 0
-    for idx, card, lang in cards:
-        if cancel_event.is_set() or failures >= _CARD_FAILURES_LIMIT:
-            break
-        log_queue.put(f"  «{card['title'].strip('«»')}» (work/{card['value']})")
-        try:
-            outcome = editor.update_work_card(
-                card["value"], lang=lang, rename=card["to"], dry_run=_new_work_test_mode(),
-            )
-        except Exception as e:
-            outcome = {"status": "failed", "detail": str(e)[:150], "title_status": "failed"}
-        if not outcome.get("forbidden"):
-            failures = failures + 1 if outcome["status"] == "failed" else 0
-        text = report.other_renamed(idx, card, outcome)
-        log_queue.put(f"  [{'+' if outcome['status'] != 'failed' else '!'}] {text}")
 
 
 def _save_work_cards(editor, report, log_queue, cancel_event):
@@ -188,7 +159,6 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         _read_saved_rows(editor, log_queue), store.saved_works(book_url)
     )
     if not targets:
-        _rename_other_cards(editor, report, log_queue, cancel_event)
         return
     log_queue.put("\n[*] Пересохраняю карточки произведений (язык, форма, автор, переводчик)...")
     log_queue.put(
@@ -251,7 +221,6 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
             + (form + outcome["form"] if form else "")
             + _people_outcome(t, outcome)
         )
-    _rename_other_cards(editor, report, log_queue, cancel_event)
     log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
         log_queue.put(f"[+] Автор изменён у {report.authors_changed} произведений")

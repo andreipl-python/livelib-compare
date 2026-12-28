@@ -105,10 +105,11 @@ def _fill_report():
                          title=f"Стихотворение {i} («Созидающий башню сорвется...»)", author="Николай Гумилёв", previous="Стихотворение" if k == "created" else "",
                          url="" if k in ("text", "separator", "text_fallback") else f"https://www.livelib.ru/work/{1000 + i}", pages=f"{i}-{i + 1}",
                          old_pages="1-2" if k == "pages" else "", note=warn.get(k, ""), attention=k in warn, form="пьеса" if i % 3 else "",
-                         form_status="added" if k == "linked" and i % 3 else "", form_missing=k in ("linked", "kept") and i % 3 == 0))
+                         form_status="added" if k == "linked" and i % 3 else "", form_missing=k in ("linked", "kept") and i % 3 == 0,
+                         check_cards=[{"title": "Созидающий башню сорвется", "value": "7", "kind": "line"}, {"title": "Стихотворение", "value": "8", "kind": "name"}] if i == 0 else []))
     counts = {k: 3 for k in kinds}
     return dict(status="attention", book_url="https://www.livelib.ru/book/1002971761-pisma", book_title="Полное собрание сочинений в десяти томах. Том 8. Письма",
-                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, cards_saved=17, cards_total=18, originals_missing=1, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, site_total=39, rows=rows)
+                was_empty=False, error="", duration_sec=754, counts=counts, attention=15, cards_saved=17, cards_total=18, originals_missing=1, forms_added=2, forms_missing=2, contents_url="https://www.livelib.ru/book/1002971761/contents", cleared=0, moved=4, move_failed=0, verified=True, check_cards=2, site_total=39, rows=rows)
 
 
 def _merge_preview():
@@ -135,7 +136,7 @@ def _merge_preview():
              item("Улыбка", translator="Лев Жданов", _translator_touched=True, _premod_value="23", _premod_text="Рэй Брэдбери. «Улыбка», Л. Жданов , рассказ"),
              item("Земляничное окошко", translator="Лев Жданов", _translator_touched=True, _premod_value="24", _premod_text="Рэй Брэдбери. «Земляничное окошко», Н. Галь , рассказ"),
              item("Юдифь", _premod_value="25", _premod_text="Николай Гумилёв. «Юдифь» , стихотворение", _rename={"from": "Юдифь", "to": "Юдифь («Какой мудрейшею из мудрых пифий...»)"}),
-             item("Сон", _premod_value="26", _premod_text="Николай Гумилёв. «Сон («Застонал я от сна дурного...»)» , стихотворение", _check_cards=[{"title": "Застонал я от сна дурного", "value": "1002509823", "kind": "line", "to": "Сон («Застонал я от сна дурного...»)"}, {"title": "Сон", "value": "1003994401", "kind": "name", "to": ""}]),
+             item("Сон", _premod_value="26", _premod_text="Николай Гумилёв. «Сон («Застонал я от сна дурного...»)» , стихотворение", _check_cards=[{"title": "Застонал я от сна дурного", "value": "1002509823", "kind": "line"}, {"title": "Сон", "value": "1003994401", "kind": "name"}]),
              item("ПРИЛОЖЕНИЯ", is_separator=True)]
     return dict(existing_count=len(rows), badge_rows=build_fill_badge_rows(plan_smart_merge(items, rows)))
 

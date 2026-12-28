@@ -80,7 +80,7 @@
             + (r.author_changed ? '<span class="fr-badge fr-r-form_added">автор изменён</span>' : '')
             + (r.translator_changed ? '<span class="fr-badge fr-r-form_added">переводчик изменён</span>' : '')
             + (r.title_changed ? '<span class="fr-badge fr-r-title_changed">название дополнено</span>' : '')
-            + (r.check_cards || []).map(c => `<div class="fr-sub"><span class="fr-badge fr-r-check_cards">проверить карточку</span> ${escHtml(LLC.poemCardKinds[c.kind])}: ${link(c.url, c.title + ' ↗')}${c.result ? ' — ' + escHtml(c.result) : ''}</div>`).join('')
+            + ((r.check_cards || []).length ? `<div class="fr-sub"><span class="fr-badge fr-r-check_cards">есть ещё карточки</span>${LLC.poemCardsHtml(r.check_cards)}</div>` : '')
             + (r.form_missing ? '<span class="fr-badge fr-r-form_missing">форма не указана</span>' : '');
         const prev = r.previous ? `<div class="fr-sub">было текстом: ${escHtml(r.previous)}</div>` : '';
         const absent = ['failed', 'not_done', 'dry_run', 'skipped'].includes(r.result);
@@ -128,6 +128,12 @@
             + '<button class="btn" data-action="done-new-content">Новый запрос</button>'
             + '<button class="btn fr-btn2" data-action="done-new-editions">Издания</button>'
             + '<button class="btn fr-btn2" data-action="done-new-viz">Автор</button></div>';
+        if (rep.check_cards) {
+            // общий список — чтобы пройти по карточкам, не листая строки
+            h += `<details class="fr-cards"><summary>Карточки для проверки: ${rep.check_cards} — только название или только первая строка</summary><div class="poem-list">`
+                + LLC.poemCardsListHtml(rows.filter(r => (r.check_cards || []).length).map(r => ({title: r.title, cards: r.check_cards})))
+                + '</div></details>';
+        }
         if (rows.length) {
             h += '<table class="fr-table"><thead><tr><th>№</th><th>Источник</th><th>На LiveLib</th><th>Стр.</th><th>Итог</th></tr></thead><tbody>'
                 + rows.map((r, i) => rowHtml(r, i + 1)).join('') + '</tbody></table>';

@@ -83,7 +83,7 @@ function _fmNewWork(r) {
 }
 
 function _fmChanges(r) {
-    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check || _fmRenames(r) > 0
+    return !(FILL_MERGE_OUTCOMES[r.outcome] || {}).same || !!r.add_form || !!r.author_check || !!r.rename
         || ['update', 'unknown'].includes(_fmTranslator(r).status);
 }
 
@@ -108,15 +108,10 @@ function _fmTranslatorHtml(r) {
         + (t.site ? _fmEsc(t.site) + ' → ' : '') + _fmEsc(t.want) + '</span>';
 }
 
-// сколько карточек строки получат полное название, считая отдельные
-function _fmRenames(r) {
-    return (r.rename ? 1 : 0) + (r.check_cards || []).filter(c => c.to).length;
-}
-
 // дополнение названия стихотворения и другие его карточки на LiveLib
 function _fmPoemHtml(r) {
     return (r.rename ? '<div class="fr-sub"><span class="fr-badge fr-r-title_changed" title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">название</span> ' + _fmEsc(r.rename.from) + ' → ' + _fmEsc(r.rename.to) + '</div>' : '')
-        + (r.check_cards || []).map(c => '<div class="fr-sub"><span class="fr-badge fr-r-check">проверить карточку</span> ' + _fmEsc(LLC.poemCardKinds[c.kind]) + ': <a href="https://www.livelib.ru/work/' + encodeURIComponent(c.value) + '" target="_blank">' + _fmEsc(c.title) + ' ↗</a>' + (c.to ? ' → ' + _fmEsc(c.to) : '') + '</div>').join('');
+        + ((r.check_cards || []).length ? '<div class="fr-sub"><span class="fr-badge fr-r-check">есть ещё карточки</span>' + LLC.poemCardsHtml(r.check_cards) + '</div>' : '');
 }
 
 function _fmRowHtml(r) {
@@ -130,7 +125,7 @@ function _fmRowHtml(r) {
         : '<span class="fr-sub">нет</span>';
     const note = o.text(r);
     const d = FILL_MERGE_DECISIONS[r.outcome];
-    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (_fmNeedsCheck(r) ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '') + (_fmTranslator(r).status ? ' translator' : '') + (_fmRenames(r) ? ' title' : '') + ((r.check_cards || []).length ? ' cards' : '');
+    const tags = r.outcome + (_fmChanges(r) ? ' changes' : '') + (_fmNeedsCheck(r) ? ' check' : '') + (r.add_form ? ' form' : '') + (r.author_check ? ' author' : '') + (_fmTranslator(r).status ? ' translator' : '') + (r.rename ? ' title' : '') + ((r.check_cards || []).length ? ' cards' : '');
     return '<tr data-tags="' + tags + '"><td class="fr-num">' + (r.src_index !== null ? r.src_index + 1 : '') + '</td>'
         + '<td>' + (r.kind === 'extra' ? '<span class="fr-sub">нет</span>' : _fmEsc(r.source_title) + pages(r.source_pages)) + '</td>'
         + '<td>' + site + '</td>'
@@ -177,7 +172,7 @@ function showFillMergeOverlay() {
         if (o.cls !== 'check') html += chip(k, o.cls, o.label, count(r => r.outcome === k));
     });
     html += chip('form', 'form_added', 'Добавится форма', forms) + chip('author', 'form_added', 'Сверка автора', authors) + chip('translator', 'translator_changed', 'Сверка переводчика', translators)
-        + chip('title', 'title_changed', 'Дополнится название', count(_fmRenames)) + chip('cards', 'check', 'Проверить карточки', count(r => (r.check_cards || []).length)) + '</div>';
+        + chip('title', 'title_changed', 'Дополнится название', count(r => r.rename)) + chip('cards', 'check', 'Проверить карточки', count(r => (r.check_cards || []).length)) + '</div>';
 
     html += '<div class="fm-scroll"><table class="fr-table"><thead><tr><th>№</th><th>В вашем списке</th><th>Сейчас на сайте</th><th>Что произойдёт</th></tr></thead><tbody>'
         + rows.map(_fmRowHtml).join('') + '</tbody></table></div>'

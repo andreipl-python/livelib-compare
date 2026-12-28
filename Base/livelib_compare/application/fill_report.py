@@ -106,7 +106,7 @@ class FillReport:
             # полное название стихотворения для карточки, где его не хватает
             "_rename": (item.get("_rename") or {}).get("to", ""),
             "check_cards": [
-                {**c, "url": WORK_URL % c["value"], "result": ""}
+                {**c, "url": WORK_URL % c["value"]}
                 for c in item.get("_check_cards") or []
             ],
             "_lang": item.get("work_lang") or guess_work_lang(item.get("author"), title),
@@ -302,35 +302,6 @@ class FillReport:
     def check_cards(self):
         """[(строка источника, карточка)] — другие карточки тех же стихотворений."""
         return [(row["source"], card) for row in self._rows for card in row["check_cards"]]
-
-    def other_renames(self):
-        """[(idx, карточка, язык)] — карточки вне книги, которым дополняется
-        название. Строка, до которой дело не дошло, ничего не меняет."""
-        seen, found = set(), []
-        for i, row in enumerate(self._rows):
-            if row["result"] not in ("linked", "created", "kept", "pages"):
-                continue
-            for card in row["check_cards"]:
-                if card["to"] and card["value"] not in seen:
-                    seen.add(card["value"])
-                    found.append((i, card, row["_lang"]))
-        return found
-
-    def other_renamed(self, idx, card, outcome):
-        """Итог дополнения; возвращает его текст для журнала."""
-        status = outcome.get("title_status", "")
-        if status == "replaced":
-            self.titles_changed += 1
-            self._rows[idx]["title_changed"] = True
-        card["result"] = {
-            "replaced": f"название изменено на «{card['to']}»",
-            "same": "название уже полное",
-            "dry_run": "тестовый режим: не сохранено",
-            "conflict": f"не изменено: на сайте уже другое название — {outcome.get('title_old')}",
-        }.get(status) or f"название не изменено: {outcome.get('detail') or 'ошибка'}"
-        if status in ("conflict", "failed", ""):
-            self._rows[idx]["attention"] = True
-        return card["result"]
 
     def has_activity(self):
         """Дошло ли дело до строк: иначе сверять с сайтом нечего."""
