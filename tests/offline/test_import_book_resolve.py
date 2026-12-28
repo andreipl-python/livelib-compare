@@ -45,7 +45,7 @@ def env(monkeypatch):
             return type("R", (), {"status_code": 200 if html else 403,
                                   "text": html, "url": url})()
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         # блокировка ddos-guard бьёт только HTTP — браузерную сессию
         # (fake или настоящую) она не касается
         in_browser = isinstance(session, FakeBrowserSession)
@@ -166,7 +166,7 @@ def test_blocked_everywhere_sets_search_blocked_flag(env):
 
     orig = bsh.find_books_verbose
 
-    def always_blocked(query, session=None, max_results=10):
+    def always_blocked(query, session=None, max_results=10, **kw):
         if query in env["errors"]:
             return {"hits": [], "error": "http_404"}
         return orig(query, session=session, max_results=max_results)
@@ -270,7 +270,7 @@ def test_title_alone_is_queried_when_author_spelling_differs(env, monkeypatch):
            "author": "Павел Місько", "title": "Чэрці ў коміне (сборник)"}
     asked = []
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         asked.append(query)
         return {"hits": [hit] if query == "Чэрці ў коміне" else [], "error": None}
 
@@ -322,7 +322,7 @@ def test_volume_isbn_searched_before_set_isbn(env, monkeypatch):
     volume_hit = {"url": "https://www.livelib.ru/book/1000000002-volume",
                   "author": "Н.С. Гумилев", "title": "Сочинения. Том шестой"}
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         asked.append(query)
         if query in ("5885284636", "9785885284635"):
             return {"hits": [volume_hit], "error": None}
@@ -349,7 +349,7 @@ def test_set_isbn_used_when_volume_not_found(env, monkeypatch):
     set_hit = {"url": "https://www.livelib.ru/book/1000000003-set",
                "author": "Н.С. Гумилев", "title": "Сочинения в 10 т (комплект)"}
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         if query == "5934940805":
             return {"hits": [set_hit], "error": None}
         return {"hits": [], "error": None}
@@ -394,7 +394,7 @@ def _gumilev_payload():
 
 
 def _patch_isbn_hits(env, monkeypatch, hits):
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         if query[:1].isdigit():
             return {"hits": list(hits), "error": None}
         return {"hits": [], "error": None}
@@ -449,7 +449,7 @@ def test_ambiguous_isbn_hits_not_mixed_with_title_noise(env, monkeypatch):
              "title": "Полное собрание сочинений в десяти томах. Том 7. Статьи"}
     asked = []
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         asked.append(query)
         if query[:1].isdigit():
             return {"hits": [KOMPLEKT_HIT, other], "error": None}
@@ -469,7 +469,7 @@ def test_ambiguous_isbn_hits_not_mixed_with_title_noise(env, monkeypatch):
 
 def test_title_search_drops_other_authors(env, monkeypatch):
     """Поиск по названию: кандидаты чужих авторов в «похожие» не попадают."""
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         if query[:1].isdigit():
             return {"hits": [], "error": None}
         return {"hits": [
@@ -493,7 +493,7 @@ def test_isbn10_bad_checksum_repaired_and_volume_picked(env, monkeypatch):
             "title": "Полное собрание сочинений в десяти томах. Том 8. Письма"}
     asked = []
 
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         asked.append(query)
         if query == "9785885285117":
             return {"hits": [KOMPLEKT_HIT, tom8], "error": None}
@@ -518,7 +518,7 @@ def test_set_isbn_single_hit_not_auto_accepted(env, monkeypatch):
     """ISBN комплекта (без пометы при наличии помеченного тома) несут
     карточки всех томов: одиночный хит по нему — не доказательство.
     Чужой том отвергается матчером по номеру тома."""
-    def fake_find(query, session=None, max_results=10):
+    def fake_find(query, session=None, max_results=10, **kw):
         if query in ("5934940805", "9785934940806"):
             return {"hits": [TOM_HIT], "error": None}
         return {"hits": [], "error": None}

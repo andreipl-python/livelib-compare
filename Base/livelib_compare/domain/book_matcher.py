@@ -56,13 +56,31 @@ def _volume(title):
     return _ORDINALS.get(v) or _ROMAN.get(v)
 
 
+def _author_prefixed(got_title, want_title, author):
+    """Название карточки начинается с имени автора: «Николай Гумилев. Стихи».
+
+    LiveLib иногда выносит автора в само название произведения — такая
+    карточка является точным совпадением, а не частичным (инцидент
+    29.12.2026, edition199176: «Николай Гумилев. Стихи» набирал 55 вместо
+    90+ и не выигрывал у «Стихов о любви»). Признак: название оканчивается
+    искомым, а весь префикс составлен из слов имени автора.
+    """
+    if not want_title or not got_title.endswith(" " + want_title):
+        return False
+    prefix = got_title[: -len(want_title)].strip()
+    if not prefix:
+        return False
+    author_words = set(_norm(author).split())
+    return bool(author_words) and all(w in author_words for w in prefix.split())
+
+
 def score_candidate(book_title, book_authors, cand, want_year=""):
     """Числовая оценка кандидата; <60 — недостаточно уверенно для автовыбора."""
     want_title = _norm(book_title)
     got_title = _norm(cand.get("title", ""))
     # «(сборник)» и прочие суффиксы LiveLib у точного названия не мешают
     score = 0
-    if got_title == want_title:
+    if got_title == want_title or _author_prefixed(got_title, want_title, cand.get("author", "")):
         score += 50
     elif got_title.startswith(want_title + " ") or want_title.startswith(got_title + " "):
         score += 25

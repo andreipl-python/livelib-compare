@@ -68,8 +68,15 @@ def blockage_kind(resp):
     return None
 
 
-def find_books_verbose(query, session=None, max_results=20):
+def find_books_verbose(query, session=None, max_results=20, max_pages=1, stop_if=None):
     """Издания по запросу с различением «пусто» и «поиск недоступен».
+
+    max_pages — глубина постраничного обхода: у /find/books есть пагинация
+    вида /find/books/<query>/~2 (инцидент 29.12.2026: точное издание может
+    стоять 16-м, 25-м или глубже — первой страницы мало). Переход на
+    следующую страницу, только если текущая полная (20 карточек): короткая
+    страница — последняя. stop_if(hit) — досрочная остановка после страницы,
+    где нашлось точное совпадение: глубокие страницы уже не нужны.
 
     Возвращает {"hits": [{url, author, title}], "error": None | str}.
     # LiveLib отдаёт до 20 карточек одной страницей, постраничной
@@ -92,34 +99,55 @@ def find_books_verbose(query, session=None, max_results=20):
     # именно /find/books/ — общая лента /find/ урезана и не содержит
     # части книг (24.12.2026: свежесозданная «Вясёлка» была только на вкладке);
     # ISBN-запросы на вкладке «Книги» работают так же, в обеих формах
-    url = "https://www.livelib.ru/find/books/" + urllib.parse.quote(query)
-    try:
-        # сессия поиска произведений (make_session) шлёт X-Requested-With:
-        # на него LiveLib отвечает урезанным JSON-фрагментом, где поиск по
-        # ISBN всегда пуст (инцидент 24.12.2026: книга с ISBN
-        # 978-5-17-193768-3 есть, а резолв с cookies профиля видел ноль) —
-        # нужна обычная HTML-страница, как у браузера
-        resp = sess.get(url, timeout=15, headers=_HTML_HEADERS)
-    except requests.RequestException:
-        return {"hits": [], "error": "network"}
-    if resp.status_code != 200:
-        return {"hits": [], "error": "http_%d" % resp.status_code}
+    base = "https://www.livelib.ru/find/books/" + urllib.parse.quote(query)
     out = []
     seen = set()
-    for href, title in _BLOCK_RE.findall(_page_html(resp.text)):
-        if href in seen:
-            continue
-        seen.add(href)
-        author, name = _split_title(title)
-        out.append({
-            "url": "https://www.livelib.ru" + href,
-            "author": author,
-            "title": name,
-        })
+    last_resp = None
+    for page in range(1, max_pages + 1):
+        # пагинация LiveLib: /find/books/<query>/~2, /~3… (29.12.2026);
+        # «?page=N» игнорируется и возвращает первую страницу — не использовать
+        url = base if page == 1 else base + "/~%d" % page
+        try:
+            # сессия поиска произведений (make_session) шлёт X-Requested-With:
+            # на него LiveLib отвечает урезанным JSON-фрагментом, где поиск по
+            # ISBN всегда пуст (инцидент 24.12.2026: книга с ISBN
+            # 978-5-17-193768-3 есть, а резолв с cookies профиля видел ноль) —
+            # нужна обычная HTML-страница, как у браузера
+            resp = sess.get(url, timeout=15, headers=_HTML_HEADERS)
+        except requests.RequestException:
+            if page == 1:
+                return {"hits": [], "error": "network"}
+            break  # глубокая страница не открылась — работаем с собранным
+        if resp.status_code != 200:
+            if page == 1:
+                return {"hits": [], "error": "http_%d" % resp.status_code}
+            break
+        last_resp = resp
+        page_hits = _BLOCK_RE.findall(_page_html(resp.text))
+        fresh = 0
+        for href, title in page_hits:
+            if href in seen:
+                continue
+            seen.add(href)
+            fresh += 1
+            author, name = _split_title(title)
+            out.append({
+                "url": "https://www.livelib.ru" + href,
+                "author": author,
+                "title": name,
+            })
+            if len(out) >= max_results:
+                break
         if len(out) >= max_results:
             break
-    if not out:
-        kind = blockage_kind(resp)
+        # короткая или повторная страница — выдача исчерпана; точное
+        # совпадение уже есть — глубже не идём
+        if len(page_hits) < 20 or fresh == 0:
+            break
+        if stop_if is not None and any(stop_if(h) for h in out):
+            break
+    if not out and last_resp is not None:
+        kind = blockage_kind(last_resp)
         if kind:
             return {"hits": [], "error": kind}
     return {"hits": out, "error": None}

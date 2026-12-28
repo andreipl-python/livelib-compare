@@ -208,13 +208,14 @@ def _resolve_impl(payload, items):
         """
         errors = [0]
 
-        def _search(query, max_results=20):
+        def _search(query, max_results=20, max_pages=1, stop_if=None):
             if errors[0]:
                 # после блокировки остальные запросы этой сессии бесполезны
                 # и лишь продлевают rate-limit LiveLib — сразу к следующему
                 # этапу (24.12.2026)
                 return []
-            res = find_books_verbose(query, session=sess, max_results=max_results)
+            res = find_books_verbose(query, session=sess, max_results=max_results,
+                                     max_pages=max_pages, stop_if=stop_if)
             if res["error"]:
                 errors[0] += 1
                 log_info("импорт fantlab: запрос «%s» — ошибка %s" % (query, res["error"]))
@@ -223,10 +224,31 @@ def _resolve_impl(payload, items):
         candidates, seen = [], set()
 
         def _collect(query_list, enough=3):
+            # глубокий обход выдачи (29.12.2026, edition199176): при частом
+            # названии («Стихи») точное издание стоит 16-й…45-й позицией —
+            # первая страница из 20 карточек его не содержит. Идём вглубь до
+            # 5 страниц, но останавливаемся, как только в выдаче появилось
+            # название, оканчивающееся на искомое («Николай Гумилев. Стихи»
+            # — автор вынесен в начало названия карточки): дальше уже шум
+            from livelib_compare.domain.book_matcher import (
+                _author_prefixed,
+                _norm as _bnorm,
+            )
+            want_t = _bnorm(title)
+
+            def _exact_seen(hit):
+                # точное название или автор, вынесенный в начало названия;
+                # «Лучшие стихи» точным не считается — иначе обход вглубь
+                # остановился бы на посторонней книге раньше времени
+                got = _bnorm(hit.get("title", ""))
+                return bool(want_t) and (
+                    got == want_t
+                    or _author_prefixed(got, want_t, hit.get("author", "")))
+
             for q in query_list:
                 if not q:
                     continue
-                for c in _search(q):
+                for c in _search(q, max_results=100, max_pages=5, stop_if=_exact_seen):
                     if not is_plausible(title, authors, c):
                         continue
                     if c["url"] not in seen:
