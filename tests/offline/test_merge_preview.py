@@ -214,6 +214,20 @@ def test_author_check_absent_for_text_rows():
               "_author_touched": True, "is_text": True, "pages": "518"}]
     br = build_fill_badge_rows(plan_smart_merge(items, rows))
     assert br[0]["author_check"] == ""
+def test_author_check_absent_for_separator():
+    """Разделитель остаётся текстом на сайте — карточки произведения нет,
+    сверять нечего. is_separator — поле ContentItem, а не flags (инцидент
+    29.12.2026: разделители «Беатриче»/«Капитаны» получали бейдж сверки
+    автора после размножения написания «вниз»)."""
+    from livelib_compare.application.preview import build_fill_badge_rows
+
+    rows = [{"content_id": "1", "title": "Беатриче", "work_id": "", "pages": "",
+             "author": "", "is_section": True, "position": 1}]
+    items = [{"search_title": "Беатриче", "is_separator": True,
+              "author": "Николай Гумилёв", "_author_touched": True}]
+    br = build_fill_badge_rows(plan_smart_merge(items, rows))
+    assert br[0]["author_check"] == ""
+
 
 
 def _translator_check(text="", row_wid="10", **over):
