@@ -209,23 +209,17 @@ function renderPremodResults(){
             // решение архивариуса создать произведение при найденном совпадении —
             // осознанный риск дубля: предупреждаем, но не блокируем (выбор пользователя)
             result=`<div class="pm-best"><span class="pm-state pm-none">Создастся новое — но похожее есть на сайте:</span></div>`
-                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))}</div>`+premodPoemHtml(i);
+                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))} ${premodWorkLink(r.best_match.value)}</div>`+premodPoemHtml(i);
         }
         else if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
         else if(r.best_match&&r.options&&r.options.length){
-            result=`<div id="premod-best-${i}">${premodBestHtml(i)}</div>`
-                +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
-                +r.options.map((o,oi)=>`<option value="${oi}"${o.value===r.best_match.value?' selected':''}>${escHtml(o.text.substring(0,120))}</option>`).join('')
-                +'</select>';
+            result=`<div id="premod-best-${i}">${premodBestHtml(i)}</div>`+premodOptionsHtml(r,i);
         }else if(r.options&&r.options.length){
             // совпадения по автору нет, но кандидаты есть: показываем отвергнутые
             // варианты — Архивариус решает, прав фильтр или произведение существует
             result=`<div id="premod-best-${i}"><div class="pm-best"><span class="pm-state pm-none">${type==='new'?'Не найдено — будет создано новое произведение':'Не найдено — будет как текст'}</span></div>`
                 +`<div class="pm-meta"><button class="link-btn" data-action="premod-toggle-options" data-arg="${i}">Отвергнутые варианты (${r.options.length})</button></div></div>`
-                +`<select id="premod-sel-${i}" class="pm-select" onchange="premodChangeOption(${i},this.value)" style="display:none">`
-                +'<option value="-1" selected disabled>— выбрать вручную —</option>'
-                +r.options.map((o,oi)=>`<option value="${oi}">${escHtml(o.text.substring(0,120))}</option>`).join('')
-                +'</select>';
+                +premodOptionsHtml(r,i);
         }else if(isChanged||!r.search_title){
             result='<span class="pm-state pm-need">Нужен перепоиск</span>';
         }else{
@@ -424,7 +418,7 @@ function premodBestHtml(i){
         :r._confirmed
             ?`<span class="conf conf-high" title="Подтверждено архивариусом. Score ${best.score||0}">Проверено</span>`
             :LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best));
-    let h=`<div class="pm-best">${escHtml(best.text)}</div><div class="pm-meta">${conf}`;
+    let h=`<div class="pm-best">${escHtml(best.text)} ${premodWorkLink(best.value)}</div><div class="pm-meta">${conf}`;
     // отвергнутые скорингом варианты при совпадении — маленькая серая
     // пиктограмма у бейджа, а не большая синяя ссылка: основной сценарий —
     // доверие скорингу, но Архивариус может заглянуть и перепроверить
@@ -457,9 +451,29 @@ function premodFmtBreakdown(o){
         return pts>0?nm+' +'+pts:(pts<0?nm+' '+pts:nm+' ±0');
     }).join(', ');
 }
+/* ссылка на карточку произведения на LiveLib (29.12.2026): и выбранный
+   вариант, и каждый отклонённый можно открыть глазами до решения */
+function premodWorkLink(value,cls){
+    if(!value)return '';
+    return `<a href="https://www.livelib.ru/work/${value}" target="_blank" class="${cls||'pm-work-link'}" title="Открыть произведение на LiveLib" onclick="event.stopPropagation()">↗</a>`;
+}
+/* отклонённые варианты списком вместо безликого select: у каждого ссылка
+   на карточку, клик по тексту — выбор варианта */
+function premodOptionsHtml(r,i){
+    const rows=r.options.map((o,oi)=>{
+        const sel=r.best_match&&o.value===r.best_match.value;
+        return `<div class="pm-opt-row${sel?' pm-opt-sel':''}" data-action="premod-pick-option" data-arg="${i}" data-arg2="${oi}" title="Выбрать этот вариант">`
+            +`<span class="pm-opt-text">${escHtml(o.text.substring(0,120))}</span>`
+            +premodWorkLink(o.value)+'</div>';
+    }).join('');
+    return `<div id="premod-sel-${i}" class="pm-opts" style="display:none">${rows}</div>`;
+}
 function premodToggleOptions(idx){
     const sel=document.getElementById('premod-sel-'+idx);
     if(sel)sel.style.display=sel.style.display==='none'?'':'none';
+}
+function premodPickOption(idx,optIdx){
+    premodChangeOption(idx,String(optIdx));
 }
 function premodChangeOption(idx,optIdx){
     const r=premodSearchResults[idx];
@@ -489,8 +503,6 @@ function premodResetPick(idx){
     r.best_match=null;
     r._manualPick=false;
     r._confirmed=false;
-    const sel=document.getElementById('premod-sel-'+idx);
-    if(sel)sel.selectedIndex=0;
     renderPremodResults();
 }
 function premodAcceptSuggest(idx){
@@ -806,6 +818,7 @@ LLC.bindings.register('premod-insert-row',(e,el)=>premodInsertRow(parseInt(el.da
 LLC.bindings.register('premod-remove-row',(e,el)=>premodRemoveRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-research-row',(e,el)=>premodResearchRow(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-toggle-options',(e,el)=>premodToggleOptions(parseInt(el.dataset.arg,10)));
+LLC.bindings.register('premod-pick-option',(e,el)=>premodPickOption(parseInt(el.dataset.arg,10),parseInt(el.dataset.arg2,10)));
 LLC.bindings.register('premod-reset-pick',(e,el)=>premodResetPick(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-accept-suggest',(e,el)=>premodAcceptSuggest(parseInt(el.dataset.arg,10)));
 LLC.bindings.register('premod-reject-suggest',(e,el)=>premodRejectSuggest(parseInt(el.dataset.arg,10)));

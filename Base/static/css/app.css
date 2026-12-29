@@ -802,3 +802,33 @@
     white-space: nowrap;
     flex: none;
 }
+
+/* ссылки на произведения LiveLib в премодерации (29.12.2026) */
+.pm-work-link {
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 12px;
+}
+.pm-work-link:hover { color: var(--accent, #7aa2f7); }
+.pm-opts {
+    max-height: 220px;
+    overflow-y: auto;
+    margin: 4px 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.pm-opt-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 8px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.pm-opt-row:hover { background: var(--surface2, rgba(255, 255, 255, 0.05)); }
+.pm-opt-row.pm-opt-sel { background: var(--surface2, rgba(255, 255, 255, 0.08)); }
+.pm-opt-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--text);
+}
