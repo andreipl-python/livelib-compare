@@ -129,7 +129,10 @@ window.LLC = window.LLC || {};
             rbox.innerHTML = '<span style="color:var(--text-dim)">'
                 + (pending.match_method === 'title_year' ? 'По названию и году:' : 'По ISBN:') + '</span>'
                 + '<a href="' + escHtml(pending.book_url) + '" target="_blank" style="color:var(--accent,#7aa2f7);overflow:hidden;text-overflow:ellipsis">'
-                + escHtml(pending.book_hit_title || pending.book_url) + ' ↗</a>';
+                + escHtml(pending.book_hit_title || pending.book_url) + ' ↗</a>'
+                + (pending.book_hit_year ? ' <span style="color:var(--text-dim);font-size:12px">' + escHtml(pending.book_hit_year) + '</span>' : '')
+                + (pending.book_hit_publisher ? ' <span style="color:var(--text-dim);font-size:12px">' + escHtml(pending.book_hit_publisher) + '</span>' : '')
+                + (pending.book_hit_isbn ? ' <span style="color:var(--text-dim);font-size:11px">ISBN ' + escHtml(pending.book_hit_isbn) + '</span>' : '');
             var rcreate = swapBookButton(function () {
                 openUnlinkBookDialog(pending, {
                     preview: true,
@@ -243,6 +246,7 @@ window.LLC = window.LLC || {};
                 html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" data-author="' + escHtml(c.author || '') + '" style="color:var(--accent,#7aa2f7)">'
                     + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'
                     + (c.year ? ' <span style="color:var(--text-dim);font-size:12px">' + escHtml(c.year) + '</span>' : '')
+                    + (c.publisher ? ' <span style="color:var(--text-dim);font-size:12px" title="Издательство карточки LiveLib — сверьте с изданием на fantlab">' + escHtml(c.publisher) + '</span>' : '')
                     + (c.isbn ? ' <span style="color:var(--text-dim);font-size:11px" title="ISBN карточки LiveLib — сверьте с ISBN издания на fantlab">ISBN ' + escHtml(c.isbn) + '</span>' : '')
                     + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
             });

@@ -74,10 +74,42 @@ def _author_prefixed(got_title, want_title, author):
     return bool(author_words) and all(w in author_words for w in prefix.split())
 
 
-def score_candidate(book_title, book_authors, cand, want_year=""):
+_TAIL_PAREN_RE = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def _strip_tail_paren(title):
+    """Служебный суффикс LiveLib в скобках не часть названия: «(сборник)»,
+    «(миниатюрное издание)». Нормализация стирает сами скобки, и суффикс
+    становится неотличим от слов названия — точное совпадение ломалось
+    (29.12.2026: «Николай Гумилев. Стихи (сборник)» проигрывал «Стихам
+    о любви», хотя это и есть искомое издание). Снимаем до нормализации;
+    сами издания различаются годом и издательством, а не пометой.
+    """
+    out = (title or "").strip()
+    for _ in range(2):
+        stripped = _TAIL_PAREN_RE.sub("", out).strip()
+        if not stripped or stripped == out:
+            break
+        out = stripped
+    return out or (title or "").strip()
+
+
+def _publisher_overlap(want, got):
+    """Издательства пересекаются словами: fantlab «Лениздат» против LiveLib
+    «Лениздат» или «Аврора» против «Аврора». Служебные слова («издательство»,
+    город) не считаются. Совпадение — дополнительное подтверждение издания
+    при отсутствии ISBN (29.12.2026, edition199176).
+    """
+    stop = {"издательство", "изд", "и", "в", "м", "л", "с", "спб", "москва", "ленинград"}
+    want_w = {w for w in _norm(want).split() if len(w) > 2 and w not in stop}
+    got_w = {w for w in _norm(got).split() if len(w) > 2 and w not in stop}
+    return bool(want_w and got_w and want_w & got_w)
+
+
+def score_candidate(book_title, book_authors, cand, want_year="", want_publisher=""):
     """Числовая оценка кандидата; <60 — недостаточно уверенно для автовыбора."""
     want_title = _norm(book_title)
-    got_title = _norm(cand.get("title", ""))
+    got_title = _norm(_strip_tail_paren(cand.get("title", "")))
     # «(сборник)» и прочие суффиксы LiveLib у точного названия не мешают
     score = 0
     if got_title == want_title or _author_prefixed(got_title, want_title, cand.get("author", "")):
@@ -110,6 +142,11 @@ def score_candidate(book_title, book_authors, cand, want_year=""):
     got_year = (cand.get("year") or "").strip()
     if want_year and got_year:
         score += 25 if got_year == str(want_year).strip() else -40
+    # издательство (29.12.2026, edition199176): при отсутствии ISBN — второй
+    # различитель изданий после года. Только бонус: написания различаются,
+    # и штраф за расхождение наказал бы правильное издание из-за формы записи
+    if want_publisher and _publisher_overlap(want_publisher, cand.get("publisher", "")):
+        score += 15
     return score
 
 

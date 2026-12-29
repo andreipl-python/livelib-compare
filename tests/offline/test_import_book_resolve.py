@@ -547,12 +547,21 @@ def test_volume_number_picks_right_tome_among_isbn_hits(env, monkeypatch):
     assert env["saved"]["book_url"] == tom5["url"]
 
 
-def _book_page(year="", isbn=""):
+def _book_page(year="", isbn="", publisher=""):
     parts = []
     if isbn:
         parts.append('<p class="bc-info__txt">ISBN: <span>%s</span></p>' % isbn)
     if year:
         parts.append('<p class="bc-info__txt">Год издания: %s</p>' % year)
+    if publisher:
+        # реальная разметка LiveLib (tests/fixtures/dumps/page_book.html)
+        parts.append(
+            '<li class="bc-edition__item">'
+            '<span class="bc-edition__heading">Издательство:</span>'
+            '<ul class="bc-edition__links">'
+            '<li class="bc-edition__links-item">'
+            '<a class="bc-edition__link" href="/publisher/1-x">%s</a>'
+            '</li></ul></li>' % publisher)
     return "".join(parts)
 
 
@@ -600,3 +609,43 @@ def test_candidate_year_and_isbn_saved_for_display(env):
     cand = env["saved"]["candidates"][0]
     assert cand["year"] == "2006"
     assert cand["isbn"] == "985-02-0874-0"
+
+
+def test_candidate_publisher_saved_for_display(env):
+    """Издательство дочитывается вместе с годом и ISBN (29.12.2026): у книг
+    без ISBN это второй различитель изданий, и архивариус сверяет его
+    в списке похожих, не открывая карточки."""
+    payload = _payload("")
+    payload["edition"] = {"year": "1997"}
+    env["book_pages"] = {TITLE_HIT["url"]: _book_page(year="2006", publisher="Аврора")}
+    _run(payload)
+    assert env["saved"]["candidates"][0]["publisher"] == "Аврора"
+
+
+def test_sbornik_suffix_title_scores_as_exact(env, monkeypatch):
+    """Инцидент 29.12.2026 (edition199176): «Николай Гумилев. Стихи (сборник)»
+    — точное издание, а суффикс-пометка LiveLib ломала сравнение названий.
+    С годом и издательством fantlab такая карточка обязана выигрывать."""
+    hit = {"url": "https://www.livelib.ru/book/1001158467-stihi",
+           "author": "Николай Гумилёв", "title": "Николай Гумилев. Стихи (сборник)"}
+    other = {"url": "https://www.livelib.ru/book/1000463818-love",
+             "author": "Николай Гумилёв", "title": "Стихи о любви"}
+
+    def fake_find2(query, session=None, max_results=10, **kw):
+        return {"hits": [dict(hit), dict(other)], "error": None}
+
+    monkeypatch.setattr(book_search_http, "find_books_verbose", fake_find2)
+    payload = _payload("")
+    payload["book_title"] = "Стихи"
+    payload["book_authors"] = ["Николай Гумилёв"]
+    payload["edition"] = {"year": "1988", "publisher": "Аврора"}
+    env["book_pages"] = {
+        hit["url"]: _book_page(year="1988", publisher="Аврора"),
+        other["url"]: _book_page(year="1985", publisher="Художественная литература"),
+    }
+    _run(payload)
+    saved = env["saved"]
+    if saved["status"] == "book_resolved":
+        assert saved["book_url"] == hit["url"]
+    else:
+        assert saved["candidates"][0]["url"] == hit["url"]

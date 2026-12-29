@@ -143,6 +143,9 @@ def _resolve_impl(payload, items):
     import re as _rey
     _ym = _rey.search(r"\d{4}", str((payload.get("edition") or {}).get("year") or ""))
     fl_year = _ym.group() if _ym else ""
+    # издательство fantlab (29.12.2026): у книг без ISBN — второй различитель
+    # изданий после года; частичное совпадение слов («Аврора») — бонус в скоринге
+    fl_publisher = str((payload.get("edition") or {}).get("publisher") or "").strip()
 
     # Каскад запросов: полный заголовок fantlab часто слишком специфичен
     # для /find/ («Собрание сочинений в двенадцати томах. Том 11-12» — 0 хитов).
@@ -233,6 +236,7 @@ def _resolve_impl(payload, items):
             from livelib_compare.domain.book_matcher import (
                 _author_prefixed,
                 _norm as _bnorm,
+                _strip_tail_paren,
             )
             want_t = _bnorm(title)
 
@@ -240,7 +244,7 @@ def _resolve_impl(payload, items):
                 # точное название или автор, вынесенный в начало названия;
                 # «Лучшие стихи» точным не считается — иначе обход вглубь
                 # остановился бы на посторонней книге раньше времени
-                got = _bnorm(hit.get("title", ""))
+                got = _bnorm(_strip_tail_paren(hit.get("title", "")))
                 return bool(want_t) and (
                     got == want_t
                     or _author_prefixed(got, want_t, hit.get("author", "")))
@@ -404,6 +408,14 @@ def _resolve_impl(payload, items):
             m = _re2.search(r"ISBN:\s*(?:<[^>]+>\s*)*<span>([^<]+)</span>", html_text)
             if m:
                 cand["isbn"] = m.group(1).strip()
+            # издательство: «Издательство:</span> <ul …> <li…><a …>Аврора</a>…
+            # издателей бывает несколько — все через запятую (29.12.2026)
+            pm = _re2.search(r"Издательство:</span>\s*<ul[^>]*>(.*?)</ul>", html_text, _re2.S)
+            if pm:
+                pubs = _re2.findall(r"<a[^>]*>([^<]+)</a>", pm.group(1))
+                pubs = [x.strip() for x in pubs if x.strip()]
+                if pubs:
+                    cand["publisher"] = ", ".join(pubs)
 
         def _fetch_details(sess, cand):
             try:
@@ -416,7 +428,14 @@ def _resolve_impl(payload, items):
             except Exception:
                 pass
 
-        todo = candidates[:5]
+        # дочитываем ЛУЧШИХ по скорингу, а не первых в порядке сбора
+        # (29.12.2026, edition199176): точное издание стоит 16-й позицией
+        # выдачи — первые пять собранных заняты шумом, и правильная карточка
+        # оставалась без года/издательства, не добирая баллов к сортировке
+        from livelib_compare.domain.book_matcher import score_candidate as _sc0
+        todo = sorted(candidates,
+                      key=lambda c: _sc0(title, authors, c),
+                      reverse=True)[:5]
         if http_session is not None:
             import concurrent.futures as _cf
             with _cf.ThreadPoolExecutor(max_workers=4) as pool:
@@ -486,7 +505,7 @@ def _resolve_impl(payload, items):
     if isbn_hit is None and fl_year and candidates:
         from livelib_compare.domain.book_matcher import score_candidate as _sc
         scored = sorted(
-            ((c, _sc(title, authors, c, fl_year)) for c in candidates),
+            ((c, _sc(title, authors, c, fl_year, fl_publisher)) for c in candidates),
             key=lambda x: x[1], reverse=True)
         best_c, best_s = scored[0]
         second_s = scored[1][1] if len(scored) > 1 else -999
@@ -513,7 +532,8 @@ def _resolve_impl(payload, items):
         # автора (одна фамилия — единственное совпадение) тонут внизу
         from livelib_compare.domain.book_matcher import score_candidate
         candidates.sort(
-            key=lambda c: score_candidate(title, authors, c, fl_year), reverse=True)
+            key=lambda c: score_candidate(title, authors, c, fl_year, fl_publisher),
+            reverse=True)
         # ноль найденного при упавших запросах — это не «книги нет», а
         # «поиск заблокирован»: показать честное предупреждение вместо
         # уверенного предложения создать дубликат существующей книги
@@ -554,6 +574,12 @@ def _resolve_impl(payload, items):
         # написание автора на LiveLib — уведомление при расхождении с fantlab
         # (28.12.2026: «Рей Бредбери» против «Рэй Брэдбери»)
         "book_hit_author": hit.get("author") or "",
+        # год/издательство/ISBN карточки — сверка издания прямо в плашке,
+        # не открывая сайт (29.12.2026): известны только у хитов по году,
+        # у ISBN-хитов дочитка не делалась
+        "book_hit_year": hit.get("year") or "",
+        "book_hit_publisher": hit.get("publisher") or "",
+        "book_hit_isbn": hit.get("isbn") or "",
         "book_match_score": score,
     })
     save_pending(pending)
