@@ -800,13 +800,10 @@ def _smart_merge_content(
                     ).check()
                     editor.page.wait_for_timeout(500)
 
-                    _wid_queries = []
-                    if item_author:
-                        _wid_queries.append(
-                            f"{item_author.split()[-1]} {search_title}"
-                        )
-                    if search_title not in _wid_queries:
-                        _wid_queries.append(search_title)
+                    _wid_queries = _wid_search_queries(
+                        item_author, search_title,
+                        item.get("_premod_text", "") if isinstance(item, dict) else "",
+                    )
 
                     wid_idx = None
                     for _wq in _wid_queries:
@@ -1476,13 +1473,10 @@ def run_content_filler(
                         # «фамилия+название» первым — при generic-названиях
                         # голый запрос даёт тысячи результатов, и подтверждённая
                         # работа может не попасть в видимые опции попапа
-                        _wid_queries = []
-                        if item_author:
-                            _wid_queries.append(
-                                f"{item_author.split()[-1]} {search_title}"
-                            )
-                        if search_title not in _wid_queries:
-                            _wid_queries.append(search_title)
+                        _wid_queries = _wid_search_queries(
+                            item_author, search_title,
+                            item.get("_premod_text", "") if isinstance(item, dict) else "",
+                        )
 
                         wid_idx = None
                         for _wq in _wid_queries:
@@ -1956,6 +1950,48 @@ def _new_work_test_mode():
         return bool(load_settings().get("new_work_test_mode", False))
     except Exception:
         return False
+
+def _wid_search_queries(item_author, search_title, premod_text=""):
+    """Запросы для вызова подтверждённой работы в окне добавления.
+
+    Первым идёт название КАРТОЧКИ LiveLib из премодерации, а не название
+    источника: они различаются при инципитах и альтернативных названиях
+    (инцидент 29.12.2026: источник «I («Музы, рыдать перестаньте...»)»,
+    карточка — только первая строка ««Музы, рыдать перестаньте...»»; поиск
+    по источнику её не вытаскивал, и подтверждённые произведения уходили
+    на сайт текстом). У обрезанного многоточием названия последнее слово
+    может быть неполным — AND-матчинг по нему не срабатывает, отбрасываем.
+    """
+    import re as _re
+
+    card_title = ""
+    if premod_text:
+        try:
+            from livelib_compare.domain.poem_titles import option_card_title
+
+            card_title = option_card_title(premod_text)
+        except Exception:
+            card_title = ""
+    if card_title:
+        card_title = card_title.strip("«» ")
+        words = card_title.split()
+        if card_title.rstrip().endswith(("...", "…")) and len(words) > 1:
+            words = words[:-1]
+        card_title = " ".join(words).strip("«» ").rstrip("—–-,.;: ").strip()
+    surname = (item_author or "").split()[-1] if item_author else ""
+    queries = []
+    if surname and card_title:
+        queries.append(f"{surname} {card_title}")
+    if card_title and card_title not in queries:
+        queries.append(card_title)
+    if surname:
+        q = f"{surname} {search_title}"
+        if q not in queries:
+            queries.append(q)
+    if search_title not in queries:
+        queries.append(search_title)
+    return queries
+
 
 def _search_item_cascade(
     session, searchwork, search_title, score_title,
