@@ -243,12 +243,19 @@ window.LLC = window.LLC || {};
                 ? 'Карточки LiveLib с этим ISBN — откройте ↗, сверьте и кликните по нужной:'
                 : 'Похожие по названию издания — это может быть другое издание того же произведения. Откройте ↗ и сверьте ISBN/год; если это нужное — клик по названию подставит ссылку:') + '</div>';
             cands.forEach(function (c) {
-                html += '<div style="margin:3px 0"><a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" data-author="' + escHtml(c.author || '') + '" style="color:var(--accent,#7aa2f7)">'
+                // строка карточки: название — первой строкой, атрибуты чипами
+                // второй (29.12.2026): год/издательство/ISBN — то, чем издания
+                // различаются, должно читаться с первого взгляда
+                var chips = '';
+                if (c.year) chips += '<span class="llc-cand-chip" title="Год издания на LiveLib">' + escHtml(c.year) + '</span>';
+                if (c.publisher) chips += '<span class="llc-cand-chip" title="Издательство карточки LiveLib — сверьте с изданием на fantlab">' + escHtml(c.publisher) + '</span>';
+                if (c.isbn) chips += '<span class="llc-cand-chip" title="ISBN карточки LiveLib — сверьте с ISBN издания на fantlab">ISBN ' + escHtml(c.isbn) + '</span>';
+                html += '<div class="llc-cand-row">'
+                    + '<a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" data-author="' + escHtml(c.author || '') + '" style="color:var(--accent,#7aa2f7)">'
                     + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'
-                    + (c.year ? ' <span style="color:var(--text-dim);font-size:12px">' + escHtml(c.year) + '</span>' : '')
-                    + (c.publisher ? ' <span style="color:var(--text-dim);font-size:12px" title="Издательство карточки LiveLib — сверьте с изданием на fantlab">' + escHtml(c.publisher) + '</span>' : '')
-                    + (c.isbn ? ' <span style="color:var(--text-dim);font-size:11px" title="ISBN карточки LiveLib — сверьте с ISBN издания на fantlab">ISBN ' + escHtml(c.isbn) + '</span>' : '')
-                    + ' <a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;margin-left:4px">↗</a></div>';
+                    + '<a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;flex:none">↗</a>'
+                    + (chips ? '<span class="llc-cand-chips">' + chips + '</span>' : '')
+                    + '</div>';
             });
             box.innerHTML = html;
             box.addEventListener('click', function (e) {

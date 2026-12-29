@@ -431,46 +431,69 @@ def _resolve_impl(payload, items):
         # дочитываем ЛУЧШИХ по скорингу, а не первых в порядке сбора
         # (29.12.2026, edition199176): точное издание стоит 16-й позицией
         # выдачи — первые пять собранных заняты шумом, и правильная карточка
-        # оставалась без года/издательства, не добирая баллов к сортировке
+        # оставалась без года/издательства, не добирая баллов к сортировке.
+        # Браузерная сессия одна на оба захода: подъём chromium — секунды
         from livelib_compare.domain.book_matcher import score_candidate as _sc0
-        todo = sorted(candidates,
-                      key=lambda c: _sc0(title, authors, c),
-                      reverse=True)[:5]
-        if http_session is not None:
-            import concurrent.futures as _cf
-            with _cf.ThreadPoolExecutor(max_workers=4) as pool:
-                list(pool.map(lambda c: _fetch_details(http_session, c), todo))
-        missing = [c for c in todo if not c.get("year")]
-        if missing:
+
+        _browser_holder = []
+
+        def _enrich(group):
+            if http_session is not None:
+                import concurrent.futures as _cf
+                with _cf.ThreadPoolExecutor(max_workers=4) as pool:
+                    list(pool.map(lambda c: _fetch_details(http_session, c), group))
+            missing = [c for c in group if not c.get("year")]
+            if not missing:
+                return
             log_info("импорт fantlab: HTTP не дочитал карточки (%d шт) — за годами в браузер"
                      % len(missing))
             _set_progress("Уточняю годы изданий через браузер")
-            browser_sess = None
             try:
                 from livelib_compare.infrastructure.work_search_http import (
                     BrowserSearchSession,
                 )
 
-                class _LogShim2:
-                    def put(self, item, *a, **kw):
-                        log_info("импорт fantlab [browser]: %s" % item)
+                if not _browser_holder:
+                    class _LogShim2:
+                        def put(self, item, *a, **kw):
+                            log_info("импорт fantlab [browser]: %s" % item)
 
-                browser_sess = BrowserSearchSession(_LogShim2())
+                    _browser_holder.append(BrowserSearchSession(_LogShim2()))
+                bs = _browser_holder[0]
                 for cand in missing:
                     try:
-                        resp = browser_sess.get(cand["url"], timeout=30)
+                        resp = bs.get(cand["url"], timeout=30)
                         if resp.status_code == 200:
                             _parse_details(cand, resp.text)
                     except Exception:
                         pass
             except Exception as exc:
                 log_info("импорт fantlab: браузерная дочитка не поднялась (%s)" % exc)
-            finally:
-                try:
-                    if browser_sess is not None:
-                        browser_sess.close()
-                except Exception:
-                    pass
+
+        try:
+            todo = sorted(candidates,
+                          key=lambda c: _sc0(title, authors, c),
+                          reverse=True)[:5]
+            _enrich(todo)
+            # второй заход (29.12.2026): полный скоринг с дочитанными годами
+            # перетасовывает пятёрку — в показанные архивариусу могли попасть
+            # карточки вне первоначального списка, а атрибуты нужны у всех
+            # показываемых. Дочитываем и их — обычно это 0–2 карточки
+            pre_order = sorted(
+                candidates,
+                key=lambda c: _sc0(title, authors, c, fl_year, fl_publisher),
+                reverse=True)
+            extra = [c for c in pre_order[:5] if not c.get("year") and c not in todo]
+            if extra:
+                log_info("импорт fantlab: дочитываю ещё %d карточек из показываемых"
+                         % len(extra))
+                _enrich(extra)
+        finally:
+            try:
+                if _browser_holder:
+                    _browser_holder[0].close()
+            except Exception:
+                pass
         got = sum(1 for c in todo if c.get("year"))
         log_info("импорт fantlab: годы кандидатов дочитаны %d из %d (ищем %s)"
                  % (got, len(todo), fl_year or "—"))
