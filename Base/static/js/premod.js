@@ -455,7 +455,7 @@ function premodFmtBreakdown(o){
    вариант, и каждый отклонённый можно открыть глазами до решения */
 function premodWorkLink(value,cls){
     if(!value)return '';
-    return `<a href="https://www.livelib.ru/work/${value}" target="_blank" class="${cls||'pm-work-link'}" title="Открыть произведение на LiveLib" onclick="event.stopPropagation()">↗</a>`;
+    return `<a href="https://www.livelib.ru/work/${value}" target="_blank" class="${cls||'pm-work-link'}" title="Открыть произведение на LiveLib" data-action="noop">↗</a>`;
 }
 /* отклонённые варианты списком вместо безликого select: у каждого ссылка
    на карточку, клик по тексту — выбор варианта */
