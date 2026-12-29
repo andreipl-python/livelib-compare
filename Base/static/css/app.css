@@ -773,23 +773,23 @@
         .series-finding-details summary{font-size:12px;color:var(--accent);cursor:pointer;user-select:none}
         .series-finding-details summary:hover{text-decoration:underline}
 
-/* похожие издания при импорте: название строкой, атрибуты чипами (29.12.2026) */
+/* похожие издания при импорте: название и атрибуты одной строкой (29.12.2026) */
 .llc-cand-row {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 2px 8px;
-    margin: 7px 0;
+    gap: 3px 8px;
+    margin: 8px 0;
 }
 .llc-cand-row .llc-cand {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
 }
-.llc-cand-chips {
-    display: inline-flex;
-    gap: 5px;
-    flex: 0 0 100%;
-    padding-left: 2px;
+.llc-cand-ext {
+    color: var(--text-dim);
+    text-decoration: none;
+    flex: none;
+    margin-left: -4px;
 }
 .llc-cand-chip {
     font-size: 11px;
@@ -800,4 +800,5 @@
     padding: 0 8px;
     line-height: 18px;
     white-space: nowrap;
+    flex: none;
 }

@@ -405,7 +405,9 @@ def _resolve_impl(payload, items):
             m = _re2.search(r"Год издания:\s*(?:<[^>]+>\s*)*(\d{4})", html_text)
             if m:
                 cand["year"] = m.group(1)
-            m = _re2.search(r"ISBN:\s*(?:<[^>]+>\s*)*<span>([^<]+)</span>", html_text)
+            # у span бывают атрибуты/пробел — «<span >» (29.12.2026: regex
+            # требовал точное «<span>», и ISBN не читался ни с одной страницы)
+            m = _re2.search(r"ISBN:\s*(?:<[^>]+>\s*)*<span[^>]*>([^<]+)</span>", html_text)
             if m:
                 cand["isbn"] = m.group(1).strip()
             # издательство: «Издательство:</span> <ul …> <li…><a …>Аврора</a>…
@@ -470,24 +472,18 @@ def _resolve_impl(payload, items):
             except Exception as exc:
                 log_info("импорт fantlab: браузерная дочитка не поднялась (%s)" % exc)
 
+        # один заход по ВОСЬМИ лучшим (29.12.2026): двухзаходная схема не
+        # сходилась — дочитанные карточки с чужим годом получали −40 и
+        # выпадали из первой пятёрки, а на их место вставали недочитанные:
+        # показываемые строки снова оказывались без атрибутов. Теперь пул
+        # дочитки шире показываемой пятёрки, и показываем только его
         try:
             todo = sorted(candidates,
                           key=lambda c: _sc0(title, authors, c),
-                          reverse=True)[:5]
+                          reverse=True)[:8]
+            for _c in todo:
+                _c["_details"] = True
             _enrich(todo)
-            # второй заход (29.12.2026): полный скоринг с дочитанными годами
-            # перетасовывает пятёрку — в показанные архивариусу могли попасть
-            # карточки вне первоначального списка, а атрибуты нужны у всех
-            # показываемых. Дочитываем и их — обычно это 0–2 карточки
-            pre_order = sorted(
-                candidates,
-                key=lambda c: _sc0(title, authors, c, fl_year, fl_publisher),
-                reverse=True)
-            extra = [c for c in pre_order[:5] if not c.get("year") and c not in todo]
-            if extra:
-                log_info("импорт fantlab: дочитываю ещё %d карточек из показываемых"
-                         % len(extra))
-                _enrich(extra)
         finally:
             try:
                 if _browser_holder:
@@ -557,6 +553,14 @@ def _resolve_impl(payload, items):
         candidates.sort(
             key=lambda c: score_candidate(title, authors, c, fl_year, fl_publisher),
             reverse=True)
+        # экран выбора — только дочитанный пул (см. выше): недочитанные
+        # карточки не показываем вовсе, пока пула хватает — строки без
+        # атрибутов архивариусу не сверить. Недочитанные докладываются,
+        # только если пул меньше пяти (мало кандидатов/сбои сети)
+        enriched = [c for c in candidates if c.get("_details")]
+        rest = [c for c in candidates if not c.get("_details")]
+        display = (enriched + rest)[:5] if len(enriched) < 5 else enriched[:5]
+        candidates = display
         # ноль найденного при упавших запросах — это не «книги нет», а
         # «поиск заблокирован»: показать честное предупреждение вместо
         # уверенного предложения создать дубликат существующей книги

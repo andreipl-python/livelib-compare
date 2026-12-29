@@ -250,11 +250,13 @@ window.LLC = window.LLC || {};
                 if (c.year) chips += '<span class="llc-cand-chip" title="Год издания на LiveLib">' + escHtml(c.year) + '</span>';
                 if (c.publisher) chips += '<span class="llc-cand-chip" title="Издательство карточки LiveLib — сверьте с изданием на fantlab">' + escHtml(c.publisher) + '</span>';
                 if (c.isbn) chips += '<span class="llc-cand-chip" title="ISBN карточки LiveLib — сверьте с ISBN издания на fantlab">ISBN ' + escHtml(c.isbn) + '</span>';
+                // одна строка: название, сразу за ним ↗, затем чипы атрибутов;
+                // не влезает — чипы переносятся следом, а не в колонку (29.12.2026)
                 html += '<div class="llc-cand-row">'
                     + '<a href="#" class="llc-cand" data-url="' + escHtml(c.url) + '" data-author="' + escHtml(c.author || '') + '" style="color:var(--accent,#7aa2f7)">'
                     + escHtml((c.author ? c.author + ' — ' : '') + c.title) + '</a>'
-                    + '<a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" style="color:var(--text-dim);text-decoration:none;flex:none">↗</a>'
-                    + (chips ? '<span class="llc-cand-chips">' + chips + '</span>' : '')
+                    + '<a href="' + escHtml(c.url) + '" target="_blank" title="Открыть на LiveLib" class="llc-cand-ext">↗</a>'
+                    + chips
                     + '</div>';
             });
             box.innerHTML = html;
