@@ -181,11 +181,18 @@ function renderPremodResults(){
         sumBox.innerHTML='<div class="chips">'+chip('ok',nFound,'найдено')+weakChip
             +chip('bad',nNone,'не найдено')+chip('warn',nNoForm,'без формы')+chip('warn',premodSearchResults.filter((r,i)=>premodNoOriginal(i)).length,'без языка оригинала')+chip('ok',premodSearchResults.filter((r,i)=>premodRename(i)).length,'дополнить название')+cardsChip+chip('muted',nSvc,'служебных')+'</div>';
     }
-    const changedCount=premodChangedRows.size;
+    const changedCount=Array.from(premodChangedRows).filter(i=>{
+        const r=premodSearchResults[i];
+        return r&&!r.is_separator&&!r.is_text;
+    }).length;
     const batchBtn=document.getElementById('premod-batch-btn');
     if(batchBtn){
         batchBtn.style.display=changedCount>0?'inline-flex':'none';
         batchBtn.textContent=`Перепоиск изменённых (${changedCount})`;
+        // disabled ставится на время пакетного перепоиска ниже — и должен
+        // сниматься перерендером по его завершении, иначе кнопка навсегда
+        // оставалась заблокированной (29.12.2026, жалобы Архивариуса)
+        if(!premodSearching)batchBtn.disabled=false;
     }
     const anyTr=contentNormalizedItems.some(it=>(it.translator||'').trim());
     const showTr=anyTr||showTranslatorColPremod;
@@ -830,7 +837,10 @@ function premodResearchRow(idx){
     _doResearch([idx]);
 }
 function premodResearchChanged(){
-    const indices=Array.from(premodChangedRows).filter(i=>!premodSearchResults[i]?.is_separator).sort((a,b)=>a-b);
+    const indices=Array.from(premodChangedRows).filter(i=>{
+        const r=premodSearchResults[i];
+        return r&&!r.is_separator&&!r.is_text;
+    }).sort((a,b)=>a-b);
     if(!indices.length){showToastError('Нет изменённых строк');return}
     _doResearch(indices);
 }
@@ -844,7 +854,10 @@ function confirmPremodFill(){
     if(!premodSearchResults.length){err.textContent='Нет результатов';return}
     const unmatched=premodSearchResults.filter(r=>!r.is_separator&&!r.is_text&&!r.is_new_work&&!r.best_match).length;
     const newCount=premodSearchResults.filter(r=>r.is_new_work).length;
-    const realChanged=Array.from(premodChangedRows).filter(i=>!premodSearchResults[i]?.is_separator);
+    const realChanged=Array.from(premodChangedRows).filter(i=>{
+        const r=premodSearchResults[i];
+        return r&&!r.is_separator&&!r.is_text;
+    });
     let text=`Заполнить содержание книги на сайте?\n\nПунктов: ${premodSearchResults.length}`;
     if(unmatched)text+=`, без совпадения: ${unmatched} (будут как текст)`;
     if(newCount)text+=`, новых произведений: ${newCount} (будут созданы на LiveLib)`;
