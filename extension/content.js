@@ -312,6 +312,15 @@
     const block = anchor.closest("div") || anchor.parentElement;
     const ol = block.querySelector(":scope > ol") || block.querySelector("ol");
     if (!ol) return null;
+    // строки, целиком завёрнутые в оформительские теги (31.12.2026, корпусной
+    // аудит, edition7163 — радиоспектакли Брэдбери): «<strong>Рэй Брэдбери.
+    // <span class="fantlab">…</span></strong>» — span не прямой потомок li,
+    // и вся строка невидима для разбора. Разворачиваем оформление в месте
+    // только внутри пунктов содержания — вложенные списки не трогаем
+    for (const fmt of ol.querySelectorAll("li.element-of-list > strong, li.element-of-list > b, li.element-of-list > i, li.element-of-list > em")) {
+      while (fmt.firstChild) fmt.parentNode.insertBefore(fmt.firstChild, fmt);
+      fmt.remove();
+    }
     return flatten(parseList(ol));
   }
 

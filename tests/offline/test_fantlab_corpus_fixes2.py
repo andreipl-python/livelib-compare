@@ -157,3 +157,17 @@ def test_empty_anchor_is_not_work():
     assert it["kind"] == "text"
     # название-заглушка не пустое — строка видна в предпросмотре как текст
     assert it["title"]
+
+
+# ── А13: строка, завёрнутая в <strong>, не невидимка ───────────────
+
+def test_strong_wrapped_row_is_work():
+    items = _extract(_page(
+        '<strong>Рэй Брэдбери. '
+        '<span class="fantlab work_6119" data-fantlab_type="work" data-fantlab_id="6119">'
+        '<a href="/work6119">Калейдоскоп</a></span></strong>'
+        ' (радиоспектакль), стр. 1<br/>'
+    ))
+    assert items[0]["kind"] == "work"
+    assert items[0]["author"] == "Рэй Брэдбери"
+    assert items[0]["title"] == "Калейдоскоп"
