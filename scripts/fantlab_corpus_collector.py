@@ -32,7 +32,7 @@ STATE_PATH = os.path.join(CORPUS_DIR, "state.json")
 
 # цель: хотя бы 5000 изданий с содержанием; потолок номера — защита от
 # бесконечного обхода пустоты за хвостом каталога
-TARGET_WITH_CONTENT = 5200
+TARGET_WITH_CONTENT = 10500
 MAX_EDITION_ID = 400000
 FIRST_EDITION_ID = 1
 
