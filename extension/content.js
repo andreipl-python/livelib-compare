@@ -149,7 +149,7 @@
           pTail += visibleText(node);
         }
         let pPages = "";
-        const ppm = pTail.match(/(?:стр|с)\.\s*([\d]+\s*[-–—]\s*[\d]+)/);
+        const ppm = pTail.match(/(?:стр|с)\.\s*([\d]+(?:\s*[-–—]\s*[\d]+)?)/);
         if (ppm) pPages = ppm[1].replace(/\s+/g, "");
         if (pTitle) {
           return {
@@ -161,7 +161,11 @@
     }
 
     // нумерация пунктов внутри цикла — не автор: «1. <ссылка>» (29.12.2026,
-    // edition280303 «Капитаны» — автором становились «1», «2», «3», «4»)
+    // edition280303 «Капитаны» — автором становились «1», «2», «3», «4»).
+    // Двойная нумерация академических изданий (31.12.2026, корпусной аудит,
+    // edition471146): «167. 1. <ссылка>» — номер в книге и номер внутри
+    // цикла. Сначала убираем ведущую цепочку «N. », потом чистая цифра (Б3)
+    author = author.replace(/^(\d{1,3}\.\s+)+/, "");
     if (/^\d{1,3}$/.test(author)) author = "";
 
     // обозначение части между автором и ссылкой — не автор (30.12.2026,
@@ -172,9 +176,53 @@
       .replace(/\.\s*(?:Книга|Часть|Том|Раздел)\s+[IVXLCDM\d]+$/i, "")
       .replace(/\s*(?:Книга|Часть|Том|Раздел)\s+[IVXLCDM\d]+$/i, "");
 
+    // журнальный заголовок между автором и ссылкой — не часть имени
+    // (31.12.2026, корпусной аудит, edition3225): «Вячеслав Рыбаков. На излете
+    // перестроечных надежд. <Письмо живым людям>» — «На излете…» заголовок
+    // публикации. Автор — первый сегмент до точки-границы; точка после
+    // однобуквенного инициала («Дж. Р. Р. Толкин», «В.С. Высоцкий») границей
+    // не считается. Заголовок публикации не теряется — уходит в pub_title
+    // (что с ним делать библиографически — редакционный вопрос В2)
+    let pubTitle = "";
+    if (author && author.includes(". ")) {
+      // последний слово-токен — инициал? «Р» (1-2 буквы с заглавной),
+      // «Дж» (кириллический диграф с строчной второй), «В.С» (точечный кластер)
+      const endsWithInitial = (s) => {
+        const tok = s.slice(s.lastIndexOf(" ") + 1);
+        if (!/^[\p{Lu}]/u.test(tok)) return false;
+        if (tok.length <= 2) return true;
+        return tok.length <= 3 && tok.includes(".");
+      };
+      const segments = [];
+      let cur = "";
+      for (const part of author.split(". ")) {
+        cur = cur ? cur + ". " + part : part;
+        if (endsWithInitial(cur)) continue;
+        segments.push(cur);
+        cur = "";
+      }
+      if (cur) segments.push(cur);
+      if (segments.length > 1) {
+        author = segments[0];
+        pubTitle = segments.slice(1).join(". ").replace(/\.\s*$/, "").trim();
+      }
+    }
+
     const a = workSpan.querySelector("a");
     const title = clean(a?.textContent);
     const workId = workSpan.getAttribute("data-fantlab_id") || "";
+
+    // пустая ссылка fantlab — гниль данных (31.12.2026, корпусной аудит,
+    // edition439392): «<a href="/work63475"></a>» — название физически
+    // отсутствует в разметке. Строка не становится произведением с пустым
+    // названием — уходит в текстовые, fantlab_id не берём
+    if (!title) {
+      const fullLine = clean(visibleText(li));
+      return {
+        kind: "text", title: fullLine, line: fullLine,
+        children: nested ? parseList(nested) : [],
+      };
+    }
 
     // хвост в скобках после work-span: «(роман, перевод Н. Науменко), стр. 7-450»
     let tail = "";
@@ -210,7 +258,7 @@
 
     // страницы «стр. 7-450» / «с.4/36»
     let pages = "";
-    const pm = tail.match(/(?:стр|с)\.\s*([\d]+\s*[-–—]\s*[\d]+)/);
+    const pm = tail.match(/(?:стр|с)\.\s*([\d]+(?:\s*[-–—]\s*[\d]+)?)/);
     if (pm) pages = pm[1].replace(/\s+/g, "");
 
     // строка-оригинал как в содержании fantlab — для колонки «Оригинал»
@@ -221,6 +269,7 @@
       kind: "work", author, title, work_type: workType,
       translators, pages, fantlab_work_id: workId, line,
     };
+    if (pubTitle) item.pub_title = pubTitle;
     if (nested) item.children = parseList(nested);
     return item;
   }
