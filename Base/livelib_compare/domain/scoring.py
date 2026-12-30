@@ -46,8 +46,10 @@ def _normalize_for_compare(text):
 # сорвется...»)». Одноимённые стихотворения различаются ТОЛЬКО началом
 # (24.12.2026, edition263719): неверное начало — другое произведение,
 # а не вариант написания
-_INCIPIT_PAREN_RE = re.compile(r"\(«([^»]+)»\)")
-_INCIPIT_STRIP_RE = re.compile(r"\s*\(«[^»]+»\)")
+# [^()]* — брак разметки LiveLib вроде («Пять коней...»") не должен
+# прятать начало (29.12.2026, «Баллада» Гумилёва)
+_INCIPIT_PAREN_RE = re.compile(r"\(«([^»]+)»[^()]*\)")
+_INCIPIT_STRIP_RE = re.compile(r"\s*\(«[^»]+»[^()]*\)")
 
 
 def extract_incipit(text):

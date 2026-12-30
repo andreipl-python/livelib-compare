@@ -175,7 +175,10 @@ RE_TRANSLATOR = re.compile(
     r"(?:\s+([А-ЯЁІЎ][а-яёіў]+(?:-[А-ЯЁІЎа-яёіў]+)?))?"
 )
 RE_TRANSLATOR_UNKNOWN = re.compile(r"(?i)перевод\s+неизвестн\w*\s*$")
-RE_INCIPIT_PAREN = re.compile(r"\(«([^»]+)»\)")
+# [^()]* перед закрывающей скобкой — брак разметки LiveLib (29.12.2026:
+# «Баллада («Пять коней...»")» — лишние кавычки внутри скобок не должны
+# прятать начало, иначе точная карточка скорится как чужая)
+RE_INCIPIT_PAREN = re.compile(r"\(«([^»]+)»[^()]*\)")
 RE_QUOTED_START = re.compile(r'^[«"„]')
 
 _NONFICTION_GENRES = {

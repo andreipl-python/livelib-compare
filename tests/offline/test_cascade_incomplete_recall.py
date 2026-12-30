@@ -103,3 +103,25 @@ def test_translator_unconfirmed_continues_search():
     (scored, best), queries = _run(by_query)
     assert len(queries) >= 2
     assert best is not None and best["value"] == "1000910065"
+
+
+def test_malformed_quotes_do_not_hide_exact_poem():
+    """Брак разметки LiveLib («Баллада («Пять коней...»")» — лишняя кавычка
+    внутри скобок) не должен прятать ни начало, ни точное название:
+    карточка — то же произведение, а не «название не совпало» (Б5)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Base"))
+    from livelib_compare.domain.scoring import (
+        extract_incipit,
+        score_content_option_detailed,
+    )
+
+    malformed = 'Николай Гумилёв. «Баллада («Пять коней подарил мне мой друг Люцифер...»")» , стихотворение'
+    alt = "Баллада («Пять коней подарил мне мой друг Люцифер...»)"
+    assert extract_incipit(malformed) == "пять коней подарил мне мой друг люцифер"
+    det = score_content_option_detailed(
+        malformed, "Баллада", "Гумилев", "",
+        full_author="Николай Гумилев", search_alt=alt,
+    )
+    comp = {c: pts for c, pts, _n in det["breakdown"]}
+    assert comp.get("title") == 500
+    assert comp.get("incipit") == 300
