@@ -131,7 +131,7 @@
         if (rep.check_cards) {
             // общий список — чтобы пройти по карточкам, не листая строки
             h += `<details class="fr-cards"><summary>Карточки для проверки: ${rep.check_cards} — только название или только первая строка</summary><div class="poem-list">`
-                + LLC.poemCardsListHtml(rows.filter(r => (r.check_cards || []).length).map(r => ({title: r.title, cards: r.check_cards})))
+                + LLC.poemCardsListHtml(rows.filter(r => (r.check_cards || []).length).map(r => ({title: r.title, url: r.url || '', cards: r.check_cards})))
                 + '</div></details>';
         }
         if (rows.length) {

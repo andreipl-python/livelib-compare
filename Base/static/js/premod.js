@@ -366,9 +366,17 @@ LLC.poemCardsHtml=cards=>'<ul class="poem-cards">'+cards.map(c=>{
     return `<li><a class="poem-card-link" href="https://www.livelib.ru/work/${id}" target="_blank">${escHtml(fmtOptText(c.title))}&nbsp;↗</a> <span class="poem-card-kind">${kind}</span></li>`;
 }).join('')+'</ul>';
 /* groups — [{title, cards}]: все карточки книги одним списком */
-LLC.poemCardsListHtml=groups=>groups.map(g=>`<div class="poem-group"><b>${escHtml(g.title)}</b>${LLC.poemCardsHtml(g.cards)}</div>`).join('');
+LLC.poemCardsListHtml=groups=>groups.map(g=>{
+    // заголовок — само привязанное произведение: белым, но кликабельным
+    // со стрелкой (2.1.2027, замечание пользователя): рядом со ссылками
+    // на карточки-дубли нужен и переход на основное произведение
+    const head=g.url
+        ?`<b><a class="poem-group-link" href="${g.url}" target="_blank" title="Открыть произведение на LiveLib">${escHtml(g.title)}&nbsp;&#8599;</a></b>`
+        :`<b>${escHtml(g.title)}</b>`;
+    return `<div class="poem-group">${head}${LLC.poemCardsHtml(g.cards)}</div>`;
+}).join('');
 function premodShowCards(){
-    const groups=premodSearchResults.map((r,i)=>({title:(premodPoem(i)||{}).title,cards:premodCheckCards(i)})).filter(g=>g.cards.length);
+    const groups=premodSearchResults.map((r,i)=>({title:(premodPoem(i)||{}).title,cards:premodCheckCards(i),url:r.best_match&&r.best_match.value?'https://www.livelib.ru/work/'+r.best_match.value:''})).filter(g=>g.cards.length);
     const box=document.getElementById('modal-content');
     box.innerHTML='<h3 style="margin:0 0 4px">Карточки для проверки</h3><div class="c-dim" style="font-size:12px;margin-bottom:10px">На LiveLib у этих стихотворений есть ещё карточки, где записано только название или только первая строка. Программа их не меняет.</div>'
         +`<div class="poem-list">${LLC.poemCardsListHtml(groups)}</div>`

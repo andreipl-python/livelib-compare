@@ -841,6 +841,9 @@
     font-size: 12px;
 }
 .poem-card-link:hover { text-decoration: underline; }
+/* заголовок группы — ссылка на само произведение: белым, как текст (2.1.2027) */
+.poem-group-link { color: inherit; text-decoration: none; }
+.poem-group-link:hover { text-decoration: underline; }
 .poem-card-kind {
     color: var(--text-dim);
     font-size: 11px;
