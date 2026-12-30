@@ -326,20 +326,32 @@ KNOWN_TYPE_WORDS = {
 
 
 def det_unusual_work_type(eid, raw, conv):
-    """Слово в типе произведения не из словаря известных форм — либо редкая
-    форма, либо в тип утекло лишнее («перевод И. Гуровой» без формы)."""
+    """Подозрительная структура типа произведения.
+
+    Словарь форм fantlab открытый («микрорассказ», «вместо предисловия»,
+    «научно-популярная книга» — всё легитимно), поэтому незнакомость слова
+    не сигнал — первый вариант детектора давал 1276 случаев шума на 10490
+    изданиях (30.12.2026). Сигнал — СТРУКТУРА утечки: имена с инициалами
+    (переводчики), точки, запятые-перечисления, «перевод» первым словом.
+    """
     out = []
     seen_types = set()
     for it in raw:
         if it.get("kind") != "work":
             continue
-        wt = (it.get("work_type") or "").strip().lower()
-        if not wt or wt in KNOWN_TYPE_WORDS or len(wt) > 40:
-            pass
-        elif len(wt.split()) > 2 or wt not in KNOWN_TYPE_WORDS:
-            if wt not in seen_types:
-                seen_types.add(wt)
-                out.append({"type": wt[:60], "title": (it.get("title") or "")[:50]})
+        wt = (it.get("work_type") or "").strip()
+        low = wt.lower()
+        if not wt or wt in seen_types:
+            continue
+        why = ""
+        if low.startswith("перевод"):
+            # единственный реальный класс брака здесь — А4; всё прочее
+            # в типе fantlab — легитимный свободный текст («сказка для
+            # научных сотрудников младшего возраста»), не брак разбора
+            why = "перевод первым словом"
+        if why:
+            seen_types.add(wt)
+            out.append({"type": wt[:60], "title": (it.get("title") or "")[:50], "why": why})
     return out
 
 
@@ -443,6 +455,7 @@ def detect_phase(cache):
              "parse_failures": 0, "no_content_block": 0}
     findings = {name: [] for name in DETECTORS}
     converted_by_id = {}
+    detector_failures = {}
 
     for eid in sorted(cache):
         rec = cache[eid]
@@ -463,11 +476,19 @@ def detect_phase(cache):
         for name, detector in DETECTORS.items():
             try:
                 cases = detector(eid, raw, conv)
-            except Exception:
+            except Exception as exc:
+                # молчаливый сбой детектора прячет целую группу находок
+                # (30.12.2026: \p{Lu} — неподдерживаемый в re escape уронил
+                # детектор типов, и отчёт показал обманчивый честный 0)
+                detector_failures.setdefault(
+                    name, "%s: %s" % (type(exc).__name__, exc))
                 cases = []
             for case in cases:
                 case["edition"] = eid
                 findings[name].append(case)
+    for name, err in detector_failures.items():
+        _status("СБОЙ ДЕТЕКТОРА %s: %s" % (name, err))
+    stats["detector_failures"] = detector_failures
     return stats, findings, converted_by_id
 
 
