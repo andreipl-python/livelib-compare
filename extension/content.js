@@ -304,7 +304,12 @@
   // наследование («Пентакль»: главы писали разные сочетания соавторов)
   function sectionAuthor(title) {
     // 'multi' — список соавторов; имя — один автор; null — не авторский раздел
-    const seg = nameSegments(title)[0].trim();
+    let seg = nameSegments(title)[0].trim();
+    // годы жизни в заголовках хрестоматий — биографическая аннотация,
+    // а не часть имени: «Николай Гумилев 1886—1921», «Аделаида Герцык
+    // (1874—1925)» (1.1.2027, корпусной разбор edition482625: 594 стиха
+    // хрестоматии оставались без авторов из-за цифр в проверке персоны)
+    seg = seg.replace(/\s*\(?\s*\d{4}\s*[-–—]\s*\d{0,4}\s*\)?(\s*гг?\.)?\s*$/, "").trim();
     if (!seg) return null;
     if (seg.includes(",") || /\sи\s/.test(seg)) return "multi";
     // персональное имя: 1-5 слов с заглавной/инициалов, без цифр и
@@ -330,7 +335,14 @@
       if (it.kind === "section") {
         out.push({ kind: "section", title: it.title });
         const probe = sectionAuthor(it.title);
-        const childAuthor = probe === "multi" ? null : (probe || inheritedAuthor || null);
+        // унаследованный автор сильнее вложенного раздела (1.1.2027): цикл
+        // «Подвальные» внутри секции «Аделаида Герцык» — название цикла,
+        // а не персона, но одно слово с заглавной неотличимо от фамилии.
+        // Персона внутри персоны на fantlab практически не встречается,
+        // а вот циклы внутри авторских секций — массовое устройство
+        // хрестоматий; смежные авторские секции — соседи, а не вложения,
+        // и пересчитываются каждая своим probe
+        const childAuthor = probe === "multi" ? null : (inheritedAuthor || probe || null);
         out.push(...flatten(it.children || [], childAuthor));
       } else {
         const children = it.children || [];

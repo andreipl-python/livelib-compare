@@ -50,7 +50,11 @@ def _item(**over):
 
 
 def test_cache_hit_skips_card_entry(cache):
-    cache.put("555", "ru", "")
+    # сигнатура запроса, как её пишет update_work_card (1.1.2027): у
+    # непереводного произведения без явного оригинала эффективный оригинал —
+    # язык произведения. Инцидент 30.12.2026: кэш писал эффективное значение,
+    # сравнивал сырое — «ru» против пустого, промах навсегда
+    cache.put("555", "ru", "ru")
     rep, row = _report(_item())
     assert rep.card_targets([row]) == []
 
@@ -66,22 +70,30 @@ def test_no_cache_enters_card(cache):
     assert len(rep.card_targets([row])) == 1
 
 
-def test_manual_lang_choice_always_enters(cache):
-    # ручной выбор сильнее кэша: пользователь мог хотеть перезаписать
-    cache.put("555", "ru", "")
+def test_manual_lang_choice_matching_cache_skips(cache):
+    # ручной выбор, подтверждённый кэшем: значения уже записаны — заходить
+    # незачем (1.1.2027, замечание архивариуса о вечных заходах)
+    cache.put("555", "ru", "ru")
     rep, row = _report(_item(_lang_touched=True))
+    assert rep.card_targets([row]) == []
+
+
+def test_manual_lang_choice_mismatch_enters(cache):
+    # ручной выбор, расходящийся с кэшем, — заход и перезапись
+    cache.put("555", "ru", "ru")
+    rep, row = _report(_item(_lang_touched=True, work_lang="en", orig_lang="en", translator="X"))
     assert len(rep.card_targets([row])) == 1
 
 
 def test_other_reasons_still_enter(cache):
-    cache.put("555", "ru", "")
+    cache.put("555", "ru", "ru")
     rep, row = _report(_item(_rename={"from": "Ночная встреча", "to": "Ночная встреча (рассказ)"}, _premod_value="555"))
     targets = rep.card_targets([row])
     assert len(targets) == 1
 
 
 def test_created_never_skipped(cache):
-    cache.put("555", "ru", "")
+    cache.put("555", "ru", "ru")
     rep = FillReport("fill", [_item()])
     rep.done(0, "created", work_id="555")
     # свежесозданная карточка — заход всегда

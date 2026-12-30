@@ -222,8 +222,17 @@ class FillReport:
             rename = row["_rename"] if work_id == row["_form_work_id"] else ""
             # Ф4 (29.12.2026): язык и язык оригинала уже записаны программой
             # в эту карточку раньше — возможно, при заполнении другой книги.
-            # Ручной выбор языка в этом прогоне сильнее кэша: при расхождении
-            # значений заход состоится, и карточка будет переписана
+            # Кэш хранит СИГНАТУРУ ЗАПРОСА (1.1.2027): первый заход оставляет
+            # карточку ровно в том состоянии, которое диктует политика для
+            # этой пары языков, поэтому повторный заход с тем же запросом —
+            # гарантированный холостой. Оригинал сравнивается эффективно:
+            # у непереводного произведения без явного языка оригинала он
+            # равен языку произведения (инцидент 30.12.2026: кэш писал
+            # эффективное значение, а сравнивал сырым — «10» против пустого,
+            # промах навсегда, каждая карточка входила вечно)
+            sig_original = row["_original"] or (
+                "" if row["_translated"] else (row["_lang"] or "")
+            )
             lang_cached = False
             try:
                 from livelib_compare.infrastructure.work_lang_cache import (
@@ -233,7 +242,7 @@ class FillReport:
                 lang_cached = bool(
                     cached
                     and cached.get("lang") == (row["_lang"] or "")
-                    and cached.get("original") == (row["_original"] or "")
+                    and cached.get("original") == sig_original
                 )
             except Exception:
                 lang_cached = False
@@ -248,15 +257,35 @@ class FillReport:
                 continue
             # кэш языков покрывает единственную причину захода: пропускаем
             # карточку вовсе, когда нет своих поводов — формы, сверок автора
-            # и переводчика, переименования. Свежесозданные — всегда заходим
+            # и переводчика, переименования. Свежесозданные — всегда заходим.
+            # Ручной выбор языка сам по себе поводом не является: кэш
+            # подтверждает, что именно эти значения уже записаны (1.1.2027)
             if (
                 lang_cached and result in ("kept", "pages", "linked")
                 and not genre_id and not need_author and not need_translator
-                and not rename and not row["_lang_manual"] and not row["_original_manual"]
+                and not rename
             ):
+                self._cache_skips = getattr(self, "_cache_skips", 0) + 1
                 continue
             if work_id:
                 seen.add(work_id)
+            # причины захода — в журнал: архивариус спрашивал, зачем программа
+            # открывает каждую карточку (30.12.2026)
+            reasons = []
+            if result == "created":
+                reasons.append("создано в этом прогоне")
+            if genre_id:
+                reasons.append("дописать форму")
+            if need_author:
+                reasons.append("сверка записей автора")
+            if need_translator:
+                reasons.append("сверка переводчика")
+            if rename:
+                reasons.append("дополнение названия")
+            if not lang_cached:
+                reasons.append("языки ещё не записывались программой")
+            elif row["_lang_manual"] or row["_original_manual"]:
+                reasons.append("язык выбран вручную")
             targets.append({
                 "idx": i, "work_id": work_id, "title": row["title"], "lang": row["_lang"],
                 "translated": row["_translated"], "genre_id": genre_id,
@@ -265,8 +294,10 @@ class FillReport:
                 "author": row["_author"], "force_author": need_author,
                 "translator": row["_translator"], "check_translator": bool(row["_translator"]),
                 "translator_manual": row["_translator_manual"], "rename": rename,
+                "reasons": reasons,
             })
         self.cards_total = len(targets)
+        self.cards_cached = getattr(self, "_cache_skips", 0)
         return targets
 
     def card_done(self, idx, outcome):

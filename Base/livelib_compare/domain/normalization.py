@@ -693,6 +693,12 @@ def normalize_content_list(raw_text):
     )
 
     def _is_probable_person(text):
+        # годы жизни в заголовках хрестоматий — биографическая аннотация,
+        # не часть имени: «Николай Гумилев 1886—1921» (1.1.2027, синхронно
+        # с расширением fantlab)
+        text = re.sub(
+            r"\s*\(?\s*\d{4}\s*[-–—]\s*\d{0,4}\s*\)?(\s*гг?\.)?\s*$", "", text
+        ).strip()
         words = re.findall(r"[\w«»()'.-]+", text, re.U)
         if not 1 <= len(words) <= 5:
             return False

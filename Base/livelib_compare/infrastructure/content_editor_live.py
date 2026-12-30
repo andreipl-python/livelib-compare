@@ -1287,7 +1287,13 @@ class ContentEditor:
                 from livelib_compare.infrastructure.work_lang_cache import (
                     get_work_lang_cache,
                 )
-                get_work_lang_cache().put(work_id, wanted.get("lang", ""), wanted.get("original", ""))
+                # сигнатура запроса, а не итоговые значения формы (1.1.2027):
+                # первый заход оставляет карточку в состоянии, которое диктует
+                # политика для этой пары языков, — повторный заход с тем же
+                # запросом гарантированно холостой. У непереводного без явного
+                # оригинала эффективный оригинал — язык произведения
+                sig_original = original or ("" if translated else (lang or ""))
+                get_work_lang_cache().put(work_id, lang or "", sig_original)
             except Exception:
                 pass  # кэш — экономия, его сбой не должен ломать заполнение
         except _WorkLocked:

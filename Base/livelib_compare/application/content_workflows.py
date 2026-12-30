@@ -159,6 +159,11 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
     targets = report.card_targets(
         _read_saved_rows(editor, log_queue), store.saved_works(book_url)
     )
+    skipped = getattr(report, "cards_cached", 0)
+    if skipped:
+        log_queue.put(
+            f"[*] Карточек пропущено — языки уже записаны программой ранее: {skipped}"
+        )
     if not targets:
         return
     log_queue.put("\n[*] Пересохраняю карточки произведений (язык, форма, автор, переводчик)...")
@@ -173,7 +178,8 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         dry_run = _new_work_test_mode()
         # заголовок — до работы: иначе в журнале видна прошлая карточка, а
         # задержка на текущей выглядит как зависание на ней
-        log_queue.put(f"[{n}/{len(targets)}] {t['title'][:60]}")
+        why = ", ".join(t.get("reasons") or []) or "пересохранение"
+        log_queue.put(f"[{n}/{len(targets)}] {t['title'][:60]} — {why}")
         if failures >= _CARD_FAILURES_LIMIT:
             outcome = {"status": "failed", "detail": "остановлено после трёх ошибок подряд"}
         elif not t["work_id"]:
@@ -215,12 +221,28 @@ def _save_work_cards(editor, report, log_queue, cancel_event):
         form = {"added": "; форма добавлена: ", "exists": "; форма уже указана: "}.get(
             outcome["form_status"], ""
         )
+        # реальные изменения против холостого пересохранения — в журнал
+        # явно (30.12.2026, просьба пользователя: видеть, что и зачем
+        # делалось в карточке). changes — подписи вида «язык оригинала
+        # изменён: X → Y» из update_work_card
+        # название/переводчика уже выводит _people_outcome — не дублируем
+        changes = [
+            c for c in (outcome.get("changes") or [])
+            if not c.startswith(("название", "переводчик"))
+        ]
+        if changes:
+            done_line = "; " + "; ".join(changes)
+        elif outcome["status"] == "dry_run":
+            done_line = ""
+        else:
+            done_line = "; языки на сайте уже были верные — пересохранение для их отображения"
         log_queue.put(
             f"  [+] {'[ТЕСТ, не сохранено] ' if dry_run else ''}"
             f"язык произведения: {outcome['lang'] or '—'}, "
             f"язык оригинала: {outcome['original'] or 'не указан (перевод)'}"
             + (form + outcome["form"] if form else "")
             + _people_outcome(t, outcome)
+            + done_line
         )
     log_queue.put(f"[+] Карточки сохранены: {report.cards_saved} из {report.cards_total}")
     if report.authors_changed:
