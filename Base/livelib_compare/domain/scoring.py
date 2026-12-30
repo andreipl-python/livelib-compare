@@ -36,8 +36,15 @@ def init_morphology():
 
 
 def _normalize_for_compare(text):
-    """Strip punctuation, collapse whitespace, lowercase, ё→е."""
-    t = text.lower().replace("ё", "е")
+    """Strip punctuation, collapse whitespace, lowercase, ё→е.
+
+    Орфографическая свёртка цы→ци (29.12.2026, «панцыре»/«панцире» —
+    сонет Гумилёва «Как конквистадор в панцыре железном...» на fantlab
+    против «панцире» на LiveLib): дореформенное и вариантное написание —
+    то же слово; контрастных пар цы/ци, различающих разные слова, в
+    названиях практически нет.
+    """
+    t = text.lower().replace("ё", "е").replace("цы", "ци")
     t = _PUNCT_RE.sub(" ", t)
     return re.sub(r"\s+", " ", t).strip()
 
