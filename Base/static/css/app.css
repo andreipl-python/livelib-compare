@@ -832,3 +832,16 @@
     min-width: 0;
     color: var(--text);
 }
+
+/* карточки стихотворений в блоке «Есть ещё карточки» (29.12.2026): ссылка
+   мелким синим как у кандидатов книг, тип — серый текст без ссылки */
+.poem-card-link {
+    color: var(--accent, #7aa2f7);
+    text-decoration: none;
+    font-size: 12px;
+}
+.poem-card-link:hover { text-decoration: underline; }
+.poem-card-kind {
+    color: var(--text-dim);
+    font-size: 11px;
+}

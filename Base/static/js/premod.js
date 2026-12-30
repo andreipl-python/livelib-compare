@@ -209,7 +209,7 @@ function renderPremodResults(){
             // решение архивариуса создать произведение при найденном совпадении —
             // осознанный риск дубля: предупреждаем, но не блокируем (выбор пользователя)
             result=`<div class="pm-best"><span class="pm-state pm-none">Создастся новое — но похожее есть на сайте:</span></div>`
-                +`<div class="pm-meta c-dim">${escHtml((r.best_match.text||'').substring(0,120))} ${premodWorkLink(r.best_match.value)}</div>`+premodPoemHtml(i);
+                +`<div class="pm-meta c-dim">${escHtml(fmtOptText((r.best_match.text||'').substring(0,120)))} ${premodWorkLink(r.best_match.value)}</div>`+premodPoemHtml(i);
         }
         else if(svc)result=`<span class="c-dim">${type==='sep'?'Разделитель':'Текст — без поиска'}</span>`;
         else if(r.best_match&&r.options&&r.options.length){
@@ -355,7 +355,8 @@ LLC.poemCardKinds={line:'только первая строка',name:'толь�
 /* список карточек для отдельной работы: открыть и сразу править */
 LLC.poemCardsHtml=cards=>'<ul class="poem-cards">'+cards.map(c=>{
     const id=encodeURIComponent(c.value);
-    return `<li><a href="https://www.livelib.ru/work/${id}" target="_blank">${escHtml(c.title)} ↗</a> <span class="c-dim">${LLC.poemCardKinds[c.kind]}</span> · <a href="https://www.livelib.ru/work/edit/${id}" target="_blank">править ↗</a></li>`;
+    const kind=LLC.poemCardKinds[c.kind]||'карточка того же произведения';
+    return `<li><a class="poem-card-link" href="https://www.livelib.ru/work/${id}" target="_blank">${escHtml(fmtOptText(c.title))}&nbsp;↗</a> <span class="poem-card-kind">${kind}</span></li>`;
 }).join('')+'</ul>';
 /* groups — [{title, cards}]: все карточки книги одним списком */
 LLC.poemCardsListHtml=groups=>groups.map(g=>`<div class="poem-group"><b>${escHtml(g.title)}</b>${LLC.poemCardsHtml(g.cards)}</div>`).join('');
@@ -376,8 +377,8 @@ function premodPoem(i){
     const out={title:p.title,check:others.filter(c=>c.kind in LLC.poemCardKinds),from:'',why:''};
     if(me&&me.kind in LLC.poemCardKinds&&!others.some(c=>c.kind==='full')){
         out.from=me.title;
-        if(others.some(c=>c.kind==='name'||c.kind==='namesake')||!p.complete)out.why='у автора несколько карточек с таким названием — проверьте, та ли это';
-        else if(premodIsDoubtful(r))out.why='совпадение не подтверждено';
+        if(others.some(c=>c.kind==='name'||c.kind==='namesake')||!p.complete)out.why='multi';
+        else if(premodIsDoubtful(r))out.why='doubt';
     }
     // выбор архивариуса сильнее; сомнительное само не включается
     out.on=!!out.from&&(r._rename==null?!out.why:r._rename);
@@ -395,7 +396,7 @@ function premodPoemHtml(i){
     const p=premodPoem(i);
     if(!p)return '';
     let h='';
-    if(p.from)h+=`<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${p.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">Дополнить название: ${escHtml(p.from)} → <b>${escHtml(p.title)}</b>${p.why?`<span class="pm-poem-why">${escHtml(p.why)}</span>`:''}</span></label>`;
+    if(p.from)h+=`<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${p.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">Дополнить название: ${escHtml(p.from)} → <b>${escHtml(p.title)}</b>${p.why==='doubt'?`<span class="pm-poem-why">совпадение не подтверждено</span>`:''}</span></label>`;
     if(p.check.length)h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span>&#9888; Есть ещё карточки:${LLC.poemCardsHtml(p.check)}</span></div>`;
     return h;
 }
@@ -418,7 +419,7 @@ function premodBestHtml(i){
         :r._confirmed
             ?`<span class="conf conf-high" title="Подтверждено архивариусом. Score ${best.score||0}">Проверено</span>`
             :LLC.ui.dt.confidence(best.score||0,premodFmtBreakdown(best));
-    let h=`<div class="pm-best">${escHtml(best.text)} ${premodWorkLink(best.value)}</div><div class="pm-meta">${conf}`;
+    let h=`<div class="pm-best">${escHtml(fmtOptText(best.text))} ${premodWorkLink(best.value)}</div><div class="pm-meta">${conf}`;
     // отвергнутые скорингом варианты при совпадении — маленькая серая
     // пиктограмма у бейджа, а не большая синяя ссылка: основной сценарий —
     // доверие скорингу, но Архивариус может заглянуть и перепроверить
@@ -463,7 +464,7 @@ function premodOptionsHtml(r,i){
     const rows=r.options.map((o,oi)=>{
         const sel=r.best_match&&o.value===r.best_match.value;
         return `<div class="pm-opt-row${sel?' pm-opt-sel':''}" data-action="premod-pick-option" data-arg="${i}" data-arg2="${oi}" title="Выбрать этот вариант">`
-            +`<span class="pm-opt-text">${escHtml(o.text.substring(0,120))}</span>`
+            +`<span class="pm-opt-text">${escHtml(fmtOptText(o.text.substring(0,120)))}</span>`
             +premodWorkLink(o.value)+'</div>';
     }).join('');
     return `<div id="premod-sel-${i}" class="pm-opts" style="display:none">${rows}</div>`;

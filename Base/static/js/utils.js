@@ -6,6 +6,14 @@
  * Загружается первым — используется всеми modules.
  */
 
+/* Отображение строки выдачи LiveLib: стихотворение с первой строкой в
+   качестве названия приходит как ««Пощади, не довольно ли...»» — сайт
+   заворачивает в кавычки дважды (29.12.2026). Для чтения достаточно одной
+   пары: схлопываем только в UI, данные не трогаем — скорингу нужна
+   исходная вложенная форма (extract_firstline_incipit). */
+function fmtOptText(s){
+    return (s||'').replace(/««+/g,'«').replace(/»»+/g,'»');
+}
 function escHtml(s){if(typeof s!=='string')s=String(s||'');return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function stripAuthor(title){if(!title)return title;
     // Pattern 1: "Author Name — Title..." or "Author Name - Title..."
