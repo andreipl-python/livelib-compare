@@ -65,7 +65,8 @@ def _finish_fill(editor, report, log_queue, result_holder, cancel_event):
             log_queue.put(f"[!] Другие карточки этих стихотворений, проверьте: {len(cards)}")
             for source, card in cards:
                 log_queue.put(
-                    f"    {source[:60]}: {CARD_KINDS[card['kind']]} — "
+                    f"    {source[:60]}: "
+                    f"{CARD_KINDS.get(card['kind'], 'полная карточка — дубликат')} — "
                     f"«{card['title'].strip('«»')}» {card['url']}"
                 )
     except Exception as e:
