@@ -145,13 +145,23 @@ def extract_phase(ids, limit=0):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             page = browser.new_page()
+            # страницы корпуса ссылаются на живой fantlab (стили, скрипты,
+            # картинки) — загрузка их не нужна разбору, шлёт тысячи лишних
+            # запросов сайту и, главное, делает аудит заложником сети:
+            # при повисшем соединении «load» не наступает никогда
+            # (инцидент 30.12.2026 — серия таймаутов set_content)
+            page.route("**/*", lambda route: route.abort()
+                       if route.request.resource_type != "document"
+                       else route.continue_())
             for n, eid in enumerate(todo):
                 path = os.path.join(PAGES_DIR, "edition%d.html" % eid)
                 if not os.path.exists(path):
                     continue
                 html = io.open(path, encoding="utf-8", errors="replace").read()
                 try:
-                    page.set_content(html, wait_until="load", timeout=10000)
+                    # domcontentloaded достаточно: разбор читает статичный DOM,
+                    # а не отрендеренную страницу со всеми ресурсами
+                    page.set_content(html, wait_until="domcontentloaded", timeout=10000)
                     out = page.evaluate(eval_src)
                     data = json.loads(out) if out else None
                 except Exception as exc:
