@@ -1279,6 +1279,17 @@ class ContentEditor:
                     f"язык оригинала на LiveLib оставлен прежним: {result['original']}"
                 )
             result["status"] = "saved"
+            # Ф4 (29.12.2026): запоминаем записанные язык и язык оригинала —
+            # при повторном появлении этого произведения в других книгах
+            # заход в карточку ради них не нужен. Кэшируются только языки:
+            # форма, автор и переводчик видны из содержания и не кэшируются
+            try:
+                from livelib_compare.infrastructure.work_lang_cache import (
+                    get_work_lang_cache,
+                )
+                get_work_lang_cache().put(work_id, wanted.get("lang", ""), wanted.get("original", ""))
+            except Exception:
+                pass  # кэш — экономия, его сбой не должен ломать заполнение
         except _WorkLocked:
             result["detail"] = (
                 "произведение проверено модератором — сайт разрешает менять только жанры"

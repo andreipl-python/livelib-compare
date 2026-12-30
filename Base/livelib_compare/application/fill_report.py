@@ -220,6 +220,23 @@ class FillReport:
             # название дополняется только тому произведению, чью карточку
             # архивариус видел при проверке
             rename = row["_rename"] if work_id == row["_form_work_id"] else ""
+            # Ф4 (29.12.2026): язык и язык оригинала уже записаны программой
+            # в эту карточку раньше — возможно, при заполнении другой книги.
+            # Ручной выбор языка в этом прогоне сильнее кэша: при расхождении
+            # значений заход состоится, и карточка будет переписана
+            lang_cached = False
+            try:
+                from livelib_compare.infrastructure.work_lang_cache import (
+                    get_work_lang_cache,
+                )
+                cached = get_work_lang_cache().get(work_id)
+                lang_cached = bool(
+                    cached
+                    and cached.get("lang") == (row["_lang"] or "")
+                    and cached.get("original") == (row["_original"] or "")
+                )
+            except Exception:
+                lang_cached = False
             manual = (
                 row["_lang_manual"] or row["_original_manual"]
                 or need_author or need_translator or bool(rename)
@@ -227,6 +244,15 @@ class FillReport:
             if (
                 result in ("kept", "pages") and work_id in saved_before
                 and not genre_id and not manual
+            ):
+                continue
+            # кэш языков покрывает единственную причину захода: пропускаем
+            # карточку вовсе, когда нет своих поводов — формы, сверок автора
+            # и переводчика, переименования. Свежесозданные — всегда заходим
+            if (
+                lang_cached and result in ("kept", "pages", "linked")
+                and not genre_id and not need_author and not need_translator
+                and not rename and not row["_lang_manual"] and not row["_original_manual"]
             ):
                 continue
             if work_id:
