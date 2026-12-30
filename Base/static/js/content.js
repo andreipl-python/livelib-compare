@@ -103,8 +103,13 @@ function renderContentBookHeader(){
         ?'<span class="cbh-title">'+escHtml(title)+'</span>'
            +(authors?'<span class="cbh-authors"> · '+escHtml(authors)+'</span>':'')
         :'<span class="cbh-title c-dim">сведения о книге не прочитались — проверьте ссылку</span>';
+    // пины характеристик издания — как у книги, разрешённой по ISBN
+    // в потоке fantlab-импорта (замечание пользователя 1.1.2027)
+    const pins=(b.year?' <span class="cbh-pin">'+escHtml(b.year)+'</span>':'')
+        +(b.publisher?' <span class="cbh-pin">'+escHtml(b.publisher)+'</span>':'')
+        +(b.isbn?' <span class="cbh-pin cbh-isbn">ISBN '+escHtml(b.isbn)+'</span>':'');
     const swap='<button class="link-btn" data-action="content-back-to-input" title="Вернуться к вводу: вставить ссылку на другую книгу">сменить книгу</button>';
-    host.innerHTML='<div class="content-book-header"><a href="'+escHtml(url)+'" target="_blank" class="cbh-link" title="Открыть книгу на LiveLib">'+escHtml(short)+' ↗</a> '+meta+' '+swap+'</div>';
+    host.innerHTML='<div class="content-book-header"><a href="'+escHtml(url)+'" target="_blank" class="cbh-link" title="Открыть книгу на LiveLib">'+escHtml(short)+' ↗</a> '+meta+pins+' '+swap+'</div>';
 }
 
 function renderContentPreview(){

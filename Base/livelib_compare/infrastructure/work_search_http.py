@@ -272,7 +272,44 @@ def parse_book_title_html(html):
 
     soup = BeautifulSoup(html, "html.parser")
     h1 = soup.select_one("h1")
-    return h1.get_text(strip=True) if h1 else ""
+    if not h1:
+        return ""
+    t = h1.get_text(strip=True)
+    # служебный хвост h1 «| Издательство: …» — оформление страницы,
+    # а не часть названия книги (1.1.2027)
+    cut = t.find(" | Издательство:")
+    return t[:cut].strip() if cut > 0 else t
+
+
+def parse_book_details_html(html):
+    """Характеристики издания со страницы /book/<id>: издательство, год, ISBN
+    — для «пинов» в шапке книги, как в потоке fantlab-импорта (1.1.2027).
+
+    Разметка — строки DetailedInfoRow «метка: / значение»; хэш-префикс
+    css-модулей нестабилен, поэтому ищем по тексту меток, а не по классам.
+    """
+    out = {"publisher": "", "year": "", "isbn": ""}
+    if not html:
+        return out
+    import re as _re
+
+    rows = _re.findall(
+        r'DetailedInfoRow[^>]*><p[^>]*>(.*?)</p><p[^>]*>(.*?)</p>', html, _re.S
+    )
+    clean = lambda t: _re.sub(
+        r"\s+", " ", _re.sub(r"<[^>]+>|<!-- -->", "", t)
+    ).strip()
+    for label, val in rows:
+        label, val = clean(label).rstrip(":").strip(), clean(val)
+        if label == "Издательство":
+            out["publisher"] = val
+        elif label == "Год издания":
+            out["year"] = val
+        elif label == "ISBN":
+            # у переизданий список ISBN через запятую — берём первый,
+            # как в карточке fantlab-импорта
+            out["isbn"] = val.split(",")[0].strip()
+    return out
 
 
 def fetch_book_head(book_url, session):
@@ -286,9 +323,11 @@ def fetch_book_head(book_url, session):
         return empty
     if resp.status_code != 200:
         return empty
+    details = parse_book_details_html(resp.text)
     return {
         "authors": parse_book_authors_html(resp.text),
         "title": parse_book_title_html(resp.text),
+        **details,
     }
 
 
@@ -323,7 +362,8 @@ def fetch_book_head_browser(book_url, log_queue, cancel_event=None):
     authors = parse_book_authors_html(html or "")
     if not authors:
         log_queue.put("  [!] Авторы не найдены в разметке страницы книги")
-    return {"authors": authors, "title": parse_book_title_html(html or "")}
+    details = parse_book_details_html(html or "")
+    return {"authors": authors, "title": parse_book_title_html(html or ""), **details}
 
 
 def fetch_book_authors_browser(book_url, log_queue, cancel_event=None):

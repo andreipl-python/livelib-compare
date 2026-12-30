@@ -70,8 +70,34 @@ def api_normalize_content():
 
             cookies, ua = fetch_livelib_session_data()
             head = fetch_book_head(url, make_session(cookies or [], user_agent=ua))
+            if not head.get("authors"):
+                # ddos-guard отдаёт 404-challenge на GET страниц книги даже
+                # со свежими cookies (инцидент 21.12.2026) — авторы добираем
+                # браузерным профилем, как в потоке поиска (1.1.2027)
+                import queue as _queue
+
+                from livelib_compare.infrastructure.work_search_http import (
+                    fetch_book_head_browser,
+                )
+
+                head2 = fetch_book_head_browser(url, _queue.Queue())
+                head = {
+                    "authors": head2.get("authors") or head.get("authors") or [],
+                    "title": head.get("title") or head2.get("title") or "",
+                    **{
+                        k: head2.get(k) or head.get(k) or ""
+                        for k in ("publisher", "year", "isbn")
+                    },
+                }
             authors = [a for a in (head.get("authors") or []) if a]
-            book = {"url": url, "title": head.get("title") or "", "authors": authors}
+            book = {
+                "url": url,
+                "title": head.get("title") or "",
+                "authors": authors,
+                "publisher": head.get("publisher") or "",
+                "year": head.get("year") or "",
+                "isbn": head.get("isbn") or "",
+            }
             if len(authors) == 1:
                 for it in items:
                     if it.get("is_separator") or it.get("is_text"):

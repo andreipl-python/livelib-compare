@@ -852,3 +852,5 @@
 .content-book-header .cbh-title{font-weight:600;margin-left:8px}
 .content-book-header .cbh-authors{opacity:.75}
 .content-book-header .link-btn{margin-left:10px;font-size:12px}
+.content-book-header .cbh-pin{display:inline-block;margin-left:6px;padding:1px 7px;font-size:11px;border:1px solid var(--border,#333);border-radius:10px;color:var(--text-dim);white-space:nowrap}
+.content-book-header .cbh-isbn{opacity:.85}

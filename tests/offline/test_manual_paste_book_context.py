@@ -112,3 +112,20 @@ def test_no_url_no_book(client):
     resp = client.post("/normalize_content", json={"text": ZHTKOV_CONTENT})
     assert resp.status_code == 200
     assert resp.get_json()["book"] is None
+
+
+def test_parse_book_details_html():
+    """пины характеристик издания: издательство, год, первый ISBN (1.1.2027)"""
+    from livelib_compare.infrastructure.work_search_http import parse_book_details_html
+
+    html = (
+        '<div class="X1_DetailedInfoRow"><p class="X1_DetailedInfoRowValue">'
+        'Издательство<!-- -->: </p><p class="X1_DetailedInfoRowValue">АСТ, Астрель</p></div>'
+        '<div class="X1_DetailedInfoRow"><p>ISBN<!-- -->: </p><p>978-5-17-026380-6, 978-5-271-09895-6</p></div>'
+        '<div class="X1_DetailedInfoRow"><p>Год издания<!-- -->: </p><p>2008</p></div>'
+    )
+    d = parse_book_details_html(html)
+    assert d["publisher"] == "АСТ, Астрель"
+    assert d["year"] == "2008"
+    assert d["isbn"] == "978-5-17-026380-6"
+    assert parse_book_details_html("") == {"publisher": "", "year": "", "isbn": ""}
