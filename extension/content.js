@@ -103,6 +103,10 @@
       };
     }
 
+    // нумерация пунктов внутри цикла — не автор: «1. <ссылка>» (29.12.2026,
+    // edition280303 «Капитаны» — автором становились «1», «2», «3», «4»)
+    if (/^\d{1,3}$/.test(author)) author = "";
+
     const a = workSpan.querySelector("a");
     const title = clean(a?.textContent);
     const workId = workSpan.getAttribute("data-fantlab_id") || "";
@@ -160,8 +164,18 @@
         out.push(...flatten(it.children || []));
       } else {
         const children = it.children || [];
-        delete it.children;
-        out.push(it);
+        // заголовок цикла («Беатриче», «Капитаны» — 29.12.2026, edition280303):
+        // на fantlab это ссылка-произведение, но по факту разделитель — своих
+        // страниц и пометы формы у строки нет, а внутри самостоятельные
+        // произведения. У настоящего произведения с примечаниями («Не
+        // оставляющий следа» + послесловие) страницы и форма на месте —
+        // оно остаётся произведением
+        if (children.length && !it.pages && !it.work_type) {
+          out.push({ kind: "section", title: it.title });
+        } else {
+          delete it.children;
+          out.push(it);
+        }
         // вложенный сборник внутри сборника: его пункты — тоже содержание
         out.push(...flatten(children));
       }

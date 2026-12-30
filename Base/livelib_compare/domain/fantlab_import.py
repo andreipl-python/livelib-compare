@@ -8,6 +8,7 @@
 """
 import re
 
+from config import RE_ROMAN_PREFIX
 from .normalization import FORM_WORD_TO_ID, apply_content_defaults, fold_homoglyph_words
 
 _PAGE_RE = re.compile(r"(\d+)\s*[-–—]\s*(\d+)")
@@ -84,8 +85,16 @@ _INCIPIT_TAIL_RE = re.compile(r"^(.+?)\s*\(«[^»]+»\)\s*$")
 _PAREN_TAIL_RE = re.compile(r"^(.+?)\s*\(([^()]+)\)\s*$")
 
 
+# ведущая римская нумерация цикла в самом названии ссылки: «IV. «Я не буду
+# тебя проклинать...»» (29.12.2026, edition280303 «Беатриче») — номер не
+# часть произведения, и поиск с ним ничего не находил. Тот же шаблон, что
+# в текстовом разборе содержания (config.RE_ROMAN_PREFIX)
+
+
 def _search_fields(title):
     """(search_title, score_title, search_alt) для названия произведения."""
+    stripped = RE_ROMAN_PREFIX.sub("", (title or "").strip())
+    title = stripped or (title or "")
     m = _INCIPIT_TAIL_RE.match(title or "")
     if m:
         main = m.group(1).strip().rstrip(",;.").strip()
