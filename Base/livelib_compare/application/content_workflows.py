@@ -1993,6 +1993,56 @@ def _wid_search_queries(item_author, search_title, premod_text=""):
     return queries
 
 
+def _cascade_pick(scored, filter_author, strict_author, score_title, search_alt):
+    """Лучший вариант скоренной выдачи по правилам каскада + средний кандидат.
+
+    Выделено из тела цикла (29.12.2026): та же логика применяется и на
+    промежуточных итерациях объединённого пула, и после его исчерпания.
+    """
+    best = scored[0] if scored else None
+    sugg = None
+    if best and filter_author and strict_author and best["score"] < 1000:
+        from livelib_compare.domain.scoring import is_suggestion
+
+        if is_suggestion(best["score"], score_title, best["text"], search_alt):
+            sugg = {**best, "suggested": True}
+        best = None
+    if best and best["score"] < 0:
+        best = None
+    return best, sugg
+
+
+def _cascade_certain(best, score_title, filter_author, item_translator,
+                     full_author, search_alt):
+    """Победитель доказывает полноту выдачи: дальше искать не нужно.
+
+    Инцидент 29.12.2026 («Ночная встреча» Брэдбери): узкий запрос вернул
+    НЕПОЛНЫЙ набор — две карточки из трёх, точной не было; префиксная
+    «Август 2002. Ночная встреча» набрала 1836 простым вхождением названия
+    плюс переводчиком, и каскад остановился, не спросив широкий запрос, где
+    точная карточка — первая. Уверенным считается только победитель с
+    ТОЧНЫМ названием (+500) или подтверждённым началом (+300 — для стихов
+    оно сильнее названия), а при заданном переводчике — ещё и с совпавшим
+    переводчиком: иначе точная карточка с нужным переводом может ждать
+    в следующем запросе.
+    """
+    from livelib_compare.domain.scoring import score_content_option_detailed
+
+    det = score_content_option_detailed(
+        best["text"], score_title, filter_author, item_translator,
+        full_author=full_author, search_alt=search_alt,
+    )
+    comp = {}
+    for c, pts, _n in det["breakdown"]:
+        if c not in comp or abs(pts) > abs(comp[c]):
+            comp[c] = pts
+    if comp.get("title", 0) < 500 and comp.get("incipit", 0) < 300:
+        return False
+    if item_translator and comp.get("translator", 0) <= 0:
+        return False
+    return True
+
+
 def _search_item_cascade(
     session, searchwork, search_title, score_title,
     filter_author, item_translator, search_alt, work_id,
@@ -2046,6 +2096,13 @@ def _search_item_cascade(
     # средний кандидат — запоминается с первого запроса, где нашёлся, и
     # отдаётся, только если ни один запрос не дал уверенного совпадения
     suggestion, suggestion_opts = None, None
+    # объединённый пул опций всех запросов (29.12.2026): узкий запрос может
+    # вернуть НЕПОЛНЫЙ набор — индекс LiveLib капризен к написанию автора
+    # («Брэдбери Ночная встреча» не находил точную карточку, а «Бредбери…»
+    # находил). Каскад больше не останавливается на первом правдоподобном
+    # score: продолжаем, пока победитель не точный (см. _cascade_certain)
+    pool = {}
+    final_scored, final_best = [], None
     for qi, query in enumerate(queries):
         if qi:
             time.sleep(1.0)  # троттлинг между fallback-запросами
@@ -2059,8 +2116,10 @@ def _search_item_cascade(
             query_errors.append(e)
             continue
         succeeded = True
-        scored = []
         for o in options:
+            pool.setdefault(o["value"], o)
+        scored = []
+        for o in pool.values():
             sc = score_content_option(
                 o["text"], score_title, filter_author, item_translator,
                 full_author=full_author, search_alt=search_alt,
@@ -2069,24 +2128,24 @@ def _search_item_cascade(
         scored.sort(key=lambda x: -x["score"])
         if scored and not first_options:
             first_options = scored
+        final_scored = scored
 
-        best = scored[0] if scored else None
-        if best and filter_author and strict_author and best["score"] < 1000:
-            if suggestion is None:
-                from livelib_compare.domain.scoring import is_suggestion
-
-                if is_suggestion(best["score"], score_title, best["text"], search_alt):
-                    suggestion = {**best, "suggested": True}
-                    suggestion_opts = scored
-            best = None
-        if best and best["score"] < 0:
-            best = None
+        best, sugg = _cascade_pick(
+            scored, filter_author, strict_author, score_title, search_alt
+        )
+        if sugg is not None and suggestion is None:
+            suggestion = sugg
+            suggestion_opts = scored
 
         # прямое попадание по известному work_id
+        direct = bool(
+            best and work_id and best.get("value") == work_id
+        )
         if not best and work_id:
             for o in scored:
                 if o["value"] == work_id:
                     best = o
+                    direct = True
                     break
         # кэш: подтверждённое АРХИВАРИУСОМ ранее соответствие в этой выдаче.
         # Пишется только с экрана премодерации (source=«confirmed»), поэтому
@@ -2101,6 +2160,7 @@ def _search_item_cascade(
                     # решение архивариуса из прошлого раза: интерфейс
                     # показывает это и даёт передумать
                     best = {**o, "cached": True}
+                    direct = True
                     log_queue.put(
                         f"  [cache] подтверждённое соответствие: work_id={cached_wid}"
                     )
@@ -2110,7 +2170,24 @@ def _search_item_cascade(
             # автозапись в match_cache убрана 22.12.2026: кэш — память решений
             # Архивариуса, а не автоматики; авто-записи не экономили запросов
             # (кэш-хит проверяется после выдачи) и закрепляли ошибки скоринга
-            return scored, best
+            final_best = best
+            if direct:
+                return scored, best
+            if _cascade_certain(
+                best, score_title, filter_author, item_translator,
+                full_author, search_alt,
+            ):
+                return scored, best
+            # победитель не точный: выдача может быть неполной, спрашиваем
+            # дальше — запасные запросы либо найдут точную карточку, либо
+            # подтвердят, что лучшего нет
+            log_queue.put(
+                "  [debug] лучший вариант не является точным совпадением"
+                " — продолжаю поиск запасными запросами"
+            )
+
+    if final_best is not None and final_scored:
+        return final_scored, final_best
 
     if suggestion is not None:
         log_queue.put(
