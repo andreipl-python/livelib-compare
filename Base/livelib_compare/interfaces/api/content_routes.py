@@ -48,7 +48,43 @@ def _cache_premod_confirmations(final_items):
 def api_normalize_content():
     payload = parse_normalize_content_payload(request.json or {})
     items = get_container().normalize_content.execute(payload.text)
-    return jsonify({"items": items})
+    # ручной ввод содержания: ссылка на книгу вставлена руками, а не пришла
+    # из расширения — но контекст книги нужен тот же (1.1.2027, замечание
+    # пользователя). Читаем авторов/название книги; у одноавторской книги
+    # безавторные произведения наследуют этого автора с пометой
+    # author_from_book — в предпросмотре видно «· из книги», как у fantlab
+    book = None
+    url = (payload.url or "").strip()
+    if "livelib.ru/book/" in url:
+        try:
+            from livelib_compare.infrastructure.work_search_http import (
+                fetch_book_head,
+                make_session,
+            )
+
+            # cookies браузерного профиля обязательны: без них ddos-guard
+            # отдаёт challenge вместо страницы книги (21.12.2026)
+            from livelib_compare.application.series_workflows import (
+                fetch_livelib_session_data,
+            )
+
+            cookies, ua = fetch_livelib_session_data()
+            head = fetch_book_head(url, make_session(cookies or [], user_agent=ua))
+            authors = [a for a in (head.get("authors") or []) if a]
+            book = {"url": url, "title": head.get("title") or "", "authors": authors}
+            if len(authors) == 1:
+                for it in items:
+                    if it.get("is_separator") or it.get("is_text"):
+                        continue
+                    if not (it.get("author") or "").strip() and (
+                        it.get("search_title") or ""
+                    ).strip():
+                        it["author"] = authors[0]
+                        it["author_inherited"] = "book"
+                        it["author_from_book"] = True
+        except Exception:
+            pass
+    return jsonify({"items": items, "book": book})
 
 
 @bp.route("/fill_content", methods=["POST"])

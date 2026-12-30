@@ -98,7 +98,7 @@ def test_logs_info_returns_path_and_size_keys(client):
 def test_normalize_content_endpoint_uses_injected_normalizer(client):
     response = client.post("/normalize_content", json={"text": "anything"})
     assert response.status_code == 200
-    assert response.get_json() == {"items": [{"title": "stub"}]}
+    assert response.get_json() == {"items": [{"title": "stub"}], "book": None}
 
 
 def test_task_launching_endpoints_return_task_id_without_workers(client, container):

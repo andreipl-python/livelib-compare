@@ -67,6 +67,7 @@ class SeriesIndexPayload:
 @dataclass
 class NormalizeContentPayload:
     text: str
+    url: str = ""
 
 
 @dataclass
@@ -220,7 +221,7 @@ def parse_normalize_content_payload(body):
     text = body.get("text", "")
     if not text.strip():
         raise ValidationError("Текст пуст")
-    return NormalizeContentPayload(text=text)
+    return NormalizeContentPayload(text=text, url=(body.get("url") or "").strip())
 
 
 def parse_fill_content_payload(body):

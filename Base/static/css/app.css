@@ -845,3 +845,10 @@
     color: var(--text-dim);
     font-size: 11px;
 }
+
+/* шапка книги ручного ввода содержания: ссылка + название/авторы + смена */
+.content-book-header{padding:6px 10px;margin-bottom:6px;border:1px solid var(--border,#333);border-radius:8px;background:var(--bg2,#1a1b26);font-size:13px;line-height:1.5}
+.content-book-header .cbh-link{color:var(--accent,#7aa2f7);text-decoration:none;border-bottom:1px dashed var(--accent,#7aa2f7)}
+.content-book-header .cbh-title{font-weight:600;margin-left:8px}
+.content-book-header .cbh-authors{opacity:.75}
+.content-book-header .link-btn{margin-left:10px;font-size:12px}

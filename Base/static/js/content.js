@@ -47,6 +47,7 @@ function goToCopyContent(sourceUrl,targetUrl){
 }
 /* ===== CONTENT FILL ===== */
 let contentNormalizedItems=[];
+let contentBookInfo=null;
 let showTranslatorColPreview=false;
 function normalizeContent(){
     const url=document.getElementById('content-url-input').value.trim();
@@ -56,12 +57,13 @@ function normalizeContent(){
     if(!worksText){err.textContent='Введите список произведений';return}
     document.getElementById('btn-normalize-content').disabled=true;
     document.getElementById('btn-normalize-content').textContent='Обработка...';
-    LLC.api.normalizeContent({text:worksText})
+    LLC.api.normalizeContent({text:worksText,url:url})
     .then(data=>{
         document.getElementById('btn-normalize-content').disabled=false;
         document.getElementById('btn-normalize-content').textContent='Подготовить список';
         if(data.error){err.textContent=data.error;return}
         contentNormalizedItems=data.items||[];
+        contentBookInfo=data.book||null;
         if(!contentNormalizedItems.length){err.textContent='Список пуст после обработки';return}
         renderContentPreview();
         document.getElementById('content-widgets').style.display='none';
@@ -84,9 +86,31 @@ function updateSearchBtnState(){
     btn.title=ok?'':'Сначала укажите ссылку на книгу LiveLib — над списком или на шаге «← К списку»';
 }
 
+/* шапка книги над таблицей предпросмотра: как в потоке fantlab —
+   ссылка с переходом, название и авторы книги, кнопка смены.
+   Без сведений от сервера рисуем минимум: та же ссылка из поля ввода
+   (ручной ввод, сеть недоступна — работаем по ссылке архивариуса) */
+function renderContentBookHeader(){
+    const host=document.getElementById('content-book-header');
+    if(!host)return;
+    const url=(document.getElementById('content-url-input')||{}).value||'';
+    if(!url.trim().includes('livelib.ru/book/')){host.innerHTML='';return}
+    const b=contentBookInfo||{};
+    const short=url.replace(/^https?:\/\/(www\.)?/,'').substring(0,60);
+    const title=(b.title||'').trim();
+    const authors=(b.authors||[]).filter(Boolean).join(', ');
+    const meta=title
+        ?'<span class="cbh-title">'+escHtml(title)+'</span>'
+           +(authors?'<span class="cbh-authors"> · '+escHtml(authors)+'</span>':'')
+        :'<span class="cbh-title c-dim">сведения о книге не прочитались — проверьте ссылку</span>';
+    const swap='<button class="link-btn" data-action="content-back-to-input" title="Вернуться к вводу: вставить ссылку на другую книгу">сменить книгу</button>';
+    host.innerHTML='<div class="content-book-header"><a href="'+escHtml(url)+'" target="_blank" class="cbh-link" title="Открыть книгу на LiveLib">'+escHtml(short)+' ↗</a> '+meta+' '+swap+'</div>';
+}
+
 function renderContentPreview(){
     const tbl=document.getElementById('content-preview-table');
     const D=LLC.ui.dt;
+    renderContentBookHeader();
     // колонка переводчика автоскрывается, когда пуста у всех строк — в многоавторских
     // сборниках переводчиков нет вовсе, а пустая колонка съедает ширину
     const anyTr=contentNormalizedItems.some(it=>(it.translator||'').trim());
