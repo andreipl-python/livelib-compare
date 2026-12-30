@@ -423,6 +423,24 @@ function fixStraightQuotes(title){
 }
 /* скобка с жанровой пометой — не альтернативное название */
 const _GENRE_HEAD_RE=/^(рассказ|повесть|роман|стихотворение|стих|поэма|новелла|очерк|эссе|пьеса|сказка|притча|послесловие|предисловие|перевод|заметки|глава|хроника|памяти|память)(?=\s|$)/i;
+/* Ф5 (2.1.2027, замечание пользователя): стихотворение БЕЗ названия —
+   источник пишет первую строку целиком в кавычках с многоточием:
+   «Вероятно, в жизни предыдущей...» (fantlab work744696). На LiveLib
+   карточка часто записана голой строкой без кавычек — каноническая форма
+   сайта для таких стихотворений: ёлочки + многоточие */
+function splitFirstLineTitle(title){
+    const m=(title||'').trim().match(/^[«"“„](.+)[»"”“]\s*$/);
+    if(!m)return null;
+    const line=m[1].trim();
+    // многоточие обязательно: без него это просто название в кавычках
+    if(!/(\.\.|…)\s*[!?]?\s*$/.test(line))return null;
+    return line;
+}
+/* каноническая форма карточки первой строки: ёлочки, многоточие внутри */
+function canonicalFirstLine(line){
+    const body=(line||'').replace(/(\.\.\.|…|\.\.)\s*[!?]?\s*$/,'').replace(/[«»"“”„]/g,'').trim();
+    return body?'«'+body+'...»':'';
+}
 /* Ф3: «Название (Альтернативное название)» — скобка БЕЗ кавычек внутри
    (с кавычками — первая строка, тот случай обслуживает стихотворный контур) */
 function splitAltTitle(title){
@@ -446,6 +464,18 @@ function premodWorkRename(i){
     const fixed=fixStraightQuotes(card);
     if(fixed&&fixed!==card)
         out={from:card,to:fixed,label:'Заменить кавычки на ёлочки'};
+    if(!out){
+        const ci=contentNormalizedItems[i]||{};
+        // Ф5: первая строка без названия — карточка той же строкой, но голая:
+        // предлагаем канонические ёлочки с многоточием. Уже оформленная
+        // (ё/norm совпадает посимвольно) не предлагается
+        const fl=splitFirstLineTitle(ci.title||'');
+        if(fl){
+            const canonical=canonicalFirstLine(fl);
+            if(canonical&&card!==canonical&&_normCmp(card)===_normCmp(canonical))
+                out={from:card,to:canonical,label:'Оформить как первую строку'};
+        }
+    }
     if(!out){
         const ci=contentNormalizedItems[i]||{};
         // В2 (1.1.2027): журнальный заголовок публикации. В периодике текст
