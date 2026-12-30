@@ -377,6 +377,46 @@ def first_name_conflict(expected_full, candidate_author_part):
     return None
 
 
+def _author_entities(author_text):
+    """Разбор строки авторов item на отдельные сущности.
+
+    «Михаил Емцев, Еремей Парнов» → две сущности; «Аркадий и Борис
+    Стругацкие» — одна (соавторы-единая подпись, «и» не разделитель).
+    """
+    if not author_text:
+        return []
+    return [a.strip() for a in re.split(r"[,;]", author_text) if a.strip()]
+
+
+def _entity_surname(entity):
+    parts = entity.split()
+    return parts[-1] if parts else ""
+
+
+def _all_author_entities_match(entities, author_part):
+    return all(
+        fuzzy_surname_match(_entity_surname(e).lower().replace("ё", "е"), author_part)
+        for e in entities
+    )
+
+
+def _author_matches(f_author, full_author, author_part):
+    """Совпадение авторства: хотя бы один из авторов произведения виден.
+
+    Одиночный автор — поведение прежнее (фамиля из filter). Несколько
+    авторов (29.12.2026, «Михаил Емцев, Еремей Парнов» — edition23158):
+    зачёт при совпадении ЛЮБОГО — карточки многоавторских произведений
+    часто показывают не всех.
+    """
+    entities = _author_entities(full_author) if full_author else []
+    if len(entities) > 1:
+        return any(
+            fuzzy_surname_match(_entity_surname(e).lower().replace("ё", "е"), author_part)
+            for e in entities
+        )
+    return fuzzy_surname_match(f_author.lower().replace("ё", "е"), author_part)
+
+
 def score_content_option_detailed(txt, s_title, f_author, f_translator="", strict_author=True, full_author="", search_alt=""):
     """Score a dropdown option with explainable breakdown (LLC-092).
 
@@ -436,8 +476,32 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
             if idx > 0:
                 author_part = t[:idx]
                 break
-        if fuzzy_surname_match(author_lower, author_part):
-            conflict = first_name_conflict(full_author, author_part) if full_author else None
+        # карточка без авторской части: часть выдачи рендерится форматом
+        # «Название» , форма — автора в тексте нет вообще (29.12.2026,
+        # «Не оставляющий следа» work/1002011589). Отсутствие сведений — не
+        # свидетельство против: ни бонуса, ни strict-штрафа, иначе точная
+        # карточка уходила в −1500 при существующем произведении. Проверка:
+        # выкидываем цитированные куски и жанровые слова — если букв не
+        # осталось, авторской части в карточке нет
+        _residual = re.sub(r"«[^»]*»|“[^”]*”|\"[^\"]*\"", " ", t)
+        try:
+            from config import _GENRE_TAGS as _GT
+        except Exception:
+            _GT = ()
+        for _g in _GT:
+            _residual = re.sub(r"(?<!\w)" + re.escape(_g) + r"\w*(?!\w)", " ", _residual, flags=re.IGNORECASE)
+        _residual = re.sub(r"(?<!\w)перевод\w*(?!\w)", " ", _residual, flags=re.IGNORECASE)
+        _authorless = not any(
+            len(w) >= 3 and w.isalpha()
+            for w in re.split(r"[\s.,;:()\-–—/]+", _residual)
+        )
+        if _authorless:
+            breakdown.append(("author", 0, "карточка без авторской части — нейтрально"))
+        elif _author_matches(f_author, full_author, author_part):
+            # конфликт имён проверяется только для одиночного автора — в
+            # многоавторской строке «имя» не определено (29.12.2026)
+            single = len(_author_entities(full_author or f_author)) == 1
+            conflict = first_name_conflict(full_author, author_part) if (full_author and single) else None
             if conflict:
                 # фамилия совпала, но имя другое — это ДРУГОЙ человек
                 # (Дмитрий Дударев ≠ Алексей Дударев, 22.12.2026): бонуса нет,
@@ -448,8 +512,16 @@ def score_content_option_detailed(txt, s_title, f_author, f_translator="", stric
                 else:
                     breakdown.append(("author", 0, f"конфликт имён при «{f_author}» — без бонуса"))
             else:
-                s += 1000
-                breakdown.append(("author", 1000, f"совпадение «{f_author}»"))
+                entities = _author_entities(full_author or f_author)
+                if len(entities) > 1 and not _all_author_entities_match(entities, author_part):
+                    # совпали не все авторы произведения: зачётное, но ниже
+                    # полного совпадения (29.12.2026 — «Емцев, Парнов», на
+                    # карточке один из двух)
+                    s += 700
+                    breakdown.append(("author", 700, f"совпали не все авторы из «{full_author or f_author}»"))
+                else:
+                    s += 1000
+                    breakdown.append(("author", 1000, f"совпадение «{f_author}»"))
         elif strict_author:
             s -= 2000
             breakdown.append(("author", -2000, f"нет «{f_author}» в авторах"))
