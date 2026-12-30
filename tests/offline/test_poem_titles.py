@@ -76,7 +76,7 @@ def test_duplicate_and_namesake_are_collected(monkeypatch):
         "мудрейшею": [_opt("Какой мудрейшею из мудрых пифий", "7")],
         "Юдифь": [_opt("Юдифь", "1"), _opt("Юдифь", "2"), _opt("Юдифь", "3", "Анна Ахматова")],
     }, [bare], bare)
-    assert best is bare and len(asked) == 2
+    assert best is bare and len(asked) == 3  # строка с автором + без автора (1.1.2027) + название
     assert {c["value"]: c["kind"] for c in poem["cards"]} == {"1": "name", "7": "line", "2": "name"}
 
 
@@ -151,3 +151,37 @@ def test_only_incomplete_cards_are_shown_and_never_renamed():
     # решение о показе дублей принимает premod (от двух полных и более)
     assert [(c["value"], c["kind"]) for c in item["_check_cards"]] == [("7", "line"), ("8", "name"), ("9", "full")]
     assert all("to" not in c for c in item["_check_cards"])
+
+
+def test_authorless_query_rescues_nested_guillemet_card(monkeypatch):
+    """1.1.2027, замечание пользователя: карточка «Сонет («Как конквистадор
+    в панцире железном...»)» (вложенные ёлочки) не находится поиском LiveLib
+    с фамилией автора — «Гумилёв Как конквистадор» выдаёт только вторую
+    карточку с прямыми кавычками, а запрос без фамилии выдаёт обе.
+    Сверка первой строки повторяется без автора, дубль виден архивариусу.
+    """
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    asked = []
+
+    def searchwork(query, _session, max_options=8, log_queue=None):
+        asked.append(query)
+        straight = _opt('Сонет ("Как конквистадор в панцире железном...")', "1007505064")
+        nested = _opt('Сонет («Как конквистадор в панцире железном...»)', "1002991794")
+        if "Гумилёв" in query and "онквистадор" in query:
+            return [straight], 1  # каприз LiveLib: с фамилией ёлочная теряется
+        if "онквистадор" in query:
+            return [nested, straight], 2
+        return [straight], 1
+
+    title = 'Сонет («Как конквистадор в панцире железном...»)'
+    best, poem = content_workflows._poem_check(
+        None, searchwork, title, [], None, "Гумилёв", AUTHOR, queue.Queue()
+    )
+    values = {c["value"] for c in poem["cards"]}
+    assert "1002991794" in values, f"ёлочная карточка не найдена: {values}"
+    assert "1007505064" in values
+    # обе полные — premod покажет fulldupe «на вид»
+    kinds = [c["kind"] for c in poem["cards"] if c["value"].startswith("100")]
+    assert kinds.count("full") == 2
+    # безавторский запрос действительно выполнялся
+    assert any("Гумилёв" not in q and "онквистадор" in q for q in asked)

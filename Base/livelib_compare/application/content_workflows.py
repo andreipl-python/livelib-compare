@@ -2256,15 +2256,24 @@ def _poem_check(
     name, line = parts
     found, complete = list(options), True
 
-    def _query(text):
+    def _query(text, with_author=True):
         time.sleep(1.0)
-        query = _clean_search_query(f"{filter_author} {text}")
+        query = _clean_search_query(f"{filter_author} {text}" if with_author else text)
         log_queue.put(f"  [debug] query='{query}' (сверка первой строки)")
         return searchwork(query, session, max_options=_POEM_OPTIONS, log_queue=log_queue)
 
     try:
         extra, _total = _query(first_line_query(line))
         found += extra
+        # вторая попытка БЕЗ автора (1.1.2027, замечание пользователя):
+        # комбинированный запрос «Фамилия слова» теряет карточки, чьё
+        # название содержит вложенные ёлочки — «Сонет («Как конквистадор
+        # в панцире железном...»)» Гумилёва не находился запросом
+        # «Гумилёв Как конквистадор», а без фамилии находился; в выдаче
+        # оказались обе карточки-дубли. Шум чужих авторов отсекает
+        # same_author внутри poem_cards
+        extra2, _total2 = _query(first_line_query(line), with_author=False)
+        found += extra2
         cards = poem_cards(found, name, line, filter_author, full_author)
         if best is None or best.get("suggested"):
             by_line = next((c for c in cards if c["kind"] == LINE), None)
@@ -2280,7 +2289,20 @@ def _poem_check(
     except Exception as e:
         log_queue.put(f"  [!] Сверка первой строки не удалась: {e}")
         return best, None
-    return best, {"title": full_poem_title(name, line), "cards": cards, "complete": complete}
+    # варианты карточек — для списка ручного выбора в премодерации
+    # (1.1.2027): дубль, найденный только сверкой, раньше показывался
+    # предупреждением, но выбрать его было нельзя
+    card_ids = {c["value"] for c in cards}
+    seen, card_options = set(), []
+    for o in found:
+        v = str(o.get("value"))
+        if v in card_ids and v not in seen:
+            seen.add(v)
+            card_options.append(o)
+    return best, {
+        "title": full_poem_title(name, line), "cards": cards,
+        "complete": complete, "card_options": card_options,
+    }
 
 
 def _search_item(
@@ -2299,6 +2321,11 @@ def _search_item(
     # на экран уходят первые пять вариантов — выбранный обязан быть среди них
     if best and all(str(o["value"]) != str(best["value"]) for o in options[:5]):
         options = [best] + [o for o in options if str(o["value"]) != str(best["value"])]
+    # карточки-дубли из сверки первой строки — в список выбора (1.1.2027):
+    # «если даже не дубль, то должен был в списке показать для выбора»
+    if poem:
+        have = {str(o["value"]) for o in options}
+        options += [o for o in poem.get("card_options", []) if str(o["value"]) not in have]
     return options, best, poem
 
 
