@@ -440,6 +440,23 @@ function premodWorkRename(i){
         out={from:card,to:fixed,label:'Заменить кавычки на ёлочки'};
     if(!out){
         const ci=contentNormalizedItems[i]||{};
+        // В2 (1.1.2027): журнальный заголовок публикации. В периодике текст
+        // выходил под газетным заголовком («На излете перестроечных надежд»),
+        // а в базе хранится каноническое название («Письмо живым людям») —
+        // предлагаем дополнение «(в журнале выходило как …)» по решению
+        // архивариуса: не теряется ни точность, ни история публикации
+        const pub=(ci.pub_title||'').trim();
+        if(pub){
+            const full=card+' (в журнале выходило как '+pub+')';
+            const already=_normCmp(card).includes('в журнале выходило как');
+            // полная карточка уже есть среди вариантов — дополнять нечего,
+            // это дубль; показывается предупреждением в premodPubDupeHtml
+            const fullExists=(r.options||[]).some(o=>_normCmp(_cardTitle(o.text))===_normCmp(full));
+            if(!already&&!fullExists)out={from:card,to:full,label:'В журнале выходило иначе'};
+        }
+    }
+    if(!out){
+        const ci=contentNormalizedItems[i]||{};
         const alt=splitAltTitle(ci.title||'');
         if(alt&&_normCmp(card)===_normCmp(alt.head)&&_normCmp(card)!==_normCmp(alt.full)){
             // полная карточка с таким названием уже есть среди вариантов —
@@ -470,12 +487,32 @@ function premodPoemHtml(i){
     if(p.check.length)h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span>&#9888; Есть ещё карточки:${LLC.poemCardsHtml(p.check)}</span></div>`;
     return h;
 }
+/* В2: карточка, уже дополненная журнальным заголовком, найдена среди
+   вариантов — дубль на вид архивариусу, как неполные карточки стихов */
+function premodPubDupe(i){
+    const r=premodSearchResults[i];
+    if(!r||r.is_separator||r.is_text||r.is_new_work)return null;
+    const ci=contentNormalizedItems[i]||{};
+    const pub=(ci.pub_title||'').trim();
+    if(!pub)return null;
+    const best=r.best_match;
+    if(!best||!best.text)return null;
+    const card=_cardTitle(best.text);
+    if(!card)return null;
+    const full=card+' (в журнале выходило как '+pub+')';
+    return (r.options||[]).find(o=>o!==best&&_normCmp(_cardTitle(o.text))===_normCmp(full))||null;
+}
+function premodPubDupeHtml(i){
+    const d=premodPubDupe(i);
+    if(!d)return '';
+    return `<div class="pm-poem pm-poem-check" data-action="noop"><span>&#9888; Уже есть дополненная карточка — не дублировать:${premodWorkLink(d.value)}</span></div>`;
+}
 function premodWorkRenameHtml(i){
     const p=premodPoem(i);
     if(p&&p.from)return '';
     const w=premodWorkRename(i);
-    if(!w)return '';
-    return `<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${w.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">${escHtml(w.label)}: ${escHtml(w.from)} → <b>${escHtml(w.to)}</b></span></label>`;
+    if(!w)return premodPubDupeHtml(i);
+    return `<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${w.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">${escHtml(w.label)}: ${escHtml(w.from)} → <b>${escHtml(w.to)}</b></span></label>`+premodPubDupeHtml(i);
 }
 /* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
 function premodBestHtml(i){
