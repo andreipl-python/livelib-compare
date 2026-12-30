@@ -173,10 +173,16 @@ def enrich_items_with_premod(items, premod_results):
                     if str(pr.get("add_form") or "") in WORK_FORM_LABELS:
                         fi["_add_form"] = str(pr["add_form"])
                     rename = pr.get("rename")
-                    if isinstance(rename, dict) and split_poem_title(rename.get("to")):
-                        fi["_rename"] = {
-                            "from": str(rename.get("from") or ""), "to": str(rename["to"]).strip(),
-                        }
+                    # виды переименований (29.12.2026): дополнение первой
+                    # строкой (стихотворная форма), замена прямых кавычек на
+                    # ёлочки, дополнение альтернативным названием в скобках.
+                    # Общий критерий — осмысленная непустая пара: предложение
+                    # считает машина, но включает его архивариус галочкой
+                    if isinstance(rename, dict):
+                        _to = str(rename.get("to") or "").strip()
+                        _from = str(rename.get("from") or "").strip()
+                        if len(_to) >= 3 and _from and _to != _from:
+                            fi["_rename"] = {"from": _from, "to": _to}
                 # другие неполные карточки этого стихотворения — на вид архивариусу
                 fi["_check_cards"] = [
                     {
@@ -185,7 +191,7 @@ def enrich_items_with_premod(items, premod_results):
                     }
                     for c in pr.get("check_cards") or []
                     if isinstance(c, dict) and str(c.get("value") or "").isdigit()
-                    and c.get("kind") in CARD_KINDS
+                    and c.get("kind") in (*CARD_KINDS, "full", "fulldupe")
                 ]
                 if pr.get("rejected") and not pr.get("best_match"):
                     fi["_premod_rejected"] = True

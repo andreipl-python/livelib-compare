@@ -114,7 +114,8 @@ def _people_outcome(target, outcome):
         parts.append("[!] переводчик не изменён: карточка не сохранилась")
     status, old = outcome.get("title_status", ""), outcome.get("title_old") or "—"
     if status == "replaced":
-        parts.append(f"название изменено: {old} → {target['rename']}")
+        _rt = target["rename"]
+        parts.append(f"название изменено: {old} → {_rt['to'] if isinstance(_rt, dict) else _rt}")
     elif status == "conflict":
         parts.append(f"[!] название не изменено: на сайте уже другое — {old}")
     elif status == "failed":

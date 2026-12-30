@@ -104,7 +104,7 @@ class FillReport:
             "_add_form": item.get("_add_form", ""),
             "_form_work_id": str(item.get("_premod_value") or ""),
             # полное название стихотворения для карточки, где его не хватает
-            "_rename": (item.get("_rename") or {}).get("to", ""),
+            "_rename": item.get("_rename") or "",
             "check_cards": [
                 {**c, "url": WORK_URL % c["value"]}
                 for c in item.get("_check_cards") or []

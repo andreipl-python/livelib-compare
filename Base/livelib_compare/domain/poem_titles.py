@@ -93,3 +93,26 @@ def first_line_query(line, words=4):
     """Начало первой строки: сайт ищет по всем словам сразу, а карточка
     может быть обрезана короче источника."""
     return " ".join(re.sub(r"[^\w\s-]", " ", line).split()[:words])
+
+
+def rename_write_allowed(before_title, rename):
+    """Можно ли переписать название карточки целью переименования.
+
+    Решение о переименовании принималось по выдаче поиска — перед записью
+    сверяем, что в карточке всё ещё стоит то название, от которого
+    предлагали. Стихотворное дополнение: текущее — неполная карточка того
+    же стиха. Нестихотворные (кавычки-ёлочки, альтернативное название,
+    29.12.2026): нормализованное совпадение с «from».
+
+    rename — dict {from, to} или голая строка-цель (старый путь).
+    """
+    rename_to = rename["to"] if isinstance(rename, dict) else rename
+    rename_from = rename.get("from", "") if isinstance(rename, dict) else ""
+    if not rename_to or before_title == rename_to:
+        return False
+    parts = split_poem_title(rename_to)
+    if parts:
+        return classify_card(before_title, *parts) in (NAME, LINE)
+    if rename_from:
+        return _normalize_for_compare(before_title) == _normalize_for_compare(rename_from)
+    return False

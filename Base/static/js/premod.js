@@ -351,7 +351,7 @@ function premodFormToAdd(i){
    дополняется, только когда полной карточки «Юдифь («Какой...»)» на сайте нет.
    Остальные неполные карточки стихотворения показываются ссылками.
    cards приходят из поиска, решение зависит от выбранного варианта */
-LLC.poemCardKinds={line:'только первая строка',name:'только название',};
+LLC.poemCardKinds={line:'только первая строка',name:'только название',fulldupe:'полная карточка — дубликат',};
 /* список карточек для отдельной работы: открыть и сразу править */
 LLC.poemCardsHtml=cards=>'<ul class="poem-cards">'+cards.map(c=>{
     const id=encodeURIComponent(c.value);
@@ -375,6 +375,11 @@ function premodPoem(i){
     const me=best&&p.cards.find(c=>c.value===String(best.value));
     const others=p.cards.filter(c=>c!==me);
     const out={title:p.title,check:others.filter(c=>c.kind in LLC.poemCardKinds),from:'',why:''};
+    // Ф1 (29.12.2026): два и более полных экземпляра одного стихотворения —
+    // дубли на вид архивариусу в том же списке, что неполные карточки:
+    // их тоже надо разбирать на сайте
+    if(p.cards.filter(c=>c.kind==='full').length>=2)
+        out.check=out.check.concat(others.filter(c=>c.kind==='full').map(c=>({...c,kind:'fulldupe'})));
     if(me&&me.kind in LLC.poemCardKinds&&!others.some(c=>c.kind==='full')){
         out.from=me.title;
         if(others.some(c=>c.kind==='name'||c.kind==='namesake')||!p.complete)out.why='multi';
@@ -384,9 +389,67 @@ function premodPoem(i){
     out.on=!!out.from&&(r._rename==null?!out.why:r._rename);
     return out;
 }
+/* нормализация для сравнения названий: регистр, ё/е, знаки, пробелы */
+function _normCmp(s){return (s||'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim()}
+/* название из текста варианта «Автор. «Название», переводчик , форма» */
+function _cardTitle(text){
+    const t=text||'',a=t.indexOf('«'),b=t.lastIndexOf('»');
+    return a>=0&&b>a?t.slice(a+1,b).trim():'';
+}
+/* Ф2: парные прямые кавычки → ёлочки; непарные — брак, не предлагаем */
+function fixStraightQuotes(title){
+    if(!(title||'').includes('"'))return null;
+    let out='',open=false;
+    for(const ch of title){
+        if(ch==='"'){out+=open?'»':'«';open=!open}
+        else out+=ch;
+    }
+    return open?null:out;
+}
+/* скобка с жанровой пометой — не альтернативное название */
+const _GENRE_HEAD_RE=/^(рассказ|повесть|роман|стихотворение|стих|поэма|новелла|очерк|эссе|пьеса|сказка|притча|послесловие|предисловие|перевод|заметки|глава|хроника|памяти|память)(?=\s|$)/i;
+/* Ф3: «Название (Альтернативное название)» — скобка БЕЗ кавычек внутри
+   (с кавычками — первая строка, тот случай обслуживает стихотворный контур) */
+function splitAltTitle(title){
+    const m=(title||'').match(/^(.+?)\s*\(([^()«»"“„]{3,})\)\s*[.,;]?\s*$/);
+    if(!m)return null;
+    const head=m[1].trim();
+    if(!head||_GENRE_HEAD_RE.test(m[2].trim()))return null;
+    return {head,full:(title||'').trim().replace(/[.,;]\s*$/,'')};
+}
+/* переименования нестихотворных произведений: прямые кавычки и
+   альтернативное название в скобках (29.12.2026, Ф2/Ф3). Правила включения —
+   как у дополнения первой строкой: галочка стоит сразу, кроме сомнительных */
+function premodWorkRename(i){
+    const r=premodSearchResults[i];
+    if(!r||r.is_separator||r.is_text||r.is_new_work)return null;
+    const best=r.best_match;
+    if(!best||!best.text)return null;
+    const card=_cardTitle(best.text);
+    if(!card)return null;
+    let out=null;
+    const fixed=fixStraightQuotes(card);
+    if(fixed&&fixed!==card)
+        out={from:card,to:fixed,label:'Заменить кавычки на ёлочки'};
+    if(!out){
+        const ci=contentNormalizedItems[i]||{};
+        const alt=splitAltTitle(ci.title||'');
+        if(alt&&_normCmp(card)===_normCmp(alt.head)&&_normCmp(card)!==_normCmp(alt.full)){
+            // полная карточка с таким названием уже есть среди вариантов —
+            // дополнять нечего (её вообще стоит выбрать вместо голой)
+            const fullExists=(r.options||[]).some(o=>_normCmp(_cardTitle(o.text))===_normCmp(alt.full));
+            if(!fullExists)out={from:card,to:alt.full,label:'Дополнить название'};
+        }
+    }
+    if(!out)return null;
+    out.on=r._rename==null?!premodIsDoubtful(r):r._rename;
+    return out;
+}
 function premodRename(i){
     const p=premodPoem(i);
-    return p&&p.on?{from:p.from,to:p.title}:null;
+    if(p&&p.on)return {from:p.from,to:p.title};
+    const w=premodWorkRename(i);
+    return w&&w.on?{from:w.from,to:w.to}:null;
 }
 function premodCheckCards(i){
     const p=premodPoem(i);
@@ -399,6 +462,13 @@ function premodPoemHtml(i){
     if(p.from)h+=`<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${p.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">Дополнить название: ${escHtml(p.from)} → <b>${escHtml(p.title)}</b>${p.why==='doubt'?`<span class="pm-poem-why">совпадение не подтверждено</span>`:''}</span></label>`;
     if(p.check.length)h+=`<div class="pm-poem pm-poem-check" data-action="noop"><span>&#9888; Есть ещё карточки:${LLC.poemCardsHtml(p.check)}</span></div>`;
     return h;
+}
+function premodWorkRenameHtml(i){
+    const p=premodPoem(i);
+    if(p&&p.from)return '';
+    const w=premodWorkRename(i);
+    if(!w)return '';
+    return `<label class="pm-poem" data-action="noop"><input type="checkbox" data-action-change="premod-set-rename" data-arg="${i}"${w.on?' checked':''}><span title="Название изменится в карточке произведения на LiveLib — во всех книгах, где оно есть">${escHtml(w.label)}: ${escHtml(w.from)} → <b>${escHtml(w.to)}</b></span></label>`;
 }
 /* лучшее совпадение строки: текст + бейдж уверенности + раскрытие вариантов */
 function premodBestHtml(i){
@@ -426,7 +496,7 @@ function premodBestHtml(i){
     if(r.options&&r.options.length>1)h+=`<button class="pm-opts-ico" data-action="premod-toggle-options" data-arg="${i}" title="Отвергнутые скорингом варианты (${r.options.length-1}) — показать для проверки" aria-label="Отвергнутые скорингом варианты (${r.options.length-1})">${LLC.ui.dt.icons.list}</button>`;
     // ручной выбор из отвергнутых вариантов обратим: возврат к «не найдено»
     if(r._manualPick)h+=`<button class="link-btn" data-action="premod-reset-pick" data-arg="${i}" title="Сбросить выбор — строка снова будет записана текстом">отменить выбор</button>`;
-    return h+'</div>'+premodFormHtml(i)+premodPoemHtml(i);
+    return h+'</div>'+premodFormHtml(i)+premodPoemHtml(i)+premodWorkRenameHtml(i);
 }
 function initPremodDragDrop(){
     const tbody=document.querySelector('#premod-table tbody');

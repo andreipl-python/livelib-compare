@@ -112,7 +112,10 @@ def _report(item, work_id="555"):
 
 def test_rename_reaches_card_even_if_saved_before():
     rep, row = _report(_item())
-    assert rep.card_targets([row], saved_before={"555"})[0]["rename"] == FULL
+    # 29.12.2026: rename в card_targets — dict {from, to}: нестихотворные
+    # переименования (кавычки-ёлочки, альтернативное название) требуют
+    # сверки «от какого названия предлагали» перед записью в карточку
+    assert rep.card_targets([row], saved_before={"555"})[0]["rename"]["to"] == FULL
     # на сайте стоит другое произведение — его название не трогаем
     rep, row = _report(_item(), work_id="999")
     assert rep.card_targets([row])[0]["rename"] == ""
@@ -144,5 +147,7 @@ def test_only_incomplete_cards_are_shown_and_never_renamed():
         [{"title": FULL, "search_title": "Юдифь", "author": AUTHOR}],
         [{"best_match": {"value": "555", "text": "x"}, "check_cards": cards}],
     )[0]
-    assert [(c["value"], c["kind"]) for c in item["_check_cards"]] == [("7", "line"), ("8", "name")]
+    # 29.12.2026 (Ф1): полные карточки-дубликаты тоже проходят фильтр —
+    # решение о показе дублей принимает premod (от двух полных и более)
+    assert [(c["value"], c["kind"]) for c in item["_check_cards"]] == [("7", "line"), ("8", "name"), ("9", "full")]
     assert all("to" not in c for c in item["_check_cards"])

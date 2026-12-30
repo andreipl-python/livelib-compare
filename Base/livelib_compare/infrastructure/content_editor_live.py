@@ -1160,17 +1160,25 @@ class ContentEditor:
                 from livelib_compare.domain.poem_titles import (
                     LINE, NAME, classify_card, split_poem_title,
                 )
+                from livelib_compare.domain.scoring import _normalize_for_compare
+
+                # rename — dict {from, to} либо голая строка-цель (старый путь)
+                rename_to = rename["to"] if isinstance(rename, dict) else rename
+                rename_from = rename.get("from", "") if isinstance(rename, dict) else ""
 
                 # решение принималось по выдаче поиска: перед записью название
                 # сверяется с тем, что стоит в карточке сейчас
-                if before["title"] == rename:
+                if before["title"] == rename_to:
                     result["title_status"] = "same"
-                elif classify_card(before["title"], *split_poem_title(rename)) in (NAME, LINE):
-                    title_write = rename
-                    result["title_old"] = before["title"]
                 else:
-                    result["title_status"] = "conflict"
-                    result["title_old"] = before["title"]
+                    # логика допуска — в domain.poem_titles (тестируется офлайн)
+                    from livelib_compare.domain.poem_titles import rename_write_allowed
+                    if rename_write_allowed(before["title"], rename):
+                        title_write = rename_to
+                        result["title_old"] = before["title"]
+                    else:
+                        result["title_status"] = "conflict"
+                        result["title_old"] = before["title"]
             wanted = {"lang": (force_lang and lang) or before["lang"][0] or lang}
             wanted["original"] = (
                 (force_original and original) or before["original"][0] or original
