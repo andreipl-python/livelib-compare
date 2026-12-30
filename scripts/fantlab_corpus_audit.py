@@ -8,21 +8,30 @@
 группируются, и каждая группа разбирается один раз — либо чинится разбор
 (с регрессионным тестом), либо признаётся нормой.
 
-Ключевое решение: извлечение выполняет НАСТОЯЩИЙ код extension/content.js
-в headless-браузере (playwright) — никакого дублирования логики на python,
-иначе аудитор проверял бы дубликат, а не производственный путь. Затем
-пункты проходят convert_items из домена — полный конвейер импорта.
+Ключевые решения:
+- извлечение выполняет НАСТОЯЩИЙ код extension/content.js в headless-браузере
+  (playwright) — никакого дублирования логики на python, иначе аудитор
+  проверял бы дубликат, а не производственный путь;
+- ДВЕ ФАЗЫ (30.12.2026): извлечение медленное (браузер) и кэшируется в
+  extraction_cache.jsonl инкрементально — повторные прогоны добирают только
+  новые издания; детекция мгновенная и итерируется без браузера. Доработка
+  детекторов больше не стоит полчаса каждая;
+- прогресс пишется в audit_status.txt постоянно — видно, что прогон жив;
+- помимо детекторов известных сигнатур — статистические детекторы аномалий
+  и файл audit_samples.md с полным разбором случайных изданий для личного
+  просмотра глазами: детекторы ловят известное, выборка — неизвестное.
 
 Использование:
-    venv312/Scripts/python.exe scripts/fantlab_corpus_audit.py [--limit N]
+    venv312/Scripts/python.exe scripts/fantlab_corpus_audit.py [--limit N] [--detect-only]
 
-Выход: <корпус>/audit_report.json (все случаи) и audit_report.md (группы
-с примерами). Перезапускаем в любой момент — корпус пополняется.
+Выход: extraction_cache.jsonl, audit_report.json/md, audit_samples.md,
+audit_status.txt в папке корпуса.
 """
 import argparse
 import io
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -36,6 +45,20 @@ PAGES_DIR = os.path.join(CORPUS_DIR, "pages")
 INDEX_PATH = os.path.join(CORPUS_DIR, "index.jsonl")
 REPORT_JSON = os.path.join(CORPUS_DIR, "audit_report.json")
 REPORT_MD = os.path.join(CORPUS_DIR, "audit_report.md")
+EXTRACT_PATH = os.path.join(CORPUS_DIR, "extraction_cache.jsonl")
+STATUS_PATH = os.path.join(CORPUS_DIR, "audit_status.txt")
+SAMPLE_MD = os.path.join(CORPUS_DIR, "audit_samples.md")
+
+
+def _status(msg):
+    """Прогресс в файл и консоль — по файлу видно, что прогон жив."""
+    line = "%s %s" % (time.strftime("%H:%M:%S"), msg)
+    print(line, flush=True)
+    try:
+        with io.open(STATUS_PATH, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
 
 
 def extraction_js():
@@ -52,6 +75,76 @@ def extraction_js():
         r"if \(window\.__llcInjected\) return;\s*window\.__llcInjected = true;", "", body
     )
     return body + "\n;return JSON.stringify({meta: bookMeta(), items: extract()});"
+
+
+# ── фаза 1: извлечение с инкрементальным кэшем ─────────────────
+
+def load_extraction_cache():
+    """edition_id -> {meta, items} из кэша прошлых прогонов."""
+    cache = {}
+    if os.path.exists(EXTRACT_PATH):
+        with io.open(EXTRACT_PATH, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                cache[rec["id"]] = rec
+    return cache
+
+
+def extract_phase(ids, limit=0):
+    """Браузерный разбор новых изданий, дописывание в кэш. Возвращает
+    полный снимок edition_id -> {meta, items}."""
+    cache = load_extraction_cache()
+    todo = [eid for eid in ids if eid not in cache]
+    if limit:
+        todo = todo[:limit]
+    _status("извлечение: в кэше %d, к разбору %d" % (len(cache), len(todo)))
+    if not todo:
+        return cache
+
+    from playwright.sync_api import sync_playwright
+
+    js = extraction_js()
+    eval_src = "(function(){" + js + "})()"
+    started = time.time()
+    failures = 0
+
+    with io.open(EXTRACT_PATH, "a", encoding="utf-8") as out_f:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page()
+            for n, eid in enumerate(todo):
+                path = os.path.join(PAGES_DIR, "edition%d.html" % eid)
+                if not os.path.exists(path):
+                    continue
+                html = io.open(path, encoding="utf-8", errors="replace").read()
+                try:
+                    page.set_content(html, wait_until="load", timeout=10000)
+                    out = page.evaluate(eval_src)
+                    data = json.loads(out) if out else None
+                except Exception as exc:
+                    failures += 1
+                    if failures < 5:
+                        _status("  сбой разбора edition%d: %s" % (eid, exc))
+                    continue
+                if not data or not data.get("items"):
+                    # пустой разбор тоже кэшируем — иначе переразбирается каждый раз
+                    data = {"meta": {}, "items": [], "empty": True}
+                rec = {"id": eid, "meta": data.get("meta") or {},
+                       "items": data.get("items") or []}
+                out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                out_f.flush()
+                cache[eid] = rec
+                if (n + 1) % 100 == 0 or n + 1 == len(todo):
+                    rate = (n + 1) / max(time.time() - started, 0.1)
+                    eta = (len(todo) - n - 1) / max(rate, 0.01) / 60
+                    _status("  извлечение %d/%d (%.1f/с, осталось ~%.0f мин)"
+                            % (n + 1, len(todo), rate, eta))
+            browser.close()
+    _status("извлечение завершено: всего в кэше %d" % len(cache))
+    return cache
 
 
 # ── детекторы ──────────────────────────────────────────────────
@@ -166,9 +259,120 @@ def det_numeric_title(eid, raw, conv):
     """Название — голое число: почти наверняка нумерация, ушедшая в title."""
     out = []
     for it in conv:
+        if it.get("is_separator") or it.get("is_text"):
+            continue
         t = (it.get("search_title") or it.get("title") or "").strip()
         if re.fullmatch(r"\d{1,4}", t):
             out.append({"title": t, "author": (it.get("author") or "")[:60]})
+    return out
+
+
+# ── статистические детекторы аномалий (30.12.2026) ────────────
+# В отличие от сигнатурных, не предполагают тип ошибки: ищут издания и
+# строки, статистически непохожие на норму.
+
+KNOWN_TYPE_WORDS = {
+    "роман", "повесть", "рассказ", "новелла", "пьеса", "эссе", "очерк",
+    "статья", "заметка", "рецензия", "предисловие", "послесловие", "интервью",
+    "стихотворение", "поэма", "баллада", "сказка", "притча", "сценарий",
+    "перевод", "цикл", "сборник", "антология", "документалистика", "мемуары",
+    "письмо", "письма", "дневник", "биография", "эпиграф", "пролог", "эпилог",
+    "глава", "отрывок", "фрагмент", "пародия", "фельетон", "путеводитель",
+    "случай", "видение", "легенда", "апокриф", "памфлет", "монолог", "сказ",
+    "сонет", "элегия", "ода", "послание", "эпитафия", "эпиграмма", "экспромт",
+    "песня", "романс", "ноктюрн", "зарисовка", "этюд", "репортаж", "обзор",
+    "хроника", "диалог", "размышления", "записки", "воспоминания", "трактат",
+}
+
+
+def det_unusual_work_type(eid, raw, conv):
+    """Слово в типе произведения не из словаря известных форм — либо редкая
+    форма, либо в тип утекло лишнее («перевод И. Гуровой» без формы)."""
+    out = []
+    seen_types = set()
+    for it in raw:
+        if it.get("kind") != "work":
+            continue
+        wt = (it.get("work_type") or "").strip().lower()
+        if not wt or wt in KNOWN_TYPE_WORDS or len(wt) > 40:
+            pass
+        elif len(wt.split()) > 2 or wt not in KNOWN_TYPE_WORDS:
+            if wt not in seen_types:
+                seen_types.add(wt)
+                out.append({"type": wt[:60], "title": (it.get("title") or "")[:50]})
+    return out
+
+
+def det_pages_anomaly(eid, raw, conv):
+    """У большинства произведений издания страницы есть, а у этого нет —
+    либо брак разметки fantlab, либо разбор не увидел страницы."""
+    out = []
+    works = [it for it in raw if it.get("kind") == "work"]
+    if len(works) < 4:
+        return out
+    with_pages = sum(1 for it in works if it.get("pages"))
+    if with_pages < len(works) * 0.7:
+        return out  # издание целиком без страниц — норма его разметки
+    for it in works:
+        if not it.get("pages") and (it.get("work_type") or ""):
+            out.append({"title": (it.get("title") or "")[:70],
+                        "type": it.get("work_type") or ""})
+    return out
+
+
+def det_author_equals_title(eid, raw, conv):
+    """Автор совпадает с названием — почти наверняка разбор перепутал части."""
+    out = []
+    for it in conv:
+        if it.get("is_separator") or it.get("is_text"):
+            continue
+        a = (it.get("author") or "").strip().lower()
+        t = (it.get("title") or "").strip().lower()
+        if a and t and a == t:
+            out.append({"title": it.get("title", "")[:70]})
+    return out
+
+
+def det_mostly_text(eid, raw, conv):
+    """Издание, где большинство пунктов разобралось как text/section, а не
+    произведения — либо особая вёрстка, либо разбор не видит ссылки."""
+    out = []
+    if len(raw) < 4:
+        return out
+    works = sum(1 for it in raw if it.get("kind") == "work")
+    if works == 0:
+        out.append({"items": len(raw), "works": 0, "why": "ни одного произведения"})
+    elif works < len(raw) * 0.3:
+        out.append({"items": len(raw), "works": works, "why": "произведений меньше трети"})
+    return out
+
+
+def det_author_missing(eid, raw, conv):
+    """У произведения нет автора, хотя у большинства соседей авторы есть —
+    либо раздел-цикл с наследованием, либо автор потерян разбором."""
+    out = []
+    works = [it for it in conv if not it.get("is_separator") and not it.get("is_text")]
+    if len(works) < 4:
+        return out
+    with_author = sum(1 for it in works if (it.get("author") or "").strip())
+    if with_author < len(works) * 0.8:
+        return out  # издание в целом без авторов у пунктов — норма его вёрстки
+    for it in works:
+        if not (it.get("author") or "").strip():
+            out.append({"title": (it.get("title") or "")[:70]})
+    return out
+
+
+def det_long_title(eid, raw, conv):
+    """Неправдоподобно длинное название — вероятно, в него утёк хвост строки
+    (формы, страницы, переводчики)."""
+    out = []
+    for it in conv:
+        if it.get("is_separator") or it.get("is_text"):
+            continue
+        t = (it.get("title") or "").strip()
+        if len(t) > 120:
+            out.append({"title": t[:130], "len": len(t)})
     return out
 
 
@@ -181,81 +385,53 @@ DETECTORS = {
     "author_suspicious": det_author_suspicious,
     "duplicate_titles": det_duplicate_titles,
     "numeric_title": det_numeric_title,
+    "unusual_work_type": det_unusual_work_type,
+    "pages_anomaly": det_pages_anomaly,
+    "author_equals_title": det_author_equals_title,
+    "mostly_text": det_mostly_text,
+    "author_missing": det_author_missing,
+    "long_title": det_long_title,
 }
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=0, help="потолок изданий (0 — все)")
-    args = ap.parse_args()
+# ── фаза 2: детекция по кэшу ───────────────────────────────────
 
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-
-    ids = []
-    with io.open(INDEX_PATH, encoding="utf-8") as f:
-        for line in f:
-            rec = json.loads(line)
-            if rec.get("has_content"):
-                ids.append(rec["id"])
-    ids.sort()
-    if args.limit:
-        ids = ids[: args.limit]
-    print("изданий с содержанием: %d" % len(ids))
-
+def detect_phase(cache):
     from livelib_compare.domain.fantlab_import import convert_items
-    from playwright.sync_api import sync_playwright
-
-    js = extraction_js()
-    eval_src = "(function(){" + js + "})()"
 
     stats = {"editions": 0, "items": 0, "works": 0, "sections": 0,
              "parse_failures": 0, "no_content_block": 0}
     findings = {name: [] for name in DETECTORS}
-    started = time.time()
+    converted_by_id = {}
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        page = browser.new_page()
-        for n, eid in enumerate(ids):
-            path = os.path.join(PAGES_DIR, "edition%d.html" % eid)
-            if not os.path.exists(path):
-                continue
-            html = io.open(path, encoding="utf-8", errors="replace").read()
+    for eid in sorted(cache):
+        rec = cache[eid]
+        raw = rec.get("items") or []
+        if not raw:
+            stats["no_content_block"] += 1
+            continue
+        lang = (rec.get("meta") or {}).get("lang") or ""
+        try:
+            conv = convert_items(raw, lang)
+        except Exception:
+            conv = []
+        converted_by_id[eid] = conv
+        stats["editions"] += 1
+        stats["items"] += len(raw)
+        stats["works"] += sum(1 for it in raw if it.get("kind") == "work")
+        stats["sections"] += sum(1 for it in raw if it.get("kind") == "section")
+        for name, detector in DETECTORS.items():
             try:
-                page.set_content(html, wait_until="load", timeout=10000)
-                out = page.evaluate(eval_src)
-            except Exception as exc:
-                stats["parse_failures"] += 1
-                if stats["parse_failures"] < 5:
-                    print("  сбой разбора edition%d: %s" % (eid, exc))
-                continue
-            data = json.loads(out) if out else None
-            if not data or not data.get("items"):
-                stats["no_content_block"] += 1
-                continue
-            raw = data["items"]
-            lang = (data.get("meta") or {}).get("lang") or ""
-            try:
-                conv = convert_items(raw, lang)
+                cases = detector(eid, raw, conv)
             except Exception:
-                conv = []
-            stats["editions"] += 1
-            stats["items"] += len(raw)
-            stats["works"] += sum(1 for it in raw if it.get("kind") == "work")
-            stats["sections"] += sum(1 for it in raw if it.get("kind") == "section")
-            for name, detector in DETECTORS.items():
-                try:
-                    cases = detector(eid, raw, conv)
-                except Exception:
-                    cases = []
-                for case in cases:
-                    case["edition"] = eid
-                    findings[name].append(case)
-            if (n + 1) % 200 == 0:
-                rate = (n + 1) / max(time.time() - started, 0.1)
-                print("  %d/%d изданий (%.1f/с)…" % (n + 1, len(ids), rate))
-        browser.close()
+                cases = []
+            for case in cases:
+                case["edition"] = eid
+                findings[name].append(case)
+    return stats, findings, converted_by_id
 
+
+def write_reports(stats, findings):
     report = {"stats": stats, "findings": findings,
               "counts": {k: len(v) for k, v in findings.items()}}
     with io.open(REPORT_JSON, "w", encoding="utf-8") as f:
@@ -265,8 +441,7 @@ def main():
     lines.append(
         "Изданий обработано: %(editions)d, пунктов: %(items)d "
         "(произведений %(works)d, разделов %(sections)d). "
-        "Сбоев разбора: %(parse_failures)d, без блока содержания: "
-        "%(no_content_block)d." % stats
+        "Без блока содержания: %(no_content_block)d." % stats
     )
     lines.append("")
     for name, cases in sorted(findings.items(), key=lambda kv: -len(kv[1])):
@@ -282,10 +457,82 @@ def main():
         lines.append("")
     with io.open(REPORT_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+    return report
 
-    print("готово за %.0f с: %s" % (time.time() - started, REPORT_MD))
+
+def write_samples(cache, converted_by_id, count=30):
+    """Полный разбор случайных изданий читабельным списком — для личного
+    просмотра глазами против HTML. Детекторы ловят известные сигнатуры,
+    эта выборка — неизвестные типы отказов."""
+    ids = [eid for eid, rec in cache.items() if rec.get("items")]
+    random.Random(42).shuffle(ids)
+    lines = ["# Выборка разбора для просмотра глазами", "",
+             "Случайные издания корпуса, полный разбор. Сверка с оригиналом:",
+             "fantlab.ru/edition<N> или pages/edition<N>.html.", ""]
+    for eid in ids[:count]:
+        rec = cache[eid]
+        meta = rec.get("meta") or {}
+        conv = converted_by_id.get(eid) or []
+        lines.append("## edition%d — %s" % (eid, meta.get("title") or "?"))
+        lines.append("")
+        for it in conv:
+            if it.get("is_separator"):
+                lines.append("- РАЗДЕЛ: %s" % it.get("search_title") or it.get("title"))
+            elif it.get("is_text"):
+                lines.append("- текст: %s" % (it.get("original") or "")[:90])
+            else:
+                bits = []
+                if it.get("author"):
+                    bits.append(it["author"])
+                bits.append("«%s»" % (it.get("title") or ""))
+                if it.get("work_form"):
+                    bits.append("форма:%s" % it["work_form"])
+                if it.get("pages"):
+                    bits.append("стр.%s" % it["pages"])
+                if it.get("fantlab_id"):
+                    bits.append("id%s" % it["fantlab_id"])
+                lines.append("- " + " ".join(bits)[:140])
+        lines.append("")
+    with io.open(SAMPLE_MD, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=0, help="потолок НОВЫХ изданий фазы извлечения")
+    ap.add_argument("--detect-only", action="store_true",
+                    help="пропустить браузерную фазу — только детекция по кэшу")
+    args = ap.parse_args()
+
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    # новый прогон — новый журнал статуса
+    with io.open(STATUS_PATH, "w", encoding="utf-8") as f:
+        f.write("")
+
+    ids = []
+    with io.open(INDEX_PATH, encoding="utf-8") as f:
+        for line in f:
+            rec = json.loads(line)
+            if rec.get("has_content"):
+                ids.append(rec["id"])
+    ids.sort()
+    _status("изданий с содержанием в индексе: %d" % len(ids))
+
+    started = time.time()
+    if args.detect_only:
+        cache = load_extraction_cache()
+        _status("детекция по кэшу: %d изданий" % len(cache))
+    else:
+        cache = extract_phase(ids, limit=args.limit)
+
+    _status("детекция…")
+    stats, findings, converted_by_id = detect_phase(cache)
+    report = write_reports(stats, findings)
+    write_samples(cache, converted_by_id)
+
+    _status("готово за %.0f с: %s" % (time.time() - started, REPORT_MD))
     for name, count in sorted(report["counts"].items(), key=lambda kv: -kv[1]):
-        print("  %-24s %d" % (name, count))
+        print("  %-24s %d" % (name, count), flush=True)
 
 
 if __name__ == "__main__":
