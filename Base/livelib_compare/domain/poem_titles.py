@@ -100,9 +100,17 @@ def rename_write_allowed(before_title, rename):
 
     Решение о переименовании принималось по выдаче поиска — перед записью
     сверяем, что в карточке всё ещё стоит то название, от которого
-    предлагали. Стихотворное дополнение: текущее — неполная карточка того
-    же стиха. Нестихотворные (кавычки-ёлочки, альтернативное название,
-    29.12.2026): нормализованное совпадение с «from».
+    предлагали. Первым делом — нормализованное совпадение с «from»: оно
+    обслуживает и кавычки-ёлочки, и альтернативное название, и дополнение
+    неполной карточки. Стихотворная ветка — запасной путь на случай, когда
+    название в карточке расходится с поисковой выдачей по оформлению:
+    допускаем, только если текущее — неполная карточка того же стиха.
+
+    Порядок важен (2.1.2027, замечание пользователя): фикс кавычек полной
+    стихотворной карточки «Заклинание(\"Юный маг...\")» даёт цель, которая
+    сама разбирается как стихотворное название, и стихотворная ветка,
+    стоявшая первой, отказывала — полная карточка не NAME/LINE — с обманчивым
+    «на сайте уже другое», хотя на сайте стояло ровно «from».
 
     rename — dict {from, to} или голая строка-цель (старый путь).
     """
@@ -110,9 +118,11 @@ def rename_write_allowed(before_title, rename):
     rename_from = rename.get("from", "") if isinstance(rename, dict) else ""
     if not rename_to or before_title == rename_to:
         return False
+    if rename_from and (
+        _normalize_for_compare(before_title) == _normalize_for_compare(rename_from)
+    ):
+        return True
     parts = split_poem_title(rename_to)
     if parts:
         return classify_card(before_title, *parts) in (NAME, LINE)
-    if rename_from:
-        return _normalize_for_compare(before_title) == _normalize_for_compare(rename_from)
     return False
