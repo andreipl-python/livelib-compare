@@ -107,3 +107,22 @@ def test_part_designator_not_in_author():
     assert it["author"] == "Дж. Р. Р. Толкин"
     assert it["title"] == "Товарищество Кольца"
     assert it["pages"] == "12-370"
+
+
+def test_translation_only_parens_type_in_brackets():
+    # edition396: «(перевод Р. Грищенкова) [микрорассказ], стр. 26-27» —
+    # скобки содержат только перевод, а тип в квадратных скобках следом.
+    # До чинилки типом становилось «перевод р. грищенкова», настоящий тип
+    # терялся (151 случай на 1457 изданиях первого прогона аудитора)
+    items = _extract(_page(
+        'Роджер Желязны. '
+        '<span class="fantlab work_1502" data-fantlab_type="work" data-fantlab_id="1502">'
+        '<a href="/work1502">Монстр и дева</a></span> '
+        '(<font color=gray>перевод</font> '
+        '<a class="agray" title="Ростислав Грищенков" href="/translator3216">Р. Грищенкова</a>)'
+        ' [микрорассказ], стр. 26-27<br/>'
+    ))
+    it = items[0]
+    assert it["work_type"] == "микрорассказ"
+    assert it["title"] == "Монстр и дева"
+    assert it["pages"] == "26-27"

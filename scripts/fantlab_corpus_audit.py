@@ -61,6 +61,19 @@ def _status(msg):
         pass
 
 
+def content_js_hash():
+    """Хэш content.js — версия разбора. Записи кэша с другим хэшом
+    переразбираются: правка content.js инвалидирует кэш, иначе аудитор
+    проверял бы устаревший код (30.12.2026, инцидент с чинилкой
+    «перевод в типе»)."""
+    import hashlib
+    src = io.open(
+        os.path.join(os.path.dirname(__file__), "..", "extension", "content.js"),
+        encoding="utf-8",
+    ).read()
+    return hashlib.sha1(src.encode("utf-8")).hexdigest()[:12]
+
+
 def extraction_js():
     """Тело IIFE content.js без кнопки — чистые функции разбора."""
     src = io.open(
@@ -80,8 +93,13 @@ def extraction_js():
 # ── фаза 1: извлечение с инкрементальным кэшем ─────────────────
 
 def load_extraction_cache():
-    """edition_id -> {meta, items} из кэша прошлых прогонов."""
+    """edition_id -> {meta, items} из кэша прошлых прогонов.
+
+    Записи с устаревшим хэшем content.js отбрасываются: после правки
+    разбора они переразбираются браузером заново."""
     cache = {}
+    current = content_js_hash()
+    stale = 0
     if os.path.exists(EXTRACT_PATH):
         with io.open(EXTRACT_PATH, encoding="utf-8") as f:
             for line in f:
@@ -89,7 +107,19 @@ def load_extraction_cache():
                     rec = json.loads(line)
                 except ValueError:
                     continue
+                if rec.get("js") != current:
+                    stale += 1
+                    continue
                 cache[rec["id"]] = rec
+    if stale:
+        _status("кэш: %d записей устарело после правки content.js — переразбор" % stale)
+    # перезаписываем кэш без устаревших — файл не растёт бесконечно
+    if stale and cache:
+        with io.open(EXTRACT_PATH, "w", encoding="utf-8") as f:
+            for rec in cache.values():
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    elif stale and not cache:
+        os.remove(EXTRACT_PATH)
     return cache
 
 
@@ -133,7 +163,7 @@ def extract_phase(ids, limit=0):
                     # пустой разбор тоже кэшируем — иначе переразбирается каждый раз
                     data = {"meta": {}, "items": [], "empty": True}
                 rec = {"id": eid, "meta": data.get("meta") or {},
-                       "items": data.get("items") or []}
+                       "items": data.get("items") or [], "js": content_js_hash()}
                 out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 out_f.flush()
                 cache[eid] = rec
