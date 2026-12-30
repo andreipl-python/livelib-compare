@@ -117,6 +117,7 @@ R('close-snapshot-restore',lazy(()=>closeSnapshotRestore()));
 R('apply-snapshot-restore',(e,el)=>applySnapshotRestore(el.dataset.arg));
 R('start-copy-content',lazy(()=>startCopyContent()));
 R('content-back-to-input',lazy(()=>contentBackToInput()));
+R('content-retry-normalize',lazy(()=>contentRetryNormalize()));
 R('insert-last-content-item',lazy(()=>insertContentItem(contentNormalizedItems.length-1)));
 R('start-content-search',lazy(()=>startContentSearch()));
 R('confirm-content-fill',lazy(()=>confirmContentFill()));

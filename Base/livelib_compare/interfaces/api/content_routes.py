@@ -70,6 +70,7 @@ def api_normalize_content():
 
             cookies, ua = fetch_livelib_session_data()
             head = fetch_book_head(url, make_session(cookies or [], user_agent=ua))
+            head_err = ""
             if not head.get("authors"):
                 # ddos-guard отдаёт 404-challenge на GET страниц книги даже
                 # со свежими cookies (инцидент 21.12.2026) — авторы добираем
@@ -80,7 +81,12 @@ def api_normalize_content():
                     fetch_book_head_browser,
                 )
 
-                head2 = fetch_book_head_browser(url, _queue.Queue())
+                # журнал браузерного чтения больше не выбрасывается (2.1.2027):
+                # при сбое из него берётся честная причина для интерфейса —
+                # раньше любая ошибка проглатывалась и архивариус видел только
+                # «сведения не прочитались» без малейшего намёка, что случилось
+                blog = _queue.Queue()
+                head2 = fetch_book_head_browser(url, blog)
                 head = {
                     "authors": head2.get("authors") or head.get("authors") or [],
                     "title": head.get("title") or head2.get("title") or "",
@@ -89,6 +95,19 @@ def api_normalize_content():
                         for k in ("publisher", "year", "isbn")
                     },
                 }
+                if not head["authors"] and not head["title"]:
+                    notes = []
+                    while not blog.empty():
+                        try:
+                            note = str(blog.get_nowait())
+                        except Exception:
+                            break
+                        if "[!]" in note:
+                            notes.append(note.split("[!]", 1)[1].strip())
+                    head_err = "; ".join(notes)[:200] or (
+                        "сайт не отдал страницу книги — возможно, "
+                        "мешает защита сайта или сеть (VPN)"
+                    )
             authors = [a for a in (head.get("authors") or []) if a]
             book = {
                 "url": url,
@@ -97,6 +116,7 @@ def api_normalize_content():
                 "publisher": head.get("publisher") or "",
                 "year": head.get("year") or "",
                 "isbn": head.get("isbn") or "",
+                "error": head_err,
             }
             if len(authors) == 1:
                 for it in items:
@@ -108,8 +128,14 @@ def api_normalize_content():
                         it["author"] = authors[0]
                         it["author_inherited"] = "book"
                         it["author_from_book"] = True
-        except Exception:
-            pass
+        except Exception as exc:
+            book = {"url": url, "title": "", "authors": [], "error": str(exc)[:200]}
+            try:
+                from logging_system import log_info
+
+                log_info(f"[normalize_content] book head failed: {exc}")
+            except Exception:
+                pass
     return jsonify({"items": items, "book": book})
 
 

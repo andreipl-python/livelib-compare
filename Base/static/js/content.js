@@ -77,6 +77,13 @@ function normalizeContent(){
 // кнопка «Найти совпадения» активна только при выбранной книге:
 // без ссылки поиск бессмыслен, а ошибка уходила в невидимый на этом шаге
 // #error-msg — казалось, что кнопка «не работает» (замечание 28.12.2026)
+/* повторное чтение после сбоя «сведения не прочитались» (2.1.2027):
+   перечитывает и книгу, и список — правки таблицы пропадают, о чём честно
+   спрашиваем; сбой почти всегда ситуативный (защита сайта, сеть) */
+function contentRetryNormalize(){
+    if(confirm('Перечитать книгу и список заново? Правки строк в таблице пропадут.'))normalizeContent();
+}
+
 function updateSearchBtnState(){
     const btn=document.getElementById('btn-start-search');
     if(!btn)return;
@@ -102,7 +109,9 @@ function renderContentBookHeader(){
     const meta=title
         ?'<span class="cbh-title">'+escHtml(title)+'</span>'
            +(authors?'<span class="cbh-authors"> · '+escHtml(authors)+'</span>':'')
-        :'<span class="cbh-title c-dim">сведения о книге не прочитались — проверьте ссылку</span>';
+        :'<span class="cbh-title c-dim">сведения о книге не прочитались — проверьте ссылку</span>'
+           +((b.error||'').trim()?'<span class="cbh-err c-dim"> — '+escHtml(b.error)+'</span>':'')
+           +' <button class="link-btn" data-action="content-retry-normalize" title="Перечитать страницу книги и список — правки строк в таблице пропадут">повторить</button>';
     // пины характеристик издания — как у книги, разрешённой по ISBN
     // в потоке fantlab-импорта (замечание пользователя 1.1.2027)
     const pins=(b.year?' <span class="cbh-pin">'+escHtml(b.year)+'</span>':'')
