@@ -109,10 +109,56 @@ def _search_fields(title):
     return title, title, ""
 
 
+# скобочная атрибуция соавтора: «(Джордж Алек Эффинджер, литературная
+# обработка)» — по решению В3 (31.12.2026) выносится в соавторы через запятую
+_ROLE_WORDS_RE = re.compile(
+    r"^(литературн\w+\s+)?(обработка|переработка|адаптация|пересказ|запись|редакция)\b",
+    re.I,
+)
+# годы в скобках при мемуаристах: «(1988—1991 гг.)» — аннотация, не имя
+_YEAR_PAREN_RE = re.compile(
+    r"\s*\(\s*(?:1[5-9]\d\d|20\d\d)\s*[—–-]\s*(?:(?:1[5-9]\d\d|20\d\d)\s*)?г?г?\.?\s*\)"
+)
+# отчество в скобках — часть псевдонима: «Михаил (Ларионович) Михайлов»
+_PATRONYMIC_RE = re.compile(r"(ович|евич|ич|овна|евна|ична)$", re.I)
+_PAREN_INNER_RE = re.compile(r"\(([^()]+)\)")
+# хвостовая роль после запятой со строчной: «, председатель КГБ СССР» —
+# не имя; соавторы после запятой пишутся с заглавной и не задеваются
+_ROLE_TAIL_RE = re.compile(r",\s+[a-zа-яё][^,()]*$")
+
+
 def _clean_author(author):
-    """Имя автора без номера произведения и префикса «Том N.»."""
+    """Имя автора без номера произведения, префикса «Том N.» и аннотаций.
+
+    Политика скобок — решение В3 (31.12.2026): соавторская атрибуция
+    «(X, литературная обработка)» выносится в соавторы; годы и должности
+    мемуаристов отрезаются; вариант имени «(Шарль)» отрезается; отчество
+    в скобках «(Ларионович)» — часть псевдонима, сохраняется.
+    """
     a = _TOME_PREFIX_RE.sub("", (author or "").strip())
     a = _INDEX_TAIL_RE.sub("", a).strip().rstrip(".").strip()
+
+    def _coauthor_out(m):
+        parts = m.group(1).split(",")
+        if len(parts) >= 2 and _ROLE_WORDS_RE.match(parts[-1].strip()):
+            name = parts[0].strip()
+            if re.match(r"^[A-ZА-ЯЁÀ-Þ]", name):
+                return ", " + name
+        return m.group(0)
+
+    a = _PAREN_INNER_RE.sub(_coauthor_out, a)
+    a = _YEAR_PAREN_RE.sub("", a)
+
+    def _paren_out(m):
+        inner = m.group(1).strip()
+        if _PATRONYMIC_RE.search(inner):
+            return " (" + inner + ")"
+        return ""
+
+    a = _PAREN_INNER_RE.sub(_paren_out, a)
+    a = _ROLE_TAIL_RE.sub("", a)
+    a = re.sub(r"\s+,", ",", a)
+    a = _WS_RE.sub(" ", a).strip().strip(",").strip()
     return a or (author or "").strip()
 
 
@@ -138,6 +184,10 @@ def convert_items(raw_items, edition_lang=""):
         if kind == "text":
             parsed = _parse_linkless_work(line or title)
             if parsed is not None:
+                # безссылочное произведение внутри авторского раздела —
+                # наследуем авторство раздела (решение В1, 31.12.2026)
+                if not parsed.get("author") and raw.get("inherited_author"):
+                    parsed["author"] = _clean_author(_clean(raw["inherited_author"]))
                 out.append(parsed)
                 continue
         if not pages and kind == "work":
@@ -180,6 +230,9 @@ def convert_items(raw_items, edition_lang=""):
                 "work_form": FORM_WORD_TO_ID.get(work_type.lower(), ""),
                 "work_lang": "ru", "work_lang_auto": False,
                 "fantlab_id": str(raw.get("fantlab_work_id") or ""),
+                # журнальный заголовок публикации (А9): для предложения
+                # дополнения названия «(в журнале выходило как …)» — В2
+                "pub_title": _clean(raw.get("pub_title", "")),
             }
         out.append(item)
     # язык (инцидент 23.12.2026): всем строкам стоял жёсткий 'ru', и

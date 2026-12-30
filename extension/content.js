@@ -75,6 +75,39 @@
     return { title, authors, isbn, isbns, series, year, publisher, cover, details, lang };
   }
 
+  // разбиение авторской строки на сегменты по точкам-границам: точка после
+  // инициала («Дж. Р. Р. Толкин», «В.С. Высоцкий», «Борис Н. Стругацкий»)
+  // границей не считается — иначе «А. Валентинов» ломается на «А» + хвост.
+  // Точки внутри скобок — тоже не границы: «П.Я. (П. Якубович-Мельшин)» —
+  // расшифровка псевдонима едина с ним (31.12.2026, корпусной аудит, ed85119)
+  function nameSegments(s) {
+    // последний слово-токен — инициал? «Р» (1-2 буквы с заглавной),
+    // «Дж» (кириллический диграф со строчной второй), «В.С» (точечный кластер)
+    const endsWithInitial = (x) => {
+      const tok = x.slice(x.lastIndexOf(" ") + 1);
+      if (!/^[\p{Lu}]/u.test(tok)) return false;
+      if (tok.length <= 2) return true;
+      return tok.length <= 3 && tok.includes(".");
+    };
+    const segments = [];
+    let cur = "";
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "." && s[i + 1] === " " && depth === 0 && !endsWithInitial(cur)) {
+        segments.push(cur);
+        cur = "";
+        i++;
+        continue;
+      }
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      cur += ch;
+    }
+    if (cur) segments.push(cur);
+    return segments;
+  }
+
   // --- один пункт содержания <li class="element-of-list"> ---
   function parseItem(li) {
     const workSpan = li.querySelector(':scope > span.fantlab[data-fantlab_type="work"]');
@@ -185,23 +218,7 @@
     // (что с ним делать библиографически — редакционный вопрос В2)
     let pubTitle = "";
     if (author && author.includes(". ")) {
-      // последний слово-токен — инициал? «Р» (1-2 буквы с заглавной),
-      // «Дж» (кириллический диграф с строчной второй), «В.С» (точечный кластер)
-      const endsWithInitial = (s) => {
-        const tok = s.slice(s.lastIndexOf(" ") + 1);
-        if (!/^[\p{Lu}]/u.test(tok)) return false;
-        if (tok.length <= 2) return true;
-        return tok.length <= 3 && tok.includes(".");
-      };
-      const segments = [];
-      let cur = "";
-      for (const part of author.split(". ")) {
-        cur = cur ? cur + ". " + part : part;
-        if (endsWithInitial(cur)) continue;
-        segments.push(cur);
-        cur = "";
-      }
-      if (cur) segments.push(cur);
+      const segments = nameSegments(author);
       if (segments.length > 1) {
         author = segments[0];
         pubTitle = segments.slice(1).join(". ").replace(/\.\s*$/, "").trim();
@@ -279,12 +296,42 @@
   }
 
   // --- разворачивание разделов в плоский список для программы ---
-  function flatten(items) {
+  // наследование авторов от авторских разделов (31.12.2026, решение В1):
+  // в поэтических антологиях раздел «Виктор Буренин. Из цикла X» или просто
+  // «Фёдор Абрамов» озаглавливает блок стихов без авторов в строках — 4406
+  // произведений на корпусе. Одноавторский раздел наследуется вглубь (в том
+  // числе сквозь структурные подразделы), многоавторский — блокирует
+  // наследование («Пентакль»: главы писали разные сочетания соавторов)
+  function sectionAuthor(title) {
+    // 'multi' — список соавторов; имя — один автор; null — не авторский раздел
+    const seg = nameSegments(title)[0].trim();
+    if (!seg) return null;
+    if (seg.includes(",") || /\sи\s/.test(seg)) return "multi";
+    // персональное имя: 1-5 слов с заглавной/инициалов, без цифр и
+    // структурных слов; частицы де/ван/фон/аль- допустимы строчными
+    if (/\d/.test(seg)) return null;
+    const words = seg.split(/\s+/);
+    if (words.length > 5) return null;
+    const particles = /^(де|ван|фон|дер|ла|дю|аль-|ибн|абу)/i;
+    let capWords = 0;
+    for (const w of words) {
+      if (/^[\p{Lu}]/u.test(w) || /^[\p{Lu}]\.?$/.test(w)) capWords++;
+      else if (!particles.test(w) && !/^[«"(\[]/.test(w)) return null;
+    }
+    if (!capWords) return null;
+    // структурные слова — не имя, даже если с заглавной
+    if (/^(Книга|Часть|Том|Раздел|Круг|Год|Цикл|Из|От|Про|О|Об|Послесловие|Предисловие|Приложение|Переводы|Статьи|Рецензии|Хроника|Библиография)\b/.test(seg)) return null;
+    return seg;
+  }
+
+  function flatten(items, inheritedAuthor) {
     const out = [];
     for (const it of items) {
       if (it.kind === "section") {
         out.push({ kind: "section", title: it.title });
-        out.push(...flatten(it.children || []));
+        const probe = sectionAuthor(it.title);
+        const childAuthor = probe === "multi" ? null : (probe || inheritedAuthor || null);
+        out.push(...flatten(it.children || [], childAuthor));
       } else {
         const children = it.children || [];
         // заголовок цикла («Беатриче», «Капитаны» — 29.12.2026, edition280303):
@@ -293,14 +340,27 @@
         // произведения. У настоящего произведения с примечаниями («Не
         // оставляющий следа» + послесловие) страницы и форма на месте —
         // оно остаётся произведением
-        if (children.length && !it.pages && !it.work_type) {
+        const isCycleHeader = children.length && !it.pages && !it.work_type;
+        if (isCycleHeader) {
           out.push({ kind: "section", title: it.title });
         } else {
           delete it.children;
+          if (it.kind === "work" && !it.author && inheritedAuthor) {
+            it.author = inheritedAuthor;
+            it.author_inherited = true;
+          } else if (it.kind === "text" && inheritedAuthor) {
+            // безссылочные стихи внутри авторского раздела («Красногвардеец
+            // (стихотворение), стр. 63» — ed12586): текстовая строка, но в
+            // python-конвертере может стать произведением — отдаём автора
+            // раздела отдельным полем, решение за конвертером
+            it.inherited_author = inheritedAuthor;
+          }
           out.push(it);
         }
-        // вложенный сборник внутри сборника: его пункты — тоже содержание
-        out.push(...flatten(children));
+        // вложенный сборник внутри сборника: его пункты — тоже содержание.
+        // Автор родителя («Н. Гумилев. Канцоны») наследуется детям
+        const childAuthor = it.author || inheritedAuthor || null;
+        out.push(...flatten(children, childAuthor));
       }
     }
     return out;

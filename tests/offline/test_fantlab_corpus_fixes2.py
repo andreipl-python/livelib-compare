@@ -171,3 +171,71 @@ def test_strong_wrapped_row_is_work():
     assert items[0]["kind"] == "work"
     assert items[0]["author"] == "Рэй Брэдбери"
     assert items[0]["title"] == "Калейдоскоп"
+
+
+def _nested_page(author_header, children_html):
+    return (
+        '<html><body><div><span id="content"></span><ol>'
+        '<li class="element-of-list">' + author_header + '<br/>'
+        '<ol style="list-style-type: circle;">' + children_html + '</ol></li>'
+        '</ol></div></body></html>'
+    )
+
+
+def _child_li(text_before, work_id, title, tail):
+    return (
+        '<li class="element-of-list">' + text_before
+        + '<span class="fantlab work_%d" data-fantlab_type="work" data-fantlab_id="%d">'
+        '<a href="/work%d">%s</a></span>' % (work_id, work_id, work_id, title)
+        + tail + '<br/></li>'
+    )
+
+
+# ── В1: наследование авторов от одноавторского раздела ─────────────
+
+def test_single_author_section_inherited():
+    items = _extract(_nested_page(
+        'Виктор Буренин. Из цикла «Военно-политические отголоски»',
+        _child_li('', 1769615, 'Сонет', ' (стихотворение), стр. 49')
+    ))
+    works = [i for i in items if i["kind"] == "work"]
+    assert works[0]["author"] == "Виктор Буренин"
+    assert works[0].get("author_inherited") is True
+
+
+def test_multi_author_section_not_inherited():
+    items = _extract(_nested_page(
+        'А. Валентинов, М. и С. Дяченко, Г. Л. Олди. Пойдём в подвал? (Из цикла «Пентакль»)',
+        _child_li('', 100, 'Сосед', ' (рассказ), стр. 10')
+    ))
+    works = [i for i in items if i["kind"] == "work"]
+    assert not works[0]["author"]
+
+
+def test_structural_section_not_inherited():
+    items = _extract(_nested_page(
+        'Часть первая',
+        _child_li('', 101, 'Рассказ', ' (рассказ), стр. 10')
+    ))
+    works = [i for i in items if i["kind"] == "work"]
+    assert not works[0]["author"]
+
+
+def test_explicit_author_not_overridden():
+    items = _extract(_nested_page(
+        'Виктор Буренин',
+        _child_li('Иван Иванов. ', 102, 'Гость', ' (рассказ), стр. 10')
+    ))
+    works = [i for i in items if i["kind"] == "work"]
+    assert works[0]["author"] == "Иван Иванов"
+
+
+def test_linkless_poem_inherits_section_author():
+    # безссылочное стихотворение внутри авторского раздела (ed12586)
+    items = _extract(_nested_page(
+        'ВЛАДИМИР СОЛОВЬЕВ',
+        '<li class="element-of-list">Красногвардеец (стихотворение), стр. 63<br/></li>'
+    ))
+    # текстовая строка несёт унаследованного автора отдельным полем
+    texts = [i for i in items if i["kind"] == "text"]
+    assert texts and texts[0].get("inherited_author") == "ВЛАДИМИР СОЛОВЬЕВ"
