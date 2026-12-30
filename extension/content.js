@@ -103,9 +103,74 @@
       };
     }
 
+    // ссылка-произведение ВНУТРИ скобочного пояснения (30.12.2026, корпусной
+    // аудит, edition431): «Г. Мейринк. День (глава романа «Голем»), c. 131-136»
+    // — произведение строки «День», ссылок не имеющее, а span стоит на названии
+    // родительского романа внутри скобок. Если принять такую ссылку за
+    // произведение, в автора утечёт «День (глава романа», а названием станет
+    // чужой «Голем». Признак: в тексте перед span скобка не закрылась.
+    // Разбираем как безссылочное произведение: автор — до первой точки,
+    // название — до открывающей скобки, fantlab_id НЕ берём — он чужой
+    {
+      let preText = "";
+      for (const node of li.childNodes) {
+        if (node === workSpan) break;
+        preText += visibleText(node);
+      }
+      const opens = (preText.match(/\(/g) || []).length;
+      const closes = (preText.match(/\)/g) || []).length;
+      if (opens > closes) {
+        const fullLine = clean(visibleText(li));
+        // автор — всё до последней «. » перед открывающей скобкой: покрывает
+        // и инициалы («Г. Мейринк. День»), и многоавторские списки через
+        // запятую («Олди, Валентинов, Дяченко. Панская орхидея» — edition276)
+        const parenPos = fullLine.indexOf('(');
+        const cutAt = parenPos > 0 ? parenPos : fullLine.length;
+        let pAuthor = '', rest = fullLine;
+        const dotAt = fullLine.lastIndexOf('. ', cutAt);
+        if (dotAt > 0) {
+          const candidate = fullLine.slice(0, dotAt);
+          // кандидат в авторов: буквы/запятые/инициалы, не слишком длинный
+          if (candidate.length < 120 && /[\p{Lu}]/u.test(candidate)) {
+            pAuthor = candidate;
+            rest = fullLine.slice(dotAt + 2);
+          }
+        }
+        const pm2 = rest.indexOf("(");
+        let pTitle = clean(pm2 > 0 ? rest.slice(0, pm2) : rest);
+        pTitle = pTitle.replace(/[.,\s]+$/, "");
+        // страницы из хвоста после span — там «), c. 131-136»
+        let pTail = "";
+        let pSeen = false;
+        for (const node of li.childNodes) {
+          if (node === workSpan) { pSeen = true; continue; }
+          if (!pSeen) continue;
+          if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "OL") break;
+          pTail += visibleText(node);
+        }
+        let pPages = "";
+        const ppm = pTail.match(/(?:стр|с)\.\s*([\d]+\s*[-–—]\s*[\d]+)/);
+        if (ppm) pPages = ppm[1].replace(/\s+/g, "");
+        if (pTitle) {
+          return {
+            kind: "work", author: pAuthor, title: pTitle, work_type: "",
+            translators: [], pages: pPages, fantlab_work_id: "", line: fullLine,
+          };
+        }
+      }
+    }
+
     // нумерация пунктов внутри цикла — не автор: «1. <ссылка>» (29.12.2026,
     // edition280303 «Капитаны» — автором становились «1», «2», «3», «4»)
     if (/^\d{1,3}$/.test(author)) author = "";
+
+    // обозначение части между автором и ссылкой — не автор (30.12.2026,
+    // корпусной аудит, edition854): «Дж. Р. Р. Толкин. Книга I. <Товарищество
+    // Кольца>» — «Книга I» относится к структуре издания, а не к имени.
+    // Отрезается вместе с точкой автора перед ним
+    author = author
+      .replace(/\.\s*(?:Книга|Часть|Том|Раздел)\s+[IVXLCDM\d]+$/i, "")
+      .replace(/\s*(?:Книга|Часть|Том|Раздел)\s+[IVXLCDM\d]+$/i, "");
 
     const a = workSpan.querySelector("a");
     const title = clean(a?.textContent);
