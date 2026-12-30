@@ -671,13 +671,53 @@ def normalize_content_list(raw_text):
         alpha = [c for c in text if c.isalpha()]
         return len(alpha) >= 3 and sum(1 for c in alpha if c.isupper()) / len(alpha) > 0.7
 
+    # тематический раздел — не автор (1.1.2027, скриншот пользователя):
+    # «РАССКАЗЫ О ЖИВОТНЫХ», «МОРСКИЕ ИСТОРИИ», «ЧТО БЫВАЛО» у Житкова
+    # наследовались как авторы. В caps-строке регистр не различает имя и
+    # нарицательное, поэтому проверка негативная: персональное имя не
+    # содержит предлогов/союзов отдельными словами и тематической лексики.
+    # «и» в списке — заодно отсекает многоавторские разделы («Пентакль»),
+    # где наследование по решению В1 запрещено в принципе
+    _STOP_WORDS = {
+        "о", "об", "обо", "и", "в", "во", "на", "с", "со", "по", "из", "от",
+        "для", "про", "над", "под", "при", "без", "до", "что", "как", "или",
+        "но", "а", "the", "of", "and", "in", "on", "de", "von",
+    }
+    _THEMATIC_RE = re.compile(
+        r"рассказ|повест|стих|сказк|истори|проза|поэзи|песн|песен|басн|очерк|"
+        r"глав[аы]|раздел|часть|книга|том\b|цикл|перевод|зарубежн|русск\w*\s+народ|"
+        r"народн|советск|поэм|новелл|пьес|драм|комеди|трагеди|баллад|сонет|"
+        r"мемуар|воспомин|письм|дневник|стать|рецензи|библиограф|хроник|"
+        r"предислов|послеслов|приложени|иллюстраци|примечани|комментари",
+        re.I,
+    )
+
+    def _is_probable_person(text):
+        words = re.findall(r"[\w«»()'.-]+", text, re.U)
+        if not 1 <= len(words) <= 5:
+            return False
+        if any(w.strip("«»()'.-").lower() in _STOP_WORDS for w in words):
+            return False
+        if _THEMATIC_RE.search(text):
+            return False
+        if re.search(r"\d", text):
+            return False
+        return True
+
     section_author = ""
     for item in items:
         if item["is_separator"] and item["author"]:
-            # caps-заголовок FineReader-формата — чистая авторская секция
-            section_author = item["author"]
+            # caps-заголовок FineReader-формата — чистая авторская секция,
+            # если похожа на персональное имя
+            section_author = (
+                item["author"] if _is_probable_person(item["author"]) else ""
+            )
             continue
-        is_section_header = bool(item["author"]) and _is_caps(item["title"])
+        is_section_header = (
+            bool(item["author"])
+            and _is_caps(item["title"])
+            and _is_probable_person(item["author"])
+        )
         if is_section_header:
             section_author = item["author"]
         elif not item["author"] and section_author:
